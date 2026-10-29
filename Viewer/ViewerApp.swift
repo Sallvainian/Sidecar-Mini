@@ -1,0 +1,151 @@
+import Network
+import SidecarKit
+import SwiftUI
+
+/// Mac stand-in for the phone app: proves the whole loop on one machine over localhost.
+@main
+struct SidecarViewerApp: App {
+    var body: some Scene {
+        WindowGroup("Sidecar Mini Viewer") {
+            ViewerRoot()
+        }
+        // iPhone Duo inner screen in points, so the first test matches the real target's shape.
+        .defaultSize(width: 626, height: 890)
+    }
+}
+
+@MainActor
+final class ViewerModel: ObservableObject {
+    @Published private(set) var session: ClientSession?
+    @Published private(set) var state: ClientSession.State = .closed(nil)
+    let browser = HostBrowser()
+
+    private var screen: ScreenInfo?
+    private var resizeTask: Task<Void, Never>?
+
+    /// The Mac host's Wi-Fi pairing code (shown in its menu). Remembered between launches.
+    @Published var pairingCode = UserDefaults.standard.string(forKey: "code") ?? "" {
+        didSet { UserDefaults.standard.set(pairingCode, forKey: "code") }
+    }
+
+    /// `open Viewer.app --args -connect 127.0.0.1 -code XXXX-XXXX` connects on launch (used for testing).
+    var autoConnectHost: String? { UserDefaults.standard.string(forKey: "connect") }
+
+    func connect(to endpoint: NWEndpoint) {
+        guard let screen, Pairing.isPlausible(pairingCode) else {
+            state = .closed("Enter the pairing code shown in the Sidecar Mini menu on the Mac.")
+            return
+        }
+        session?.stop()
+        let session = ClientSession(endpoint: endpoint, pairingCode: pairingCode, screen: screen)
+        session.onStateChange = { [weak self] state in
+            MainActor.assumeIsolated {
+                self?.state = state
+                switch state {
+                case .authenticationFailed, .closed: self?.session = nil
+                default: break
+                }
+            }
+        }
+        self.session = session
+        state = .connecting
+        session.start()
+    }
+
+    func connect(toHost host: String) {
+        connect(to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!))
+    }
+
+    func disconnect() {
+        session?.stop()
+    }
+
+    /// Window resizes arrive continuously; only tell the host once the size settles.
+    func sizeChanged(_ size: CGSize, scale: CGFloat) {
+        let info = ScreenInfo(deviceName: Host.current().localizedName ?? "Mac",
+                              widthPixels: Int(size.width * scale), heightPixels: Int(size.height * scale),
+                              scale: scale, maxRefreshRate: NSScreen.main?.maximumFramesPerSecond ?? 60)
+        let isFirst = screen == nil
+        screen = info
+        if isFirst, let host = autoConnectHost {
+            connect(toHost: host)
+            return
+        }
+        resizeTask?.cancel()
+        resizeTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            session?.updateScreen(info)
+        }
+    }
+}
+
+struct ViewerRoot: View {
+    @StateObject private var model = ViewerModel()
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                if let session = model.session {
+                    VideoSurface(session: session)
+                    if model.state != .streaming {
+                        StatusPill(text: model.state == .connecting ? "Connecting…" : "Waiting for video…")
+                    }
+                } else {
+                    HostList(model: model)
+                }
+            }
+            .onAppear { model.sizeChanged(geometry.size, scale: displayScale) }
+            .onChange(of: geometry.size) { _, size in model.sizeChanged(size, scale: displayScale) }
+        }
+        .background(Color.black)
+        .onAppear { model.browser.start() }
+    }
+}
+
+private struct HostList: View {
+    @ObservedObject var model: ViewerModel
+    @ObservedObject private var browser: HostBrowser
+
+    init(model: ViewerModel) {
+        self.model = model
+        browser = model.browser
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Sidecar Mini").font(.largeTitle.bold())
+            if case .closed(let error?) = model.state {
+                Text(error).foregroundStyle(.red).font(.callout)
+            }
+            if model.state == .authenticationFailed {
+                Text("The pairing code doesn't match the Mac's.").foregroundStyle(.red).font(.callout)
+            }
+            TextField("Pairing code (from the Mac's menu)", text: $model.pairingCode)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 260)
+            if browser.hosts.isEmpty {
+                Text("Looking for Macs running Sidecar Mini…").foregroundStyle(.secondary)
+            }
+            ForEach(browser.hosts) { host in
+                Button(host.name) { model.connect(to: host.endpoint) }
+                    .controlSize(.large)
+            }
+            Button("Connect to this Mac (localhost)") { model.connect(toHost: "127.0.0.1") }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+    }
+}
+
+private struct StatusPill: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+    }
+}

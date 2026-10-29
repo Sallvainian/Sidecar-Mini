@@ -1,0 +1,292 @@
+import Foundation
+
+/// Wire format: every message is `[u32 length][u8 type][payload]`, big-endian,
+/// where `length` counts the type byte plus the payload.
+public enum Wire {
+    public static let serviceType = "_sidecarmini._tcp"
+    public static let defaultPort: UInt16 = 52020
+    /// The phone listens here on loopback; the Mac reaches it through the USB cable via usbmuxd.
+    public static let usbPort: UInt16 = 52021
+    public static let protocolVersion = 1
+    public static let maxMessageSize = 32 << 20
+}
+
+public enum MessageType: UInt8 {
+    case hello = 1           // client → host: ScreenInfo (JSON)
+    case screenChanged = 2   // client → host: ScreenInfo (JSON), e.g. after fold/rotate
+    case videoFormat = 3     // host → client: H.264 SPS + PPS
+    case videoFrame = 4      // host → client: one AVCC access unit
+    case pointer = 5         // client → host
+    case scroll = 6          // client → host
+    case keyframeRequest = 7 // client → host, empty
+    case key = 8             // client → host: on-screen keyboard
+    case relativePointer = 9 // client → host: trackpad (moves the Mac's own cursor)
+}
+
+/// The client's drawable area in device pixels. The host sizes the virtual display from this.
+public struct ScreenInfo: Codable, Equatable {
+    public var deviceName: String
+    public var widthPixels: Int
+    public var heightPixels: Int
+    public var scale: Double
+    public var maxRefreshRate: Int
+    public var protocolVersion: Int
+
+    public init(deviceName: String, widthPixels: Int, heightPixels: Int, scale: Double, maxRefreshRate: Int) {
+        self.deviceName = deviceName
+        self.widthPixels = widthPixels
+        self.heightPixels = heightPixels
+        self.scale = scale
+        self.maxRefreshRate = maxRefreshRate
+        self.protocolVersion = Wire.protocolVersion
+    }
+}
+
+public enum PointerPhase: UInt8 {
+    case hover = 0, down = 1, drag = 2, up = 3
+}
+
+public enum PointerButton: UInt8 {
+    case left = 0, right = 1
+}
+
+/// `x` and `y` are 0...1 across the shared display, so neither side needs the other's resolution.
+public struct PointerEvent: Equatable {
+    public var phase: PointerPhase
+    public var button: PointerButton
+    public var x: Float
+    public var y: Float
+
+    public init(phase: PointerPhase, button: PointerButton = .left, x: Float, y: Float) {
+        self.phase = phase
+        self.button = button
+        self.x = x
+        self.y = y
+    }
+}
+
+/// Scroll distance in points; positive `dy` scrolls content down (natural direction).
+public struct ScrollEvent: Equatable {
+    public var dx: Float
+    public var dy: Float
+
+    public init(dx: Float, dy: Float) {
+        self.dx = dx
+        self.dy = dy
+    }
+}
+
+public struct KeyModifiers: OptionSet, Equatable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+
+    public static let shift = KeyModifiers(rawValue: 1 << 0)
+    public static let control = KeyModifiers(rawValue: 1 << 1)
+    public static let option = KeyModifiers(rawValue: 1 << 2)
+    public static let command = KeyModifiers(rawValue: 1 << 3)
+    public static let function = KeyModifiers(rawValue: 1 << 4)
+}
+
+/// A key on the phone's keyboard, as a macOS virtual key code (see `MacKey`).
+/// The Mac's current input source turns it into a character, like a hardware keyboard.
+public struct KeyEvent: Equatable {
+    public var keyCode: UInt16
+    public var isDown: Bool
+    public var isRepeat: Bool
+    public var modifiers: KeyModifiers
+
+    public init(keyCode: UInt16, isDown: Bool, isRepeat: Bool = false, modifiers: KeyModifiers = []) {
+        self.keyCode = keyCode
+        self.isDown = isDown
+        self.isRepeat = isRepeat
+        self.modifiers = modifiers
+    }
+}
+
+public enum RelativePointerKind: UInt8 {
+    case move = 0, down = 1, up = 2
+}
+
+/// Trackpad input: moves or clicks the Mac's cursor wherever it is, on any display.
+/// `dx`/`dy` are in Mac points, already accelerated by the client.
+public struct RelativePointerEvent: Equatable {
+    public var kind: RelativePointerKind
+    public var button: PointerButton
+    public var dx: Float
+    public var dy: Float
+    public var modifiers: KeyModifiers
+
+    public init(kind: RelativePointerKind, button: PointerButton = .left, dx: Float = 0, dy: Float = 0,
+                modifiers: KeyModifiers = []) {
+        self.kind = kind
+        self.button = button
+        self.dx = dx
+        self.dy = dy
+        self.modifiers = modifiers
+    }
+}
+
+public struct VideoFormat: Equatable {
+    public var sps: Data
+    public var pps: Data
+
+    public init(sps: Data, pps: Data) {
+        self.sps = sps
+        self.pps = pps
+    }
+}
+
+public struct VideoFrame: Equatable {
+    /// Host clock, nanoseconds. Only meaningful when compared with other host timestamps.
+    public var captureTime: UInt64
+    public var isKeyframe: Bool
+    /// AVCC: NAL units each prefixed with a 4-byte big-endian length.
+    public var data: Data
+
+    public init(captureTime: UInt64, isKeyframe: Bool, data: Data) {
+        self.captureTime = captureTime
+        self.isKeyframe = isKeyframe
+        self.data = data
+    }
+}
+
+public enum Message: Equatable {
+    case hello(ScreenInfo)
+    case screenChanged(ScreenInfo)
+    case videoFormat(VideoFormat)
+    case videoFrame(VideoFrame)
+    case pointer(PointerEvent)
+    case scroll(ScrollEvent)
+    case keyframeRequest
+    case key(KeyEvent)
+    case relativePointer(RelativePointerEvent)
+}
+
+public enum WireError: Error, Equatable {
+    case truncated
+    case badValue
+    case badLength(Int)
+}
+
+extension Message {
+    public func encoded() -> (MessageType, Data) {
+        var w = ByteWriter()
+        switch self {
+        case .hello(let info):
+            return (.hello, (try? JSONEncoder().encode(info)) ?? Data())
+        case .screenChanged(let info):
+            return (.screenChanged, (try? JSONEncoder().encode(info)) ?? Data())
+        case .videoFormat(let f):
+            w.u16(UInt16(f.sps.count)); w.bytes(f.sps)
+            w.u16(UInt16(f.pps.count)); w.bytes(f.pps)
+            return (.videoFormat, w.data)
+        case .videoFrame(let f):
+            w.u64(f.captureTime); w.u8(f.isKeyframe ? 1 : 0); w.bytes(f.data)
+            return (.videoFrame, w.data)
+        case .pointer(let p):
+            w.u8(p.phase.rawValue); w.u8(p.button.rawValue); w.f32(p.x); w.f32(p.y)
+            return (.pointer, w.data)
+        case .scroll(let s):
+            w.f32(s.dx); w.f32(s.dy)
+            return (.scroll, w.data)
+        case .keyframeRequest:
+            return (.keyframeRequest, Data())
+        case .key(let k):
+            w.u16(k.keyCode); w.u8((k.isDown ? 1 : 0) | (k.isRepeat ? 2 : 0)); w.u8(k.modifiers.rawValue)
+            return (.key, w.data)
+        case .relativePointer(let p):
+            w.u8(p.kind.rawValue); w.u8(p.button.rawValue); w.u8(p.modifiers.rawValue); w.f32(p.dx); w.f32(p.dy)
+            return (.relativePointer, w.data)
+        }
+    }
+
+    /// Returns nil for message types this build doesn't know, so newer peers can add messages.
+    public static func decode(type rawType: UInt8, payload: Data) throws -> Message? {
+        guard let type = MessageType(rawValue: rawType) else { return nil }
+        var r = ByteReader(payload)
+        switch type {
+        case .hello:
+            return .hello(try JSONDecoder().decode(ScreenInfo.self, from: payload))
+        case .screenChanged:
+            return .screenChanged(try JSONDecoder().decode(ScreenInfo.self, from: payload))
+        case .videoFormat:
+            let sps = try r.bytes(Int(r.u16()))
+            let pps = try r.bytes(Int(r.u16()))
+            return .videoFormat(VideoFormat(sps: sps, pps: pps))
+        case .videoFrame:
+            let time = try r.u64()
+            let flags = try r.u8()
+            return .videoFrame(VideoFrame(captureTime: time, isKeyframe: flags & 1 != 0, data: r.rest()))
+        case .pointer:
+            guard let phase = PointerPhase(rawValue: try r.u8()),
+                  let button = PointerButton(rawValue: try r.u8()) else { throw WireError.badValue }
+            return .pointer(PointerEvent(phase: phase, button: button, x: try r.f32(), y: try r.f32()))
+        case .scroll:
+            return .scroll(ScrollEvent(dx: try r.f32(), dy: try r.f32()))
+        case .keyframeRequest:
+            return .keyframeRequest
+        case .key:
+            let code = try r.u16()
+            let flags = try r.u8()
+            return .key(KeyEvent(keyCode: code, isDown: flags & 1 != 0, isRepeat: flags & 2 != 0,
+                                 modifiers: KeyModifiers(rawValue: try r.u8())))
+        case .relativePointer:
+            guard let kind = RelativePointerKind(rawValue: try r.u8()),
+                  let button = PointerButton(rawValue: try r.u8()) else { throw WireError.badValue }
+            let modifiers = KeyModifiers(rawValue: try r.u8())
+            return .relativePointer(RelativePointerEvent(kind: kind, button: button, dx: try r.f32(), dy: try r.f32(),
+                                                         modifiers: modifiers))
+        }
+    }
+
+    /// The full framed bytes ready to write to a stream.
+    public func framed() -> Data {
+        let (type, payload) = encoded()
+        var w = ByteWriter(capacity: payload.count + 5)
+        w.u32(UInt32(payload.count + 1))
+        w.u8(type.rawValue)
+        w.bytes(payload)
+        return w.data
+    }
+}
+
+struct ByteWriter {
+    private(set) var data: Data
+
+    init(capacity: Int = 64) { data = Data(capacity: capacity) }
+
+    mutating func u8(_ v: UInt8) { data.append(v) }
+    mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
+    mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
+    mutating func u64(_ v: UInt64) { withUnsafeBytes(of: v.bigEndian) { data.append(contentsOf: $0) } }
+    mutating func f32(_ v: Float) { u32(v.bitPattern) }
+    mutating func bytes(_ d: Data) { data.append(d) }
+}
+
+struct ByteReader {
+    private let data: Data
+    private var offset: Int
+
+    init(_ data: Data) {
+        self.data = data
+        offset = data.startIndex
+    }
+
+    private mutating func take(_ n: Int) throws -> Data {
+        guard n >= 0, data.endIndex - offset >= n else { throw WireError.truncated }
+        defer { offset += n }
+        return data[offset..<offset + n]
+    }
+
+    private mutating func integer<T: FixedWidthInteger>(_: T.Type) throws -> T {
+        try take(MemoryLayout<T>.size).reduce(0) { $0 << 8 | T($1) }
+    }
+
+    mutating func u8() throws -> UInt8 { try integer(UInt8.self) }
+    mutating func u16() throws -> UInt16 { try integer(UInt16.self) }
+    mutating func u32() throws -> UInt32 { try integer(UInt32.self) }
+    mutating func u64() throws -> UInt64 { try integer(UInt64.self) }
+    mutating func f32() throws -> Float { Float(bitPattern: try u32()) }
+    mutating func bytes(_ n: Int) throws -> Data { Data(try take(n)) }
+    mutating func rest() -> Data { Data(data[offset...]) }
+}

@@ -1,0 +1,123 @@
+import Foundation
+import Network
+import OSLog
+
+private let log = Logger(subsystem: "com.frankcottone.sidecarmini", category: "client")
+
+/// The receiving end: tells the host our screen size, shows its video, and sends input back.
+/// Shared by the Mac test viewer and the iPhone app.
+public final class ClientSession {
+    public enum State: Equatable {
+        case connecting
+        case waitingForVideo
+        case streaming
+        /// The TLS handshake failed — on Wi-Fi this means the pairing code doesn't match.
+        case authenticationFailed
+        case closed(String?)
+    }
+
+    public enum Transport: String {
+        case wifi = "Wi-Fi"
+        case usb = "USB"
+    }
+
+    public let sink = VideoSink()
+    public let transport: Transport
+    /// Called on the main queue.
+    public var onStateChange: ((State) -> Void)?
+
+    private let queue = DispatchQueue(label: "sidecarmini.client", qos: .userInteractive)
+    private let connection: FramedConnection
+    private var screen: ScreenInfo
+    private var lastKeyframeRequest = Date.distantPast
+    private var state = State.connecting {
+        didSet {
+            guard state != oldValue else { return }
+            let state = state
+            log.notice("state \(String(describing: state), privacy: .public)")
+            DispatchQueue.main.async { self.onStateChange?(state) }
+        }
+    }
+
+    /// Outgoing Wi-Fi connection to a host, encrypted with the pairing code.
+    public init(endpoint: NWEndpoint, pairingCode: String, screen: ScreenInfo) {
+        self.screen = screen
+        transport = .wifi
+        connection = FramedConnection(endpoint: endpoint, parameters: Pairing.parameters(code: pairingCode), queue: queue)
+    }
+
+    /// A connection the host opened to us through the USB cable.
+    public init(incomingUSB connection: NWConnection, screen: ScreenInfo) {
+        self.screen = screen
+        transport = .usb
+        self.connection = FramedConnection(connection: connection, queue: queue)
+    }
+
+    public func start() {
+        log.notice("starting \(self.transport.rawValue, privacy: .public) session with \(self.connection.remoteDescription, privacy: .public) as \(self.screen.widthPixels)x\(self.screen.heightPixels)")
+        sink.onNeedsKeyframe = { [weak self] in self?.requestKeyframe() }
+        connection.onEvent = { [weak self] event in self?.handle(event) }
+        connection.start()
+    }
+
+    public func stop() {
+        connection.cancel()
+    }
+
+    /// Call whenever the drawable area changes (rotation, fold/unfold, window resize).
+    public func updateScreen(_ newScreen: ScreenInfo) {
+        queue.async {
+            guard newScreen != self.screen else { return }
+            self.screen = newScreen
+            if self.state != .connecting {
+                self.connection.send(.screenChanged(newScreen))
+            }
+        }
+    }
+
+    public func send(_ event: PointerEvent) {
+        connection.send(.pointer(event))
+    }
+
+    public func send(_ event: ScrollEvent) {
+        connection.send(.scroll(event))
+    }
+
+    public func send(_ event: KeyEvent) {
+        connection.send(.key(event))
+    }
+
+    public func send(_ event: RelativePointerEvent) {
+        connection.send(.relativePointer(event))
+    }
+
+    private func handle(_ event: ChannelEvent) {
+        switch event {
+        case .ready:
+            state = .waitingForVideo
+            connection.send(.hello(screen))
+        case .message(.videoFormat(let format)):
+            sink.setFormat(format)
+        case .message(.videoFrame(let frame)):
+            sink.enqueue(frame)
+            if state == .waitingForVideo { state = .streaming }
+        case .message:
+            break
+        case .closed(let error):
+            if case .tls? = error as? NWError {
+                state = .authenticationFailed
+            } else if state != .authenticationFailed {
+                state = .closed(error.map { "\($0)" })
+            }
+        }
+    }
+
+    private func requestKeyframe() {
+        queue.async {
+            // The host answers within a frame or two; don't flood it while we wait.
+            guard Date().timeIntervalSince(self.lastKeyframeRequest) > 0.5 else { return }
+            self.lastKeyframeRequest = Date()
+            self.connection.send(.keyframeRequest)
+        }
+    }
+}
