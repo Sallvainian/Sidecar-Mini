@@ -1,18 +1,47 @@
 import SidecarKit
 import UIKit
 
-/// Modifier keys shared by the keyboard and trackpad. Tap a modifier to apply it to the next
-/// key (or click); double-tap to lock it on; tap again to release.
+/// Modifier keys shared by the keyboard and trackpad. Two ways to use them:
+/// - Tap: lights up and applies to the next key or click (double-tap locks it on; tap again to release).
+/// - Hold: applies to keys pressed while it's held, like a hardware keyboard.
 @MainActor
 final class ModifierState {
     private(set) var latched: KeyModifiers = []
     private(set) var locked: KeyModifiers = []
+    private(set) var held: KeyModifiers = []
+    /// Held modifiers that have been used for a key; releasing them shouldn't also latch them.
+    private var usedWhileHeld: KeyModifiers = []
     private var lastTap: [UInt8: CFTimeInterval] = [:]
     var onChange: (() -> Void)?
 
-    var active: KeyModifiers { latched.union(locked) }
+    var active: KeyModifiers { latched.union(locked).union(held) }
 
-    func tap(_ modifier: KeyModifiers) {
+    func pressBegan(_ modifier: KeyModifiers) {
+        held.insert(modifier)
+        usedWhileHeld.remove(modifier)
+        onChange?()
+    }
+
+    /// Releasing a modifier that wasn't used as a chord counts as a tap.
+    func pressEnded(_ modifier: KeyModifiers, cancelled: Bool) {
+        held.remove(modifier)
+        if !cancelled, !usedWhileHeld.contains(modifier) {
+            tap(modifier)
+        } else {
+            onChange?()
+        }
+        usedWhileHeld.remove(modifier)
+    }
+
+    /// After a key or click: one-shot modifiers are used up; locked and held ones stay.
+    func consume() {
+        usedWhileHeld.formUnion(held)
+        guard !latched.isEmpty else { return }
+        latched = []
+        onChange?()
+    }
+
+    private func tap(_ modifier: KeyModifiers) {
         let now = CACurrentMediaTime()
         let isDoubleTap = now - (lastTap[modifier.rawValue] ?? 0) < 0.35
         lastTap[modifier.rawValue] = now
@@ -27,35 +56,27 @@ final class ModifierState {
         }
         onChange?()
     }
-
-    /// After a key or click: one-shot modifiers are used up, locked ones stay.
-    func consume() {
-        guard !latched.isEmpty else { return }
-        latched = []
-        onChange?()
-    }
 }
 
-/// A Mac keyboard drawn on the phone. Every touch is tracked separately, so fast typing with
-/// overlapping touches works. Holding the space bar turns the whole keyboard into a trackpad
-/// until the finger lifts, the same gesture the iPhone keyboard uses.
+/// A Mac keyboard drawn on the phone: letters by default, with `123` / `#+=` layers for numbers
+/// and symbols. Every touch is tracked separately, so fast overlapping typing and modifier chords
+/// work. Holding the space bar turns the keyboard into a trackpad until the finger lifts.
 final class KeyboardUIView: UIView {
     var onKey: ((KeyEvent) -> Void)?
     var onPointer: ((RelativePointerEvent) -> Void)?
+    var onShowTrackpad: (() -> Void)?
     let modifiers: ModifierState
 
     private struct TouchState {
-        let keyIndex: Int
+        let cap: KeyCapView
         var keyCode: UInt16?
-        var startTime: CFTimeInterval
         var lastPoint: CGPoint
         var isTrackpad = false
-        var repeatTimer: Timer?
+        var timer: Timer?
     }
 
-    private let specs: [[KeySpec]] = KeyboardLayout.rows
-    private var caps: [KeyCapView] = []
-    private var specByIndex: [KeySpec] = []
+    private var layer_ = KeyboardLayer.letters
+    private var rows: [[KeyCapView]] = []
     private var touches: [ObjectIdentifier: TouchState] = [:]
     private var tracker = PointerTracker()
     private let haptics = UIImpactFeedbackGenerator(style: .light)
@@ -66,14 +87,6 @@ final class KeyboardUIView: UIView {
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
-        for row in specs {
-            for spec in row {
-                let cap = KeyCapView(spec: spec)
-                addSubview(cap)
-                caps.append(cap)
-                specByIndex.append(spec)
-            }
-        }
         trackpadBanner.text = "Trackpad — lift to type"
         trackpadBanner.font = .preferredFont(forTextStyle: .headline)
         trackpadBanner.textColor = .white
@@ -81,27 +94,44 @@ final class KeyboardUIView: UIView {
         trackpadBanner.alpha = 0
         addSubview(trackpadBanner)
         modifiers.onChange = { [weak self] in self?.refreshCaps() }
-        refreshCaps()
+        showLayer(.letters)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func showLayer(_ layer: KeyboardLayer) {
+        layer_ = layer
+        rows.flatMap { $0 }.forEach { $0.removeFromSuperview() }
+        rows = KeyboardLayout.rows(for: layer).map { specs in
+            specs.map { spec in
+                let cap = KeyCapView(spec: spec)
+                if case .spacer = spec.action { cap.isHidden = true }
+                insertSubview(cap, belowSubview: trackpadBanner)
+                return cap
+            }
+        }
+        refreshCaps()
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let gap: CGFloat = 5
-        let rowHeight = (bounds.height - gap * CGFloat(specs.count + 1)) / CGFloat(specs.count)
-        let unit = (bounds.width - gap) / KeyboardLayout.rowUnits
-        var index = 0
-        for (rowIndex, row) in specs.enumerated() {
+        let gap: CGFloat = 6
+        // The navigation strip is shorter than the character rows.
+        let weights = rows.indices.map { $0 == 0 ? 0.7 : 1.0 }
+        let unitHeight = (bounds.height - gap * CGFloat(rows.count + 1)) / CGFloat(weights.reduce(0, +))
+        let unitWidth = (bounds.width - gap) / KeyboardLayout.rowUnits
+        var y = gap
+        for (index, row) in rows.enumerated() {
+            let height = unitHeight * CGFloat(weights[index])
             var x = gap / 2
-            let y = gap + CGFloat(rowIndex) * (rowHeight + gap)
-            for spec in row {
-                let width = unit * spec.width
-                caps[index].frame = CGRect(x: x + gap / 2, y: y, width: width - gap, height: rowHeight)
+            for cap in row {
+                let width = unitWidth * CGFloat(cap.spec.width)
+                cap.frame = CGRect(x: x + gap / 2, y: y, width: width - gap, height: height)
                 x += width
-                index += 1
             }
+            y += height + gap
         }
         trackpadBanner.frame = bounds
     }
@@ -111,29 +141,30 @@ final class KeyboardUIView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             let point = touch.location(in: self)
-            guard let index = caps.firstIndex(where: { $0.frame.insetBy(dx: -2.5, dy: -2.5).contains(point) }) else { continue }
-            var state = TouchState(keyIndex: index, startTime: CACurrentMediaTime(), lastPoint: point)
-            caps[index].isPressed = true
+            // Generous hit areas: the gap between keys belongs to the nearest key.
+            guard let cap = rows.joined().filter({ !$0.isHidden })
+                .min(by: { distance(point, $0.frame) < distance(point, $1.frame) }),
+                  distance(point, cap.frame) < 12 else { continue }
+            var state = TouchState(cap: cap, lastPoint: point)
+            cap.isPressed = true
             haptics.impactOccurred(intensity: 0.6)
+            let id = ObjectIdentifier(touch)
 
-            switch specByIndex[index].action {
-            case .key(let code):
+            switch cap.spec.action {
+            case .key(let code, let adding):
                 state.keyCode = code
-                press(code, touch: touch, state: &state)
-            case .verticalArrows:
-                let code = point.y < caps[index].frame.midY ? MacKey.upArrow : MacKey.downArrow
-                state.keyCode = code
-                press(code, touch: touch, state: &state)
+                state.timer = press(code, adding: adding, id: id)
+            case .modifier(let modifier):
+                modifiers.pressBegan(modifier)
             case .space:
                 // Hold to switch to trackpad; a quick tap types a space when it lifts.
-                let id = ObjectIdentifier(touch)
-                state.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+                state.timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.beginTrackpad(id) }
                 }
-            case .modifier:
+            case .layer, .trackpad, .spacer:
                 break
             }
-            self.touches[ObjectIdentifier(touch)] = state
+            self.touches[id] = state
         }
     }
 
@@ -165,15 +196,15 @@ final class KeyboardUIView: UIView {
     private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
         for touch in touches {
             guard let state = self.touches.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
-            state.repeatTimer?.invalidate()
-            caps[state.keyIndex].isPressed = false
+            state.timer?.invalidate()
+            state.cap.isPressed = false
 
-            switch specByIndex[state.keyIndex].action {
-            case .key, .verticalArrows:
-                if let code = state.keyCode {
-                    onKey?(KeyEvent(keyCode: code, isDown: false, modifiers: modifiers.active))
-                    modifiers.consume()
-                }
+            switch state.cap.spec.action {
+            case .key(let code, let adding):
+                onKey?(KeyEvent(keyCode: code, isDown: false, modifiers: modifiers.active.union(adding)))
+                modifiers.consume()
+            case .modifier(let modifier):
+                modifiers.pressEnded(modifier, cancelled: cancelled)
             case .space:
                 if state.isTrackpad {
                     endTrackpad()
@@ -182,26 +213,29 @@ final class KeyboardUIView: UIView {
                     onKey?(KeyEvent(keyCode: MacKey.space, isDown: false, modifiers: modifiers.active))
                     modifiers.consume()
                 }
-            case .modifier(let modifier):
-                if !cancelled { modifiers.tap(modifier) }
+            case .layer(let layer):
+                if !cancelled { showLayer(layer) }
+            case .trackpad:
+                if !cancelled { onShowTrackpad?() }
+            case .spacer:
+                break
             }
         }
     }
 
-    /// Key down now; after a pause, repeat like a held hardware key.
-    private func press(_ code: UInt16, touch: UITouch, state: inout TouchState) {
-        onKey?(KeyEvent(keyCode: code, isDown: true, modifiers: modifiers.active))
-        let id = ObjectIdentifier(touch)
-        state.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
+    /// Key down now; after a pause, repeat like a held hardware key. Returns the timer to cancel on release.
+    private func press(_ code: UInt16, adding: KeyModifiers, id: ObjectIdentifier) -> Timer {
+        onKey?(KeyEvent(keyCode: code, isDown: true, modifiers: modifiers.active.union(adding)))
+        return Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.touches[id] != nil else { return }
-                let repeater = Timer.scheduledTimer(withTimeInterval: 1.0 / 25, repeats: true) { [weak self] timer in
+                self.touches[id]?.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 25, repeats: true) { [weak self] timer in
                     MainActor.assumeIsolated {
                         guard let self, self.touches[id] != nil else { timer.invalidate(); return }
-                        self.onKey?(KeyEvent(keyCode: code, isDown: true, isRepeat: true, modifiers: self.modifiers.active))
+                        self.onKey?(KeyEvent(keyCode: code, isDown: true, isRepeat: true,
+                                             modifiers: self.modifiers.active.union(adding)))
                     }
                 }
-                self.touches[id]?.repeatTimer = repeater
             }
         }
     }
@@ -212,27 +246,33 @@ final class KeyboardUIView: UIView {
         tracker.reset()
         haptics.impactOccurred(intensity: 1)
         UIView.animate(withDuration: 0.15) {
-            self.caps.forEach { $0.alpha = 0.15 }
+            self.rows.joined().forEach { $0.alpha = 0.15 }
             self.trackpadBanner.alpha = 1
         }
     }
 
     private func endTrackpad() {
         UIView.animate(withDuration: 0.15) {
-            self.caps.forEach { $0.alpha = 1 }
+            self.rows.joined().forEach { $0.alpha = 1 }
             self.trackpadBanner.alpha = 0
         }
     }
 
     private func refreshCaps() {
         let shifted = modifiers.active.contains(.shift)
-        for cap in caps {
+        for cap in rows.joined() {
             cap.showsShifted = shifted
             if case .modifier(let modifier) = cap.spec.action {
                 cap.modifierState = modifiers.locked.contains(modifier) ? .locked
-                    : modifiers.latched.contains(modifier) ? .latched : .off
+                    : modifiers.active.contains(modifier) ? .latched : .off
             }
         }
+    }
+
+    private func distance(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return hypot(dx, dy)
     }
 }
 
@@ -245,25 +285,22 @@ final class KeyCapView: UIView {
     var modifierState = ModifierDisplay.off { didSet { updateAppearance() } }
 
     private let label = UILabel()
-    private var isSpecial: Bool {
-        switch spec.action {
-        case .key: return spec.shiftedLabel == nil
-        case .space: return false
-        case .modifier, .verticalArrows: return true
-        }
-    }
+    /// A small bar under a locked modifier, like a Caps Lock light.
+    private let lockIndicator = UIView()
 
     init(spec: KeySpec) {
         self.spec = spec
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        layer.cornerRadius = 7
+        layer.cornerRadius = 8
         layer.cornerCurve = .continuous
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.5
-        label.numberOfLines = 1
         addSubview(label)
+        lockIndicator.backgroundColor = .white
+        lockIndicator.layer.cornerRadius = 1.5
+        addSubview(lockIndicator)
         updateLabel()
         updateAppearance()
     }
@@ -273,27 +310,23 @@ final class KeyCapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = bounds.insetBy(dx: 3, dy: 2)
-        label.font = .systemFont(ofSize: min(bounds.height * (isSpecial ? 0.32 : 0.42), 26),
-                                 weight: isSpecial ? .medium : .regular)
+        label.frame = bounds.insetBy(dx: 4, dy: 2)
+        let size = spec.isCharacter ? bounds.height * 0.45 : bounds.height * 0.34
+        label.font = .systemFont(ofSize: min(size, 28), weight: spec.isCharacter ? .regular : .medium)
+        lockIndicator.frame = CGRect(x: bounds.midX - 8, y: bounds.maxY - 7, width: 16, height: 3)
     }
 
     private func updateLabel() {
-        if case .verticalArrows = spec.action {
-            label.numberOfLines = 2
-            label.text = "↑\n↓"
-            return
-        }
         label.text = showsShifted ? (spec.shiftedLabel ?? spec.label) : spec.label
     }
 
     private func updateAppearance() {
-        let base: UIColor = isSpecial ? UIColor(white: 0.24, alpha: 1) : UIColor(white: 0.36, alpha: 1)
+        let base: UIColor = spec.isCharacter ? UIColor(white: 0.36, alpha: 1) : UIColor(white: 0.22, alpha: 1)
         switch modifierState {
-        case .off: backgroundColor = isPressed ? UIColor(white: 0.55, alpha: 1) : base
-        case .latched: backgroundColor = .systemBlue.withAlphaComponent(0.55)
-        case .locked: backgroundColor = .systemBlue
+        case .off: backgroundColor = isPressed ? UIColor(white: 0.58, alpha: 1) : base
+        case .latched, .locked: backgroundColor = .systemBlue
         }
+        lockIndicator.isHidden = modifierState != .locked
         label.textColor = .white
     }
 }

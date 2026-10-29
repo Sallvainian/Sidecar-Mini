@@ -22,35 +22,35 @@ enum LaptopSetting: String, CaseIterable {
 }
 
 /// The bottom half in laptop mode: a keyboard (hold space for a quick trackpad) or a full trackpad.
+/// The keyboard's "Trackpad" key and the trackpad's "Keyboard" button switch between them.
 struct InputDeck: View {
     let session: ClientSession
     @AppStorage("deckMode") private var mode = DeckMode.keyboard
     @StateObject private var modifiers = ModifierHolder()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("Input", selection: $mode) {
-                    Label("Keyboard", systemImage: "keyboard").tag(DeckMode.keyboard)
-                    Label("Trackpad", systemImage: "rectangle.and.hand.point.up.left").tag(DeckMode.trackpad)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 280)
-                Spacer(minLength: 0)
-                Text(mode == .keyboard ? "Hold space to move the pointer" : "Two fingers to scroll")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-
+        Group {
             switch mode {
             case .keyboard:
-                KeyboardRepresentable(session: session, modifiers: modifiers.state)
+                KeyboardRepresentable(session: session, modifiers: modifiers.state) { mode = .trackpad }
             case .trackpad:
-                TrackpadRepresentable(session: session, modifiers: modifiers.state)
+                VStack(spacing: 0) {
+                    HStack {
+                        Button { mode = .keyboard } label: {
+                            Label("Keyboard", systemImage: "keyboard")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Text("Tap to click · two fingers to scroll or right-click")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    TrackpadRepresentable(session: session, modifiers: modifiers.state)
+                }
             }
         }
         .background(Color(white: 0.1))
@@ -67,6 +67,7 @@ private final class ModifierHolder: ObservableObject {
 private struct KeyboardRepresentable: UIViewRepresentable {
     let session: ClientSession
     let modifiers: ModifierState
+    let showTrackpad: () -> Void
 
     func makeUIView(context: Context) -> KeyboardUIView {
         let view = KeyboardUIView(modifiers: modifiers)
@@ -75,7 +76,9 @@ private struct KeyboardRepresentable: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: KeyboardUIView, context: Context) {}
+    func updateUIView(_ view: KeyboardUIView, context: Context) {
+        view.onShowTrackpad = showTrackpad
+    }
 }
 
 private struct TrackpadRepresentable: UIViewRepresentable {

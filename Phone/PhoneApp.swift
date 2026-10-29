@@ -35,6 +35,9 @@ final class PhoneModel: ObservableObject {
     private var currentHostName: String?
 
     private static let codesKey = "pairingCodes"
+    static let edgeMarginKey = "edgeMargin"
+    /// Enough to keep content clear of a ~55 pt corner radius.
+    static let defaultEdgeMargin = 16.0
 
     init() {
         startUSBListener()
@@ -174,8 +177,12 @@ final class PhoneModel: ObservableObject {
     private func currentScreen() -> ScreenInfo {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-        let bounds = window.map { $0.bounds.inset(by: $0.safeAreaInsets) }
-            ?? scene?.screen.bounds ?? CGRect(x: 0, y: 0, width: 466, height: 678)
+        let margin = CGFloat(UserDefaults.standard.object(forKey: Self.edgeMarginKey) as? Double ?? Self.defaultEdgeMargin)
+        let bounds = window.map { window -> CGRect in
+            let safe = window.safeAreaInsets
+            return window.bounds.inset(by: UIEdgeInsets(top: max(safe.top, margin), left: max(safe.left, margin),
+                                                        bottom: max(safe.bottom, margin), right: max(safe.right, margin)))
+        } ?? scene?.screen.bounds ?? CGRect(x: 0, y: 0, width: 466, height: 678)
         return screenInfo(points: bounds.size, scale: scene?.screen.scale ?? 3)
     }
 
@@ -212,12 +219,23 @@ private struct StreamScreen: View {
     let session: ClientSession
     @StateObject private var hinge = HingeMonitor()
     @AppStorage("laptopMode") private var laptopSetting = LaptopSetting.auto
+    @AppStorage(PhoneModel.edgeMarginKey) private var edgeMargin = PhoneModel.defaultEdgeMargin
+    /// Follows the slider while dragging; only applied on release, since each change resizes the Mac display.
+    @State private var draftMargin: Double?
+
+    /// iOS reports no side insets on some screens even though the rounded corners still clip
+    /// there, so every side gets at least the user's edge margin.
+    private func padded(_ insets: EdgeInsets) -> EdgeInsets {
+        let margin = CGFloat(edgeMargin)
+        return EdgeInsets(top: max(insets.top, margin), leading: max(insets.leading, margin),
+                          bottom: max(insets.bottom, margin), trailing: max(insets.trailing, margin))
+    }
 
     var body: some View {
         // The outer reader stays inside the safe area, so it can report the insets; the inner one
         // covers the whole screen so the split can sit exactly on the hinge.
         GeometryReader { safeArea in
-            fullScreen(insets: safeArea.safeAreaInsets)
+            fullScreen(insets: padded(safeArea.safeAreaInsets))
         }
         .background(HingeReader(monitor: hinge))
         .statusBarHidden()
@@ -284,6 +302,19 @@ private struct StreamScreen: View {
                 .pickerStyle(.segmented)
                 .frame(width: 240)
                 Text(hingeText).font(.footnote).foregroundStyle(.secondary)
+            }
+            VStack(spacing: 2) {
+                Slider(value: Binding(get: { draftMargin ?? edgeMargin }, set: { draftMargin = $0 }),
+                       in: 0...48, step: 2) { editing in
+                    if !editing, let draftMargin {
+                        edgeMargin = draftMargin
+                        self.draftMargin = nil
+                    }
+                }
+                .frame(width: 240)
+                Text("Edge margin: \(Int(draftMargin ?? edgeMargin)) pt — raise it if the edges are cut off")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             if model.state == .streaming {
                 Text("Tap with three fingers to hide").font(.footnote).foregroundStyle(.secondary)

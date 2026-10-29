@@ -32,9 +32,18 @@ final class KeyboardTests: XCTestCase {
     }
 
     func testEveryRowFillsTheWidth() {
-        for (index, row) in KeyboardLayout.rows.enumerated() {
-            XCTAssertEqual(row.reduce(0) { $0 + $1.width }, KeyboardLayout.rowUnits, accuracy: 0.001, "row \(index)")
+        for layer in [KeyboardLayer.letters, .numbers, .symbols] {
+            for (index, row) in KeyboardLayout.rows(for: layer).enumerated() {
+                XCTAssertEqual(row.reduce(0) { $0 + $1.width }, KeyboardLayout.rowUnits, accuracy: 0.001, "\(layer) row \(index)")
+            }
         }
+    }
+
+    func testCharactersUseUSKeys() {
+        XCTAssertEqual(KeySpec.character("!").action, .key(MacKey.one, adding: .shift))
+        XCTAssertEqual(KeySpec.character("q").action, .key(MacKey.q, adding: []))
+        XCTAssertEqual(KeySpec.character("\"").action, .key(MacKey.quote, adding: .shift))
+        XCTAssertEqual(KeySpec.character("q").shiftedLabel, "Q")
     }
 
     func testInputMessagesRoundTrip() throws {
