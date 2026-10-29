@@ -1,41 +1,116 @@
 import CryptoKit
 import Foundation
 import Network
+import Security
 
-/// Wi-Fi traffic is encrypted with TLS using a pre-shared key derived from a pairing code.
-/// The Mac shows the code; the phone asks for it once and remembers it. A wrong code makes the
-/// TLS handshake fail, so nobody on the network can watch the screen or send input without it.
-public enum Pairing {
-    /// Unambiguous characters only (no 0/O, 1/I/L), so the code is easy to read and type.
-    static let alphabet = Array("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
+/// One Mac's Wi-Fi key. It lives in iCloud Keychain, so every device signed into the same
+/// Apple Account has it and trusts that Mac without any pairing step — like Sidecar.
+/// The key is 256 random bits: a recorded Wi-Fi handshake can't be used to guess it.
+public struct HostKey: Codable, Equatable {
+    /// Stable ID of the Mac, advertised over Bonjour so devices pick the right key.
+    public var hostID: String
+    public var hostName: String
+    public var secret: Data
 
-    /// A new random code like "K7QM-29XD" (8 characters, ~39 bits).
-    public static func makeCode() -> String {
-        var generator = SystemRandomNumberGenerator()
-        let characters = (0..<8).map { _ in alphabet.randomElement(using: &generator)! }
-        return String(characters[0..<4]) + "-" + String(characters[4..<8])
+    public init(hostID: String, hostName: String, secret: Data) {
+        self.hostID = hostID
+        self.hostName = hostName
+        self.secret = secret
+    }
+}
+
+public enum Trust {
+    /// Shared by the Mac and iPhone apps (both declare it in their entitlements).
+    static let accessGroup = "W778837A9L.com.frankcottone.sidecarmini.shared"
+    static let service = "com.frankcottone.sidecarmini.hostkey"
+
+    public static func makeSecret() -> Data {
+        SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
 
-    /// Uppercases and drops spaces/dashes, so "k7qm 29xd" and "K7QM-29XD" match.
-    public static func normalize(_ code: String) -> String {
-        code.uppercased().filter { alphabet.contains($0) }
+    /// Every Mac key that has synced to this device (including this Mac's own).
+    public static func allHostKeys() -> [HostKey] {
+        var query = baseQuery()
+        query[kSecAttrSynchronizable] = kSecAttrSynchronizableAny
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [Data] else { return [] }
+        return items.compactMap { try? JSONDecoder().decode(HostKey.self, from: $0) }
     }
 
-    public static func isPlausible(_ code: String) -> Bool {
-        normalize(code).count == 8
+    /// This Mac's key, created and synced the first time.
+    public static func hostKey(hostID: String, hostName: String) -> HostKey {
+        if var existing = allHostKeys().first(where: { $0.hostID == hostID }) {
+            if existing.hostName != hostName {
+                existing.hostName = hostName
+                save(existing)
+            }
+            return existing
+        }
+        return reset(hostID: hostID, hostName: hostName)
     }
 
-    /// TCP + TLS 1.2 PSK parameters for both ends of a Wi-Fi connection.
-    public static func parameters(code: String) -> NWParameters {
+    /// Replaces this Mac's key. Devices pick up the new one as iCloud Keychain syncs; any device
+    /// that has left the Apple Account keeps only the old, now useless, key.
+    @discardableResult
+    public static func reset(hostID: String, hostName: String) -> HostKey {
+        let key = HostKey(hostID: hostID, hostName: hostName, secret: makeSecret())
+        save(key)
+        return key
+    }
+
+    @discardableResult
+    static func save(_ key: HostKey) -> Bool {
+        guard let data = try? JSONEncoder().encode(key) else { return false }
+        var query = baseQuery()
+        query[kSecAttrAccount] = key.hostID
+        query[kSecAttrSynchronizable] = true
+        var status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            query[kSecValueData] = data
+            query[kSecAttrLabel] = "Sidecar Mini – \(key.hostName)"
+            // Not "ThisDeviceOnly": the point is for it to sync.
+            query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        return status == errSecSuccess
+    }
+
+    private static func baseQuery() -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword,
+         kSecAttrService: service,
+         kSecAttrAccessGroup: accessGroup,
+         kSecUseDataProtectionKeychain: true]
+    }
+
+    // MARK: - TLS
+
+    /// Connecting side: prove we hold `key` (identity = the Mac's ID).
+    public static func clientParameters(_ key: HostKey) -> NWParameters {
+        parameters(keys: [key])
+    }
+
+    /// Listening side: accept any of `keys`; the connecting side's identity selects which must match.
+    /// With no keys, a throwaway one makes every handshake fail.
+    public static func serverParameters(_ keys: [HostKey]) -> NWParameters {
+        parameters(keys: keys.isEmpty ? [HostKey(hostID: "none", hostName: "", secret: makeSecret())] : keys)
+    }
+
+    private static func parameters(keys: [HostKey]) -> NWParameters {
         let tls = NWProtocolTLS.Options()
-        let key = SymmetricKey(data: Data(normalize(code).utf8))
-        let psk = Data(HMAC<SHA256>.authenticationCode(for: Data("sidecarmini-psk-v1".utf8), using: key))
-        let identity = Data("sidecarmini".utf8)
-        sec_protocol_options_add_pre_shared_key(tls.securityProtocolOptions,
-                                                psk.withUnsafeBytes { DispatchData(bytes: $0) } as __DispatchData,
-                                                identity.withUnsafeBytes { DispatchData(bytes: $0) } as __DispatchData)
-        sec_protocol_options_append_tls_ciphersuite(tls.securityProtocolOptions,
-                                                    tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+        let options = tls.securityProtocolOptions
+        for key in keys {
+            sec_protocol_options_add_pre_shared_key(options,
+                                                    key.secret.withUnsafeBytes { DispatchData(bytes: $0) } as __DispatchData,
+                                                    Data(key.hostID.utf8).withUnsafeBytes { DispatchData(bytes: $0) } as __DispatchData)
+        }
+        // ECDHE-PSK: a fresh key exchange per connection (forward secrecy), authenticated by the PSK.
+        sec_protocol_options_append_tls_ciphersuite(options,
+                                                    tls_ciphersuite_t(rawValue: UInt16(TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256))!)
+        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
+        sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)
         return NWParameters(tls: tls, tcp: FramedConnection.tcpOptions())
     }
 }

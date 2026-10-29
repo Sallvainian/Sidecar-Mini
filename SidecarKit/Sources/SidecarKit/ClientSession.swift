@@ -39,17 +39,17 @@ public final class ClientSession {
         }
     }
 
-    /// Outgoing Wi-Fi connection to a host, encrypted with the pairing code.
-    public init(endpoint: NWEndpoint, pairingCode: String, screen: ScreenInfo) {
+    /// Outgoing Wi-Fi connection to a Mac, encrypted and authenticated with that Mac's key.
+    public init(endpoint: NWEndpoint, key: HostKey, screen: ScreenInfo) {
         self.screen = screen
         transport = .wifi
-        connection = FramedConnection(endpoint: endpoint, parameters: Pairing.parameters(code: pairingCode), queue: queue)
+        connection = FramedConnection(endpoint: endpoint, parameters: Trust.clientParameters(key), queue: queue)
     }
 
-    /// A connection the host opened to us through the USB cable.
-    public init(incomingUSB connection: NWConnection, screen: ScreenInfo) {
+    /// A connection the Mac opened to us: through the USB cable, or over Wi-Fi from its menu.
+    public init(incoming connection: NWConnection, transport: Transport, screen: ScreenInfo) {
         self.screen = screen
-        transport = .usb
+        self.transport = transport
         self.connection = FramedConnection(connection: connection, queue: queue)
     }
 

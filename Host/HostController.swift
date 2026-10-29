@@ -2,12 +2,14 @@ import AppKit
 import Combine
 import Network
 import OSLog
+import ScreenCaptureKit
 import SidecarKit
 
 let log = Logger(subsystem: "com.frankcottone.sidecarmini", category: "host")
 
-/// Accepts one client at a time — over USB (preferred) or encrypted Wi-Fi — and keeps a
-/// pipeline sized to that client's screen.
+/// Streams to one phone at a time — over USB (preferred) or encrypted Wi-Fi — and keeps a
+/// pipeline sized to that phone's screen. Wi-Fi trust comes from a key shared with the user's
+/// devices through iCloud Keychain, so phones on the same Apple Account need no pairing.
 @MainActor
 final class HostController: ObservableObject {
     enum Transport: String {
@@ -19,10 +21,20 @@ final class HostController: ObservableObject {
     @Published private(set) var detail: String?
     @Published private(set) var isStreaming = false
     @Published private(set) var hasScreenRecording = CGPreflightScreenCaptureAccess()
+    /// Set when ScreenCaptureKit refuses us. macOS often only applies a new grant after the app
+    /// restarts, so stop trying (each attempt can pop up a permission prompt) until then.
+    @Published private(set) var captureDenied = false
     @Published private(set) var hasAccessibility = InputInjector.isTrusted(prompt: false)
-    @Published private(set) var pairingCode: String
+
+    /// Name of the phone currently streaming, for the menu.
+    @Published private(set) var connectedDeviceName: String?
+    /// Whether the phone shows a copy of the main display instead of extending the desktop.
+    /// Also changes when the user picks Mirror/Extend in System Settings → Displays.
+    @Published private(set) var isMirroring = false
 
     let arranger = DisplayArranger()
+    /// Phones with the app open, listed in the menu so the Mac can start the connection.
+    let phones = HostBrowser(serviceType: Wire.phoneServiceType)
 
     /// Keeps the encoder within what H.264 hardware handles comfortably.
     static let maxPixelSide = 3840
@@ -40,16 +52,25 @@ final class HostController: ObservableObject {
     /// serial can't exist at once, so a new one may only be created after the last is gone.
     private var setupTask: Task<Void, Never>?
     private var timers: [Timer] = []
+    private let hostID: String
+    private var hostKey: HostKey
+    /// The Extend/Mirror choice, applied to each new display.
+    private var prefersMirroring = UserDefaults.standard.bool(forKey: "mirror")
 
-    private static let pairingCodeKey = "pairingCode"
+    private var hostName: String { Host.current().localizedName ?? "Mac" }
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.pairingCodeKey), Pairing.isPlausible(saved) {
-            pairingCode = saved
+        if let saved = UserDefaults.standard.string(forKey: "hostID") {
+            hostID = saved
         } else {
-            pairingCode = Pairing.makeCode()
-            UserDefaults.standard.set(pairingCode, forKey: Self.pairingCodeKey)
+            hostID = UUID().uuidString
+            UserDefaults.standard.set(hostID, forKey: "hostID")
         }
+        hostKey = Trust.hostKey(hostID: hostID, hostName: Host.current().localizedName ?? "Mac")
+        // Left over from the short pairing code, which is no longer used.
+        UserDefaults.standard.removeObject(forKey: "pairingCode")
+
+        log.notice("permissions at launch: screen recording \(self.hasScreenRecording), accessibility \(self.hasAccessibility)")
         if !hasScreenRecording { CGRequestScreenCaptureAccess() }
         if !hasAccessibility { _ = InputInjector.isTrusted(prompt: true) }
 
@@ -59,14 +80,22 @@ final class HostController: ObservableObject {
         timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.logStats() }
         })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMirroring() }
+        })
 
         startListening()
+        phones.start()
         usb.wantsConnection = { [weak self] in
-            // USB takes over from Wi-Fi, but never interrupts an existing USB session.
-            MainActor.assumeIsolated { self?.clientTransport != .usb }
+            // USB takes over from Wi-Fi, but never interrupts an existing USB session. Without
+            // Screen Recording every attempt would fail and reconnect in a loop, so wait for it.
+            MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.clientTransport != .usb && self.hasScreenRecording && !self.captureDenied
+            }
         }
-        usb.onChannel = { [weak self] channel, device in
-            MainActor.assumeIsolated { self?.accept(channel, transport: .usb, usbDevice: device.id) }
+        usb.onSocket = { [weak self] fd, device in
+            MainActor.assumeIsolated { self?.connectThroughUSB(fd, device) }
         }
         usb.start()
     }
@@ -75,13 +104,66 @@ final class HostController: ObservableObject {
         client?.cancel()
     }
 
-    /// Invalidates the old code: phones paired with it must enter the new one.
-    func resetPairingCode() {
-        pairingCode = Pairing.makeCode()
-        UserDefaults.standard.set(pairingCode, forKey: Self.pairingCodeKey)
+    /// Starts streaming to a phone from the menu. Its app must be open; it already trusts this
+    /// Mac if both are on the same Apple Account (the key arrives through iCloud Keychain).
+    func connect(to phone: DiscoveredHost) {
+        let channel = FramedConnection(endpoint: phone.endpoint, parameters: Trust.clientParameters(hostKey), queue: .main)
+        pendingPhoneName = phone.name
+        accept(channel, transport: .wifi, usbDevice: nil)
+    }
+    private var pendingPhoneName: String?
+
+    /// The same TLS connection as Wi-Fi, carried through the cable: the phone only accepts it
+    /// with this Mac's key, so no other app on either device can sit at the other end.
+    private func connectThroughUSB(_ fd: Int32, _ device: USBMux.Device) {
+        Task { @MainActor in
+            do {
+                let tunnel = try await USBTunnel.open(fd: fd)
+                let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: tunnel.port)
+                let channel = FramedConnection(endpoint: endpoint, parameters: Trust.clientParameters(hostKey), queue: .main)
+                tunnels[ObjectIdentifier(channel)] = tunnel
+                accept(channel, transport: .usb, usbDevice: device.id)
+            } catch {
+                log.error("USB tunnel failed: \(error, privacy: .public)")
+                Darwin.close(fd)
+                usb.channelClosed(deviceID: device.id, retryAfter: 5)
+            }
+        }
+    }
+    private var tunnels: [ObjectIdentifier: USBTunnel] = [:]
+
+    /// Replaces this Mac's Wi-Fi key. Your devices get the new one through iCloud Keychain; a device
+    /// that has left your Apple Account keeps only the old, now useless, key.
+    func resetSecurityKey() {
+        hostKey = Trust.reset(hostID: hostID, hostName: hostName)
         listener?.cancel()
         listener = nil
         startListening()
+        if clientTransport == .wifi { client?.cancel() }
+    }
+
+    func setMirroring(_ mirror: Bool) {
+        prefersMirroring = mirror
+        UserDefaults.standard.set(mirror, forKey: "mirror")
+        applyMirroring()
+    }
+
+    /// Mirror: the phone's display copies the main display. Extend: it's a separate desktop.
+    private func applyMirroring() {
+        guard let displayID = pipeline?.displayID else { return }
+        var config: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&config) == .success, let config else { return }
+        CGConfigureDisplayMirrorOfDisplay(config, displayID, prefersMirroring ? CGMainDisplayID() : kCGNullDirectDisplay)
+        if CGCompleteDisplayConfiguration(config, .forSession) != .success {
+            log.error("couldn't change mirroring")
+        }
+        refreshMirroring()
+    }
+
+    /// Picks up changes made in System Settings → Displays, too.
+    private func refreshMirroring() {
+        let mirroring = pipeline.map { CGDisplayMirrorsDisplay($0.displayID) != kCGNullDirectDisplay } ?? false
+        if mirroring != isMirroring { isMirroring = mirroring }
     }
 
     func openScreenRecordingSettings() {
@@ -96,9 +178,11 @@ final class HostController: ObservableObject {
 
     private func startListening() {
         do {
-            let listener = try NWListener(using: Pairing.parameters(code: pairingCode),
+            let listener = try NWListener(using: Trust.serverParameters([hostKey]),
                                           on: NWEndpoint.Port(rawValue: Wire.defaultPort)!)
-            listener.service = NWListener.Service(name: Host.current().localizedName ?? "Mac", type: Wire.serviceType)
+            // The ID tells phones which of their synced keys belongs to this Mac.
+            listener.service = NWListener.Service(name: hostName, type: Wire.serviceType, domain: nil,
+                                                  txtRecord: NWTXTRecord(["id": hostID]))
             listener.newConnectionHandler = { [weak self] connection in
                 MainActor.assumeIsolated {
                     self?.accept(FramedConnection(connection: connection, queue: .main), transport: .wifi, usbDevice: nil)
@@ -121,7 +205,7 @@ final class HostController: ObservableObject {
     private func listenerChanged(_ state: NWListener.State) {
         switch state {
         case .ready:
-            log.notice("listening on port \(Wire.defaultPort) (TLS-PSK)")
+            log.notice("listening on port \(Wire.defaultPort) (ECDHE-PSK, iCloud Keychain key)")
             if client == nil { status = "Waiting for a device" }
         case .failed(let error):
             status = "Network error"
@@ -154,15 +238,22 @@ final class HostController: ObservableObject {
     }
 
     private func handle(_ event: ChannelEvent, from channel: MessageChannel) {
-        if case .closed = event, let id = usbDevices.removeValue(forKey: ObjectIdentifier(channel)) {
-            // Lets the watcher reconnect this phone once it wants a connection again.
-            usb.channelClosed(deviceID: id)
+        if case .closed(let error) = event {
+            tunnels.removeValue(forKey: ObjectIdentifier(channel))?.close()
+            if let id = usbDevices.removeValue(forKey: ObjectIdentifier(channel)) {
+                // A refused key won't fix itself in seconds (iCloud Keychain hasn't synced), so wait
+                // before trying again; otherwise reconnect as soon as it's wanted.
+                let refused: Bool = { if case .tls? = error as? NWError { return true }; return false }()
+                usb.channelClosed(deviceID: id, retryAfter: refused ? 30 : 0)
+            }
         }
         guard channel === client else { return }
         switch event {
         case .ready:
             break
         case .message(.hello(let screen)), .message(.screenChanged(let screen)):
+            connectedDeviceName = screen.deviceName
+            pendingPhoneName = nil
             log.notice("client screen \(screen.widthPixels)x\(screen.heightPixels) @\(screen.scale)x \(screen.maxRefreshRate)Hz \(screen.deviceName, privacy: .public)")
             configure(for: screen, client: channel)
         case .message(.pointer(let event)):
@@ -181,8 +272,17 @@ final class HostController: ObservableObject {
             log.notice("client closed: \(String(describing: error), privacy: .public)")
             client = nil
             clientTransport = nil
+            connectedDeviceName = nil
             tearDown()
-            status = "Waiting for a device"
+            if case .tls? = error as? NWError {
+                // The phone refused our key: it hasn't received it through iCloud Keychain.
+                status = "\(pendingPhoneName ?? "The iPhone") doesn't trust this Mac yet — check iCloud Keychain is on for both"
+            } else if captureDenied {
+                status = "Turn on Screen Recording for Sidecar Mini, then quit and reopen it"
+            } else {
+                status = "Waiting for a device"
+            }
+            pendingPhoneName = nil
         }
     }
 
@@ -233,6 +333,9 @@ final class HostController: ObservableObject {
                 try await pipeline.start()
             } catch {
                 log.error("pipeline start failed: \(error, privacy: .public)")
+                if (error as NSError).domain == SCStreamErrorDomain, (error as NSError).code == SCStreamError.userDeclined.rawValue {
+                    captureDenied = true
+                }
                 await pipeline.stop()
                 fail("Couldn't start streaming: \(error.localizedDescription)")
                 return
@@ -244,6 +347,7 @@ final class HostController: ObservableObject {
             // Keep it even if a newer size arrived meanwhile: the next setup resizes it in place.
             self.pipeline = pipeline
             arranger.movableID = display.displayID
+            if prefersMirroring { applyMirroring() }
             if generation == self.generation { streaming(screen, width, height, fps) }
         }
     }

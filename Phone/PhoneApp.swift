@@ -14,101 +14,134 @@ struct SidecarPhoneApp: App {
 
 @MainActor
 final class PhoneModel: ObservableObject {
-    /// A Wi-Fi connection waiting for the user to type the Mac's pairing code.
-    struct CodeRequest: Identifiable {
-        let id = UUID()
-        let hostName: String
-        let endpoint: NWEndpoint
-        let previousCodeFailed: Bool
-    }
-
     @Published private(set) var session: ClientSession?
     @Published private(set) var state: ClientSession.State = .closed(nil)
     @Published var showsControls = false
-    @Published var codeRequest: CodeRequest?
+    /// Explains why a Mac can't be reached yet (its key hasn't synced here).
+    @Published var trustProblem: String?
+    /// How many Macs' keys have arrived through iCloud Keychain.
+    @Published private(set) var trustedMacCount = 0
     /// While true, the Mac can start streaming as soon as the cable is plugged in.
     @Published private(set) var usbEnabled = true
     let browser = HostBrowser()
 
     private var usbListener: NWListener?
+    private var wifiListener: NWListener?
+    private var keys: [HostKey] = []
     private var resizeTask: Task<Void, Never>?
-    private var currentHostName: String?
 
-    private static let codesKey = "pairingCodes"
     static let edgeMarginKey = "edgeMargin"
     /// Enough to keep content clear of a ~55 pt corner radius.
     static let defaultEdgeMargin = 16.0
 
     init() {
+        refreshKeys()
         startUSBListener()
+        startWiFiListener()
     }
 
-    // MARK: - Wi-Fi
+    /// Called when the app comes to the foreground: listeners may have been torn down while
+    /// suspended, and iCloud Keychain may have delivered a new Mac's key.
+    func appBecameActive() {
+        refreshKeys()
+        if usbEnabled { startUSBListener() }
+        startWiFiListener()
+    }
+
+    /// Re-reads the Mac keys iCloud Keychain has synced; the Wi-Fi listener reloads if they changed.
+    func refreshKeys() {
+        let latest = Trust.allHostKeys()
+        trustedMacCount = latest.count
+        guard latest != keys else { return }
+        keys = latest
+        // Both listeners check these keys during the TLS handshake, so restart them.
+        wifiListener?.cancel()
+        wifiListener = nil
+        startWiFiListener()
+        usbListener?.cancel()
+        usbListener = nil
+        if usbEnabled { startUSBListener() }
+    }
+
+    // MARK: - Connecting from the phone
 
     func connect(to host: DiscoveredHost) {
-        connect(hostName: host.name, endpoint: host.endpoint)
+        refreshKeys()
+        guard let key = keys.first(where: { $0.hostID == host.deviceID }) else {
+            trustProblem = Self.missingKeyMessage(host.name)
+            return
+        }
+        begin(ClientSession(endpoint: host.endpoint, key: key, screen: currentScreen()))
     }
 
     func connect(toAddress address: String) {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        connect(hostName: trimmed,
-                endpoint: .hostPort(host: NWEndpoint.Host(trimmed), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!))
-    }
-
-    func submitCode(_ code: String, for request: CodeRequest) {
-        guard Pairing.isPlausible(code) else { return }
-        var codes = savedCodes
-        codes[request.hostName] = Pairing.normalize(code)
-        UserDefaults.standard.set(codes, forKey: Self.codesKey)
-        codeRequest = nil
-        connect(hostName: request.hostName, endpoint: request.endpoint)
-    }
-
-    private var savedCodes: [String: String] {
-        UserDefaults.standard.dictionary(forKey: Self.codesKey) as? [String: String] ?? [:]
-    }
-
-    private func connect(hostName: String, endpoint: NWEndpoint, previousCodeFailed: Bool = false) {
-        guard let code = savedCodes[hostName] else {
-            codeRequest = CodeRequest(hostName: hostName, endpoint: endpoint, previousCodeFailed: previousCodeFailed)
+        refreshKeys()
+        // An address doesn't say which Mac it is, so this only works with exactly one known Mac.
+        guard keys.count == 1, let key = keys.first else {
+            trustProblem = keys.isEmpty ? Self.missingKeyMessage(trimmed)
+                : "Several Macs trust this iPhone, so pick yours from the list instead of typing an address."
             return
         }
-        currentHostName = hostName
-        begin(ClientSession(endpoint: endpoint, pairingCode: code, screen: currentScreen()), endpoint: endpoint)
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(trimmed), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!)
+        begin(ClientSession(endpoint: endpoint, key: key, screen: currentScreen()))
     }
 
-    // MARK: - USB
+    private static func missingKeyMessage(_ macName: String) -> String {
+        "This iPhone doesn't have \(macName)'s key yet. Both devices need the same Apple Account with "
+            + "iCloud Keychain turned on (Settings → your name → iCloud → Passwords & Keychain). "
+            + "Open Sidecar Mini on the Mac, then try again in a moment."
+    }
+
+    // MARK: - Connections from the Mac
 
     /// The Mac reaches this loopback-only port through the cable (usbmuxd), never over the network.
+    /// It requires the same key as Wi-Fi: other apps on this phone can't get it, so whatever is
+    /// at the other end of the cable has to be a Mac that this Apple Account trusts.
     private func startUSBListener() {
         guard usbListener == nil else { return }
-        let parameters = FramedConnection.parameters()
+        let parameters = Trust.serverParameters(keys)
         parameters.requiredInterfaceType = .loopback
         guard let listener = try? NWListener(using: parameters, on: NWEndpoint.Port(rawValue: Wire.usbPort)!) else { return }
         listener.newConnectionHandler = { [weak self] connection in
-            MainActor.assumeIsolated { self?.acceptUSB(connection) }
+            MainActor.assumeIsolated { self?.accept(connection, transport: .usb) }
         }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard case .failed = state else { return }
             MainActor.assumeIsolated {
-                // Listeners can die while the app is suspended; bring it back.
-                guard let self, listener === self.usbListener else { return }
-                self.usbListener = nil
-                if self.usbEnabled { self.startUSBListener() }
+                // Listeners can die while the app is suspended; appBecameActive restarts them.
+                if let self, listener === self.usbListener { self.usbListener = nil }
             }
         }
         listener.start(queue: .main)
         usbListener = listener
     }
 
-    private func acceptUSB(_ connection: NWConnection) {
-        guard usbEnabled else {
+    /// While the app is open, the Mac's menu lists this phone and can connect to it. Only Macs whose
+    /// key synced here (same Apple Account) get through the TLS handshake.
+    private func startWiFiListener() {
+        guard wifiListener == nil, let listener = try? NWListener(using: Trust.serverParameters(keys)) else { return }
+        listener.service = NWListener.Service(name: UIDevice.current.name, type: Wire.phoneServiceType)
+        listener.newConnectionHandler = { [weak self] connection in
+            MainActor.assumeIsolated { self?.accept(connection, transport: .wifi) }
+        }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard case .failed = state else { return }
+            MainActor.assumeIsolated {
+                if let self, listener === self.wifiListener { self.wifiListener = nil }
+            }
+        }
+        listener.start(queue: .main)
+        wifiListener = listener
+    }
+
+    private func accept(_ connection: NWConnection, transport: ClientSession.Transport) {
+        guard transport == .wifi || usbEnabled else {
             connection.cancel()
             return
         }
-        currentHostName = nil
-        begin(ClientSession(incomingUSB: connection, screen: currentScreen()), endpoint: nil)
+        begin(ClientSession(incoming: connection, transport: transport, screen: currentScreen()))
     }
 
     func enableUSB() {
@@ -118,17 +151,18 @@ final class PhoneModel: ObservableObject {
 
     // MARK: - Session
 
-    private func begin(_ newSession: ClientSession, endpoint: NWEndpoint?) {
+    private func begin(_ newSession: ClientSession) {
         session?.stop()
         newSession.onStateChange = { [weak self, weak newSession] state in
             MainActor.assumeIsolated {
                 guard let self, let newSession, newSession === self.session else { return }
-                self.stateChanged(state, endpoint: endpoint)
+                self.stateChanged(state)
             }
         }
         session = newSession
         state = .connecting
         showsControls = false
+        trustProblem = nil
         UIApplication.shared.isIdleTimerDisabled = true
         newSession.start()
     }
@@ -153,16 +187,11 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private func stateChanged(_ newState: ClientSession.State, endpoint: NWEndpoint?) {
+    private func stateChanged(_ newState: ClientSession.State) {
         state = newState
         switch newState {
         case .authenticationFailed:
-            if let hostName = currentHostName, let endpoint {
-                var codes = savedCodes
-                codes[hostName] = nil
-                UserDefaults.standard.set(codes, forKey: Self.codesKey)
-                codeRequest = CodeRequest(hostName: hostName, endpoint: endpoint, previousCodeFailed: true)
-            }
+            trustProblem = Self.missingKeyMessage("this Mac")
             fallthrough
         case .closed:
             session = nil
@@ -172,8 +201,8 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    /// The area the stream will occupy: the window minus its safe-area insets, so nothing
-    /// lands under the rounded corners, camera cutout or home indicator.
+    /// The area the stream will occupy: the window minus its safe-area insets (and at least the
+    /// edge margin), so nothing lands under the rounded corners, camera cutout or home indicator.
     private func currentScreen() -> ScreenInfo {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
@@ -197,6 +226,7 @@ final class PhoneModel: ObservableObject {
 
 struct PhoneRoot: View {
     @StateObject private var model = PhoneModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -207,9 +237,14 @@ struct PhoneRoot: View {
             }
         }
         .onAppear { model.browser.start() }
-        .sheet(item: $model.codeRequest) { request in
-            PairingCodeSheet(request: request) { model.submitCode($0, for: request) }
-                .presentationDetents([.medium])
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.appBecameActive() }
+        }
+        .alert("Can't connect yet", isPresented: Binding(get: { model.trustProblem != nil },
+                                                         set: { if !$0 { model.trustProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.trustProblem ?? "")
         }
     }
 }
@@ -362,7 +397,7 @@ private struct HostPicker: View {
                         .font(.system(size: 40, weight: .semibold))
                         .foregroundStyle(.tint)
                     Text("Sidecar Mini").font(.largeTitle.bold())
-                    Text("Use this phone as an extra display for your Mac.")
+                    Text("Ready. On your Mac, choose this iPhone from the Sidecar Mini menu — or pick your Mac below.")
                         .foregroundStyle(.secondary)
                 }
 
@@ -372,7 +407,13 @@ private struct HostPicker: View {
                         .foregroundStyle(.red)
                 }
 
-                usbSection
+                if model.trustedMacCount == 0 {
+                    Label("Waiting for your Mac's key from iCloud Keychain. Both devices need the same Apple Account "
+                          + "with iCloud Keychain on, and Sidecar Mini opened once on the Mac.",
+                          systemImage: "key.icloud")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Macs on this Wi-Fi").font(.headline)
@@ -399,6 +440,18 @@ private struct HostPicker: View {
                     }
                 }
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("USB cable", systemImage: "cable.connector").font(.headline)
+                    if model.usbEnabled {
+                        Text("Plug into your Mac and it connects automatically, with lower latency than Wi-Fi.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button("Connect over USB Again") { model.enableUSB() }
+                            .buttonStyle(.bordered)
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Or enter the Mac's address").font(.headline)
                     HStack {
@@ -418,54 +471,6 @@ private struct HostPicker: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-    }
-
-    @ViewBuilder
-    private var usbSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("USB cable", systemImage: "cable.connector").font(.headline)
-            if model.usbEnabled {
-                Text("Plug into your Mac and it connects automatically — lower latency than Wi-Fi, no code needed.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                Button("Connect over USB Again") { model.enableUSB() }
-                    .buttonStyle(.bordered)
-            }
-        }
-    }
-}
-
-private struct PairingCodeSheet: View {
-    let request: PhoneModel.CodeRequest
-    let onSubmit: (String) -> Void
-    @State private var code = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Pair with \(request.hostName)").font(.title2.bold())
-            Text("Enter the Wi-Fi pairing code from the Sidecar Mini menu on your Mac. You only need to do this once.")
-                .foregroundStyle(.secondary)
-            if request.previousCodeFailed {
-                Label("That code didn't match. Check the Mac's menu for the current code.", systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-            }
-            TextField("XXXX-XXXX", text: $code)
-                .font(.title3.monospaced())
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-                .focused($focused)
-                .onSubmit { onSubmit(code) }
-            Button("Connect") { onSubmit(code) }
-                .buttonStyle(.borderedProminent)
-                .disabled(!Pairing.isPlausible(code))
-                .frame(maxWidth: .infinity)
-        }
-        .padding(24)
-        .frame(maxWidth: 440)
-        .onAppear { focused = true }
+        .refreshable { model.refreshKeys() }
     }
 }

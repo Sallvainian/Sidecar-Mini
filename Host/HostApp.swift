@@ -1,3 +1,4 @@
+import SidecarKit
 import SwiftUI
 
 @main
@@ -28,12 +29,14 @@ private struct HostMenu: View {
             Text(detail)
         }
         Divider()
-        Text("Wi-Fi pairing code: \(host.pairingCode)")
-        Button("Copy Pairing Code") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(host.pairingCode, forType: .string)
+        PhoneList(host: host, browser: host.phones)
+        if host.isStreaming {
+            Picker("Use As", selection: Binding(get: { host.isMirroring }, set: { host.setMirroring($0) })) {
+                Text("Extended Display").tag(false)
+                Text("Mirror of Main Display").tag(true)
+            }
+            .pickerStyle(.inline)
         }
-        Button("New Pairing Code") { host.resetPairingCode() }
         Divider()
         Button("Arrange Displays…") {
             openWindow(id: "arrange")
@@ -50,7 +53,28 @@ private struct HostMenu: View {
             Button("Disconnect") { host.disconnect() }
         }
         Divider()
+        Button("Reset Wi-Fi Security Key") { host.resetSecurityKey() }
         Button("Quit Sidecar Mini") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
+    }
+}
+
+/// Phones with Sidecar Mini open, like the device list under Screen Mirroring in Control Center.
+private struct PhoneList: View {
+    @ObservedObject var host: HostController
+    @ObservedObject var browser: HostBrowser
+
+    var body: some View {
+        Text("Phones")
+        if browser.hosts.isEmpty {
+            Text("Open Sidecar Mini on your iPhone")
+        }
+        ForEach(browser.hosts) { phone in
+            if host.isStreaming, host.connectedDeviceName == phone.name {
+                Text("✓ \(phone.name)")
+            } else {
+                Button("Connect to \(phone.name)") { host.connect(to: phone) }
+            }
+        }
     }
 }

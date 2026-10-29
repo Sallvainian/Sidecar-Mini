@@ -25,6 +25,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_sidecarmini._tcp</string>
+		<string>_sidecarmini-phone._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sidecar Mini lets your phone find this Mac and use it as an extra display.</string>

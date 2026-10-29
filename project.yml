@@ -30,14 +30,17 @@ targets:
         CFBundleDisplayName: Sidecar Mini
         LSUIElement: true
         NSLocalNetworkUsageDescription: Sidecar Mini lets your phone find this Mac and use it as an extra display.
-        NSBonjourServices: [_sidecarmini._tcp]
+        NSBonjourServices: [_sidecarmini._tcp, _sidecarmini-phone._tcp]
+    entitlements:
+      path: Host/Host.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.frankcottone.sidecarmini.shared]
     settings:
       base:
         PRODUCT_NAME: Sidecar Mini
         PRODUCT_BUNDLE_IDENTIFIER: com.frankcottone.sidecarmini.host
         SWIFT_OBJC_BRIDGING_HEADER: Host/Host-Bridging-Header.h
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: Developer ID Application
+        CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: NO
 
   SidecarViewer:
@@ -52,12 +55,15 @@ targets:
         CFBundleDisplayName: Sidecar Mini Viewer
         NSLocalNetworkUsageDescription: Sidecar Mini Viewer looks for Macs sharing a display on your network.
         NSBonjourServices: [_sidecarmini._tcp]
+    entitlements:
+      path: Viewer/Viewer.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.frankcottone.sidecarmini.shared]
     settings:
       base:
         PRODUCT_NAME: Sidecar Mini Viewer
         PRODUCT_BUNDLE_IDENTIFIER: com.frankcottone.sidecarmini.viewer
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: Developer ID Application
+        CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: NO
 
   SidecarPhone:
@@ -72,15 +78,20 @@ targets:
         CFBundleDisplayName: Sidecar Mini
         UILaunchScreen: {}
         NSLocalNetworkUsageDescription: Sidecar Mini finds your Mac on this network so the phone can show its extra display.
-        NSBonjourServices: [_sidecarmini._tcp]
+        NSBonjourServices: [_sidecarmini._tcp, _sidecarmini-phone._tcp]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         # Lets ProMotion run at 120 Hz instead of capping third-party apps at 60.
         CADisableMinimumFrameDurationOnPhone: true
+    entitlements:
+      path: Phone/Phone.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.frankcottone.sidecarmini.shared]
     settings:
       base:
         PRODUCT_NAME: Sidecar Mini
         PRODUCT_BUNDLE_IDENTIFIER: com.frankcottone.sidecarmini.phone
         TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic

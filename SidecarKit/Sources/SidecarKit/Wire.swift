@@ -3,7 +3,10 @@ import Foundation
 /// Wire format: every message is `[u32 length][u8 type][payload]`, big-endian,
 /// where `length` counts the type byte plus the payload.
 public enum Wire {
+    /// Macs advertise this; phones browse for it.
     public static let serviceType = "_sidecarmini._tcp"
+    /// Phones advertise this while the app is open, so the Mac's menu can list them.
+    public static let phoneServiceType = "_sidecarmini-phone._tcp"
     public static let defaultPort: UInt16 = 52020
     /// The phone listens here on loopback; the Mac reaches it through the USB cable via usbmuxd.
     public static let usbPort: UInt16 = 52021

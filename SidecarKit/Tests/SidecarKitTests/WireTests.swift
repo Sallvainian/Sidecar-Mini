@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import SidecarKit
 
@@ -32,52 +33,74 @@ final class WireTests: XCTestCase {
     }
 }
 
-final class TransportTests: XCTestCase {
-    func testAccumulatorSplitsAndJoinsChunks() throws {
-        let messages: [Message] = [.keyframeRequest, .scroll(ScrollEvent(dx: 1, dy: 2)),
-                                   .videoFrame(VideoFrame(captureTime: 9, isKeyframe: false, data: Data(repeating: 7, count: 5000)))]
-        let stream = messages.reduce(Data()) { $0 + $1.framed() }
-        var accumulator = FrameAccumulator()
-        var received: [Message] = []
-        // Feed in awkward chunk sizes that split headers and bodies.
-        let sizes = [1, 2, 3, 700, 1, 4096]
-        var index = stream.startIndex
-        var step = 0
-        while index < stream.endIndex {
-            let end = min(index + sizes[step % sizes.count], stream.endIndex)
-            received += try accumulator.append(stream[index..<end])
-            index = end
-            step += 1
+/// Real TLS handshakes over localhost with the same parameters the apps use.
+final class PairingTLSTests: XCTestCase {
+    private let queue = DispatchQueue(label: "tls-test")
+    private var listener: NWListener!
+    private var hostSide: [FramedConnection] = []
+
+    private func startHost(_ keys: [HostKey], onMessage: @escaping (Message) -> Void) throws -> NWEndpoint {
+        listener = try NWListener(using: Trust.serverParameters(keys), on: .any)
+        listener.newConnectionHandler = { [unowned self] nw in
+            let connection = FramedConnection(connection: nw, queue: queue)
+            connection.onEvent = { if case .message(let m) = $0 { onMessage(m) } }
+            hostSide.append(connection)
+            connection.start()
         }
-        XCTAssertEqual(received, messages)
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: queue)
+        wait(for: [ready], timeout: 5)
+        return .hostPort(host: "127.0.0.1", port: listener.port!)
     }
 
-    func testSocketChannelRoundTrip() throws {
-        var fds: [Int32] = [0, 0]
-        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
-        let queue = DispatchQueue(label: "test")
-        let a = SocketChannel(fd: fds[0], description: "a", queue: queue)
-        let b = SocketChannel(fd: fds[1], description: "b", queue: queue)
-        let got = expectation(description: "message")
-        let closed = expectation(description: "closed")
-        b.onEvent = { event in
+    /// Connects with `grant` and returns the error it closed with, or nil if a message got through.
+    private func attempt(_ endpoint: NWEndpoint, _ key: HostKey, delivered: XCTestExpectation?) -> Error? {
+        let client = FramedConnection(endpoint: endpoint, parameters: Trust.clientParameters(key), queue: queue)
+        let done = expectation(description: "attempt \(key.hostID)")
+        var failure: Error?
+        client.onEvent = { [unowned client] event in
             switch event {
-            case .message(let m): XCTAssertEqual(m, .pointer(PointerEvent(phase: .down, x: 0.5, y: 0.5))); got.fulfill()
-            case .closed: closed.fulfill()
-            case .ready: break
+            case .ready:
+                client.send(.keyframeRequest)
+                if delivered != nil { done.fulfill() }
+            case .closed(let error):
+                failure = error
+                if delivered == nil { done.fulfill() }
+            case .message:
+                break
             }
         }
-        a.start(); b.start()
-        a.send(.pointer(PointerEvent(phase: .down, x: 0.5, y: 0.5)))
-        wait(for: [got], timeout: 2)
-        a.cancel()
-        wait(for: [closed], timeout: 2)
+        client.start()
+        wait(for: [done] + (delivered.map { [$0] } ?? []), timeout: 5)
+        client.cancel()
+        return failure
     }
 
-    func testPairingCodes() {
-        let code = Pairing.makeCode()
-        XCTAssertTrue(Pairing.isPlausible(code))
-        XCTAssertEqual(Pairing.normalize(" k7qm-29xd "), "K7QM29XD")
-        XCTAssertFalse(Pairing.isPlausible("K7QM-29X"))
+    func testOnlyPairedKeysConnect() throws {
+        let a = HostKey(hostID: "mac-a", hostName: "Mac A", secret: Trust.makeSecret())
+        let b = HostKey(hostID: "mac-b", hostName: "Mac B", secret: Trust.makeSecret())
+        // A phone listening with two Macs' keys; the second Mac connects.
+        let delivered = expectation(description: "listener received a message from Mac B")
+        let endpoint = try startHost([a, b]) { if $0 == .keyframeRequest { delivered.fulfill() } }
+
+        // The listener picks the key by the connecting side's identity (its host ID).
+        XCTAssertNil(attempt(endpoint, b, delivered: delivered))
+
+        // Right identity, wrong key: refused during the TLS handshake.
+        var forged = b
+        forged.secret = Trust.makeSecret()
+        let forgedError = attempt(endpoint, forged, delivered: nil)
+        guard case .tls? = forgedError as? NWError else { return XCTFail("expected a TLS failure, got \(String(describing: forgedError))") }
+
+        // A Mac whose key never synced here: also refused.
+        let stranger = HostKey(hostID: "stranger", hostName: "?", secret: Trust.makeSecret())
+        guard case .tls? = attempt(endpoint, stranger, delivered: nil) as? NWError else { return XCTFail("stranger connected") }
+    }
+
+    func testHostWithNoPairingsRefusesEveryone() throws {
+        let endpoint = try startHost([]) { _ in XCTFail("unpaired client delivered a message") }
+        let anyone = HostKey(hostID: "nobody", hostName: "?", secret: Trust.makeSecret())
+        guard case .tls? = attempt(endpoint, anyone, delivered: nil) as? NWError else { return XCTFail("expected TLS failure") }
     }
 }

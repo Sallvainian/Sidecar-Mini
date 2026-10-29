@@ -23,21 +23,21 @@ final class ViewerModel: ObservableObject {
     private var screen: ScreenInfo?
     private var resizeTask: Task<Void, Never>?
 
-    /// The Mac host's Wi-Fi pairing code (shown in its menu). Remembered between launches.
-    @Published var pairingCode = UserDefaults.standard.string(forKey: "code") ?? "" {
-        didSet { UserDefaults.standard.set(pairingCode, forKey: "code") }
-    }
-
-    /// `open Viewer.app --args -connect 127.0.0.1 -code XXXX-XXXX` connects on launch (used for testing).
+    /// `open Viewer.app --args -connect 127.0.0.1` connects on launch (used for testing).
     var autoConnectHost: String? { UserDefaults.standard.string(forKey: "connect") }
 
-    func connect(to endpoint: NWEndpoint) {
-        guard let screen, Pairing.isPlausible(pairingCode) else {
-            state = .closed("Enter the pairing code shown in the Sidecar Mini menu on the Mac.")
+    /// Uses the Mac's key from the shared Keychain group: the host with `hostID`, or for a bare
+    /// address, the key this Mac created itself.
+    func connect(to endpoint: NWEndpoint, hostID: String?) {
+        let keys = Trust.allHostKeys()
+        let thisMac = Host.current().localizedName
+        guard let screen,
+              let key = keys.first(where: { $0.hostID == hostID }) ?? keys.first(where: { $0.hostName == thisMac }) else {
+            state = .closed("No key for this Mac yet. Open Sidecar Mini on the Mac first.")
             return
         }
         session?.stop()
-        let session = ClientSession(endpoint: endpoint, pairingCode: pairingCode, screen: screen)
+        let session = ClientSession(endpoint: endpoint, key: key, screen: screen)
         session.onStateChange = { [weak self] state in
             MainActor.assumeIsolated {
                 self?.state = state
@@ -53,7 +53,7 @@ final class ViewerModel: ObservableObject {
     }
 
     func connect(toHost host: String) {
-        connect(to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!))
+        connect(to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!), hostID: nil)
     }
 
     func disconnect() {
@@ -120,16 +120,13 @@ private struct HostList: View {
                 Text(error).foregroundStyle(.red).font(.callout)
             }
             if model.state == .authenticationFailed {
-                Text("The pairing code doesn't match the Mac's.").foregroundStyle(.red).font(.callout)
+                Text("The Mac didn't accept this viewer's key.").foregroundStyle(.red).font(.callout)
             }
-            TextField("Pairing code (from the Mac's menu)", text: $model.pairingCode)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 260)
             if browser.hosts.isEmpty {
                 Text("Looking for Macs running Sidecar Mini…").foregroundStyle(.secondary)
             }
             ForEach(browser.hosts) { host in
-                Button(host.name) { model.connect(to: host.endpoint) }
+                Button(host.name) { model.connect(to: host.endpoint, hostID: host.deviceID) }
                     .controlSize(.large)
             }
             Button("Connect to this Mac (localhost)") { model.connect(toHost: "127.0.0.1") }

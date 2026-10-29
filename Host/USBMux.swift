@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import SidecarKit
 
 /// Client for usbmuxd, the macOS daemon that brokers TCP connections to iPhones over USB.
@@ -117,13 +118,16 @@ enum USBMux {
 /// to reach the Sidecar Mini app on them. The app only listens while it's open, so attempts
 /// are refused until then.
 final class USBDeviceWatcher {
-    /// Called on the main queue with a ready-to-start channel.
-    var onChannel: ((SocketChannel, USBMux.Device) -> Void)?
+    /// Called on the main queue with a socket already tunnelled to the phone app's port.
+    /// The receiver owns the descriptor.
+    var onSocket: ((Int32, USBMux.Device) -> Void)?
     var wantsConnection: () -> Bool = { true }
 
     private var devices: [Int: USBMux.Device] = [:]
     private var connected: Set<Int> = []
     private var attempting: Set<Int> = []
+    /// Devices to leave alone until a time, e.g. after the phone refused our key.
+    private var notBefore: [Int: Date] = [:]
     private var timer: Timer?
     private let connectQueue = DispatchQueue(label: "sidecarmini.usbmux.connect")
 
@@ -134,9 +138,10 @@ final class USBDeviceWatcher {
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.tryConnect() }
     }
 
-    /// Lets the watcher reconnect to this device after its channel closed.
-    func channelClosed(deviceID: Int) {
+    /// Lets the watcher reconnect to this device after its connection closed, optionally after a pause.
+    func channelClosed(deviceID: Int, retryAfter delay: TimeInterval = 0) {
         connected.remove(deviceID)
+        notBefore[deviceID] = delay > 0 ? Date().addingTimeInterval(delay) : nil
     }
 
     /// usbmuxd pushes Attached/Detached events for as long as the Listen socket stays open.
@@ -177,7 +182,9 @@ final class USBDeviceWatcher {
 
     private func tryConnect() {
         guard wantsConnection() else { return }
-        for device in devices.values where !connected.contains(device.id) && !attempting.contains(device.id) {
+        let now = Date()
+        for device in devices.values where !connected.contains(device.id) && !attempting.contains(device.id)
+            && (notBefore[device.id].map { now >= $0 } ?? true) {
             attempting.insert(device.id)
             connectQueue.async {
                 let fd = try? USBMux.connect(deviceID: device.id, port: Wire.usbPort)
@@ -189,9 +196,138 @@ final class USBDeviceWatcher {
                         return
                     }
                     self.connected.insert(device.id)
-                    self.onChannel?(SocketChannel(fd: fd, description: "USB \(device.serial)", queue: .main), device)
+                    self.onSocket?(fd, device)
                 }
             }
+        }
+    }
+}
+
+/// Carries the normal encrypted connection through the cable. usbmuxd hands us a raw socket,
+/// which Network.framework can't run TLS on, so this relays bytes between that socket and a
+/// one-shot loopback port; the host then makes its usual TLS connection to that port. The relay
+/// only ever sees ciphertext, and the phone checks the same key as on Wi-Fi.
+final class USBTunnel {
+    let port: NWEndpoint.Port
+    private let fd: Int32
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "sidecarmini.usb.tunnel", qos: .userInteractive)
+    private let writeQueue = DispatchQueue(label: "sidecarmini.usb.tunnel.write", qos: .userInteractive)
+    private var local: NWConnection?
+    private var readSource: DispatchSourceRead?
+    private var isClosed = false
+
+    /// Takes ownership of `fd`.
+    static func open(fd: Int32) async throws -> USBTunnel {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        parameters.acceptLocalOnly = true
+        let listener = try NWListener(using: parameters, on: .any)
+        let port: NWEndpoint.Port = try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            listener.stateUpdateHandler = { state in
+                guard !resumed else { return }
+                switch state {
+                case .ready:
+                    resumed = true
+                    continuation.resume(returning: listener.port!)
+                case .failed(let error):
+                    resumed = true
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { $0.cancel() }  // replaced below once ready
+            listener.start(queue: .main)
+        }
+        return USBTunnel(fd: fd, listener: listener, port: port)
+    }
+
+    private init(fd: Int32, listener: NWListener, port: NWEndpoint.Port) {
+        self.fd = fd
+        self.listener = listener
+        self.port = port
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        listener.newConnectionHandler = { [weak self] connection in self?.adopt(connection) }
+    }
+
+    func close() {
+        queue.async { self.shutDown() }
+    }
+
+    /// The first local connection (ours) gets the cable; the listener closes so nothing else can.
+    private func adopt(_ connection: NWConnection) {
+        listener.cancel()
+        queue.async { [self] in
+            guard local == nil, !isClosed else { connection.cancel(); return }
+            local = connection
+            connection.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .failed, .cancelled: self?.shutDown()
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+            pumpToCable(connection)
+            pumpFromCable(connection)
+        }
+    }
+
+    /// Host → phone: write each chunk fully before asking for the next, so a slow cable pushes
+    /// back on the host (which then drops video instead of building latency).
+    private func pumpToCable(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            guard let data, !data.isEmpty, error == nil else {
+                if isComplete || error != nil { self.shutDown() }
+                return
+            }
+            self.writeQueue.async {
+                let ok = data.withUnsafeBytes { raw -> Bool in
+                    var offset = 0
+                    while offset < raw.count {
+                        let written = write(self.fd, raw.baseAddress! + offset, raw.count - offset)
+                        if written < 0 && errno == EINTR { continue }
+                        guard written > 0 else { return false }
+                        offset += written
+                    }
+                    return true
+                }
+                self.queue.async { ok ? self.pumpToCable(connection) : self.shutDown() }
+            }
+        }
+    }
+
+    /// Phone → host.
+    private func pumpFromCable(_ connection: NWConnection) {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            let count = read(self.fd, &buffer, buffer.count)
+            if count > 0 {
+                connection.send(content: Data(buffer[0..<count]), completion: .idempotent)
+            } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+                self.shutDown()
+            }
+        }
+        source.setCancelHandler { [fd] in Darwin.close(fd) }
+        readSource = source
+        source.resume()
+    }
+
+    private func shutDown() {
+        guard !isClosed else { return }
+        isClosed = true
+        listener.cancel()
+        local?.cancel()
+        Darwin.shutdown(fd, SHUT_RDWR)
+        if let readSource {
+            readSource.cancel()  // its cancel handler closes the descriptor
+        } else {
+            Darwin.close(fd)
         }
     }
 }
