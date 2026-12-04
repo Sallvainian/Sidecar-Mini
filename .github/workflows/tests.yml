@@ -1,0 +1,59 @@
+name: Tests
+
+# Runs the tests and the three compile checks on every change: each push to
+# main (this project commits there directly) and each pull request. Nothing
+# else reports a broken test: the two Claude workflows only run when someone
+# comments or opens a pull request, and whether they run the tests is up to
+# the agent.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same pull request replaces the run still in progress.
+# Runs on main are never cancelled, so every commit there gets a result.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests and compile checks
+    # A Mac with Xcode 27, not the usual Linux runner: this is a Swift project
+    # for macOS and iOS, and none of it compiles on Linux. `macos-latest` is
+    # macOS 26 with Xcode 26, which lacks the iOS 27.1 hinge API that
+    # Phone/HingeMonitor.swift uses.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # The image defaults to Xcode 27.1; the project is built with 27.2.
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Run the tests
+        run: swift test --package-path SidecarKit
+
+      # The Xcode project is generated from project.yml and is not in the
+      # checkout, and XcodeGen is not on the runner image.
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # This runner has no signing identity, so every build needs
+      # CODE_SIGNING_ALLOWED=NO. A passing build proves the code compiles and
+      # nothing more: streaming, the virtual display, USB, input and the hinge
+      # layout need the real Mac and phone.
+      - name: Compile the Mac app
+        run: xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+      - name: Compile the viewer
+        run: xcodebuild -project SidecarMini.xcodeproj -scheme SidecarViewer -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+      - name: Compile the iPhone app
+        run: xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
