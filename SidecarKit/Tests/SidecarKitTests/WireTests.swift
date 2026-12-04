@@ -31,6 +31,59 @@ final class WireTests: XCTestCase {
         XCTAssertThrowsError(try Message.decode(type: MessageType.pointer.rawValue, payload: Data([1, 0, 0])))
         XCTAssertThrowsError(try Message.decode(type: MessageType.videoFormat.rawValue, payload: Data([0, 9, 1])))
     }
+
+    /// The Mac turns these numbers into screen points and whole pixels; NaN and infinity would
+    /// crash it there, so a message carrying one is refused like any other bad value.
+    func testNonFiniteInputIsRejected() {
+        for bad: Float in [.nan, .infinity, -.infinity] {
+            let messages: [Message] = [
+                .pointer(PointerEvent(phase: .drag, x: bad, y: 0.5)),
+                .pointer(PointerEvent(phase: .drag, x: 0.5, y: bad)),
+                .scroll(ScrollEvent(dx: bad, dy: 1)),
+                .scroll(ScrollEvent(dx: 1, dy: bad)),
+                .relativePointer(RelativePointerEvent(kind: .move, dx: bad, dy: 1)),
+                .relativePointer(RelativePointerEvent(kind: .move, dx: 1, dy: bad)),
+            ]
+            for message in messages {
+                let (type, payload) = message.encoded()
+                XCTAssertThrowsError(try Message.decode(type: type.rawValue, payload: payload), "\(message)") {
+                    XCTAssertEqual($0 as? WireError, .badValue, "\(message)")
+                }
+            }
+        }
+    }
+
+    /// Huge but finite numbers are still valid messages; the Mac limits them when it uses them.
+    func testHugeFiniteInputStillDecodes() throws {
+        try roundTrip(.pointer(PointerEvent(phase: .hover, x: 1e30, y: -1e30)))
+        try roundTrip(.scroll(ScrollEvent(dx: .greatestFiniteMagnitude, dy: -.greatestFiniteMagnitude)))
+        try roundTrip(.relativePointer(RelativePointerEvent(kind: .move, dx: 1e30, dy: -1e30)))
+    }
+
+    func testClampedNeverLeavesTheIntegerRange() {
+        XCTAssertEqual(Float(12.4).clamped(to: Int32.self), 12)
+        XCTAssertEqual(Float(-12.6).clamped(to: Int64.self), -13)
+        XCTAssertEqual(Float(0).clamped(to: Int32.self), 0)
+
+        XCTAssertEqual(Float(1e30).clamped(to: Int32.self), .max)
+        XCTAssertEqual(Float(-1e30).clamped(to: Int32.self), .min)
+        XCTAssertEqual(Float(1e30).clamped(to: Int64.self), .max)
+        XCTAssertEqual(Float(-1e30).clamped(to: Int64.self), .min)
+        XCTAssertEqual(Float.greatestFiniteMagnitude.clamped(to: Int64.self), .max)
+
+        // Exactly one past the largest Int32 (2^31), and the largest Float below it.
+        XCTAssertEqual(Float(2_147_483_648).clamped(to: Int32.self), .max)
+        XCTAssertEqual(Float(2_147_483_520).clamped(to: Int32.self), 2_147_483_520)
+        XCTAssertEqual(Float(-2_147_483_648).clamped(to: Int32.self), .min)
+        XCTAssertEqual(Float(9_223_372_036_854_775_808).clamped(to: Int64.self), .max)
+        XCTAssertEqual(Float(-9_223_372_036_854_775_808).clamped(to: Int64.self), .min)
+
+        // Never reach the Mac off the wire, but the conversion must not crash on them either.
+        XCTAssertEqual(Float.infinity.clamped(to: Int32.self), .max)
+        XCTAssertEqual((-Float.infinity).clamped(to: Int64.self), .min)
+        XCTAssertEqual(Float.nan.clamped(to: Int32.self), 0)
+        XCTAssertEqual(Float.nan.clamped(to: Int64.self), 0)
+    }
 }
 
 /// Real TLS handshakes over localhost with the same parameters the apps use.
@@ -96,6 +149,67 @@ final class PairingTLSTests: XCTestCase {
         // A Mac whose key never synced here: also refused.
         let stranger = HostKey(hostID: "stranger", hostName: "?", secret: Trust.makeSecret())
         guard case .tls? = attempt(endpoint, stranger, delivered: nil) as? NWError else { return XCTFail("stranger connected") }
+    }
+
+    /// Both apps let a new connection replace the live session only once it reports `.ready`, so
+    /// a connection without the right key must close without ever reporting it, on either side.
+    func testWithoutTheKeyNeitherSideBecomesReady() throws {
+        let real = HostKey(hostID: "mac", hostName: "Mac", secret: Trust.makeSecret())
+        var forged = real
+        forged.secret = Trust.makeSecret()
+        let stranger = HostKey(hostID: "stranger", hostName: "?", secret: Trust.makeSecret())
+
+        var becameReady: [String] = []  // touched only on `queue`
+        let listeningSideClosed = expectation(description: "listening side closed all three")
+        listeningSideClosed.expectedFulfillmentCount = 3
+        listener = try NWListener(using: Trust.serverParameters([real]), on: .any)
+        listener.newConnectionHandler = { [unowned self] nw in
+            let connection = FramedConnection(connection: nw, queue: queue)
+            connection.onEvent = { event in
+                switch event {
+                case .ready: becameReady.append("listening side")
+                case .closed: listeningSideClosed.fulfill()
+                case .message: break
+                }
+            }
+            hostSide.append(connection)
+            connection.start()
+        }
+        let listening = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
+        listener.start(queue: queue)
+        wait(for: [listening], timeout: 5)
+        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: listener.port!)
+
+        // Right name with the wrong key, then a name the listener has never heard of.
+        var connectingSide: [FramedConnection] = []
+        for key in [forged, stranger] {
+            let client = FramedConnection(endpoint: endpoint, parameters: Trust.clientParameters(key), queue: queue)
+            let closed = expectation(description: "connecting side closed (\(key.hostID))")
+            client.onEvent = { event in
+                switch event {
+                case .ready: becameReady.append("connecting side (\(key.hostID))")
+                case .closed: closed.fulfill()
+                case .message: break
+                }
+            }
+            connectingSide.append(client)
+            client.start()
+            wait(for: [closed], timeout: 5)
+        }
+
+        // Any device on the network: a plain connection that isn't speaking TLS at all.
+        let plain = NWConnection(to: endpoint, using: .tcp)
+        plain.stateUpdateHandler = { state in
+            if case .ready = state {
+                plain.send(content: Data("not a TLS handshake\r\n\r\n".utf8), completion: .idempotent)
+            }
+        }
+        plain.start(queue: queue)
+
+        wait(for: [listeningSideClosed], timeout: 5)
+        plain.cancel()
+        XCTAssertEqual(queue.sync { becameReady }, [])
     }
 
     func testHostWithNoPairingsRefusesEveryone() throws {

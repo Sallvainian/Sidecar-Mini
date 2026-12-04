@@ -16,6 +16,8 @@ final class Pipeline {
     private(set) var pixelWidth: Int
     private(set) var pixelHeight: Int
     private(set) var fps: Int
+    /// Called on the main queue when capture ends by itself with an error — never for `stop()`.
+    var onCaptureStopped: ((Error) -> Void)?
 
     private var display: VirtualDisplay?
     private let capture = ScreenCapture()
@@ -31,6 +33,8 @@ final class Pipeline {
     /// After dropping a frame, later frames can't be decoded until the next keyframe.
     private var droppingUntilKeyframe = false
     private var stats = Stats()
+    /// Set by `stop()`, so a capture error that follows our own stop isn't reported as a failure.
+    private var isStopped = false
 
     /// Unsent bytes above which we drop video rather than queue it (adds latency otherwise).
     private static let backlogLimit = 1_500_000
@@ -47,6 +51,14 @@ final class Pipeline {
         self.fps = fps
         self.client = client
         self.injector = InputInjector(displayID: display.displayID)
+        capture.onStop = { [weak self] error in
+            // ScreenCaptureKit calls this on a queue of its own.
+            guard let self else { return }
+            DispatchQueue.main.async {
+                guard !self.lock.withLock({ self.isStopped }) else { return }
+                self.onCaptureStopped?(error)
+            }
+        }
     }
 
     func start() async throws {
@@ -94,6 +106,7 @@ final class Pipeline {
 
     /// Stops capture and removes the virtual display from macOS.
     func stop() async {
+        lock.withLock { isStopped = true }
         await capture.stop()
         capture.queue.sync { encoder = nil }
         display = nil

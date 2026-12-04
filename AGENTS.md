@@ -22,7 +22,7 @@ Turns an iPhone into an extra Mac display over USB or encrypted Wi-Fi. Swift: a 
 - Run `xcodegen generate` after adding, removing or renaming a source file; the gitignored `.xcodeproj` lists files one by one.
 - Compile check, Mac: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build`
 - Compile check, phone, no device needed: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
-- Tests cover only the message format and key codes. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone: say they are untested instead of claiming they work.
+- Tests cover only the message format (including refusing NaN and infinity in input messages), key codes, the on-screen keyboard's layout tables, and the key check in the encrypted handshake, run over localhost. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone: say they are untested instead of claiming they work.
 - The Viewer connects on launch when started with `--args -connect <address>`, for trying the Mac side without a phone.
 - Minimum OS is macOS 14 / iOS 17, declared in both `project.yml` and `SidecarKit/Package.swift`. Change both together and guard newer API with `#available`.
 

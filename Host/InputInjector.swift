@@ -50,7 +50,7 @@ final class InputInjector {
 
     func handle(_ event: ScrollEvent) {
         CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                wheel1: Int32(event.dy.rounded()), wheel2: Int32(event.dx.rounded()), wheel3: 0)?
+                wheel1: event.dy.clamped(to: Int32.self), wheel2: event.dx.clamped(to: Int32.self), wheel3: 0)?
             .post(tap: .cghidEventTap)
     }
 
@@ -94,8 +94,8 @@ final class InputInjector {
         cgEvent.flags = Self.flags(for: event.modifiers)
         cgEvent.setIntegerValueField(.mouseEventClickState, value: clickCount)
         if event.kind == .move {
-            cgEvent.setIntegerValueField(.mouseEventDeltaX, value: Int64(event.dx.rounded()))
-            cgEvent.setIntegerValueField(.mouseEventDeltaY, value: Int64(event.dy.rounded()))
+            cgEvent.setIntegerValueField(.mouseEventDeltaX, value: event.dx.clamped(to: Int64.self))
+            cgEvent.setIntegerValueField(.mouseEventDeltaY, value: event.dy.clamped(to: Int64.self))
         }
         cgEvent.post(tap: .cghidEventTap)
     }

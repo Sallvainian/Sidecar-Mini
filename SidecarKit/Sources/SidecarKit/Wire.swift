@@ -79,6 +79,20 @@ public struct ScrollEvent: Equatable {
     }
 }
 
+extension Float {
+    /// The nearest whole number that `T` can hold: a value past either end becomes `T.max` or
+    /// `T.min`, and NaN becomes 0. Plain `T(value)` crashes on all of those, and scroll and
+    /// trackpad distances arrive from the other device.
+    public func clamped<T: FixedWidthInteger>(to _: T.Type) -> T {
+        guard !isNaN else { return 0 }
+        let whole = rounded()
+        // `Float(T.max)` rounds up to one past `T.max` for the wide integer types, hence `>=`.
+        if whole >= Float(T.max) { return .max }
+        if whole <= Float(T.min) { return .min }
+        return T(whole)
+    }
+}
+
 public struct KeyModifiers: OptionSet, Equatable {
     public let rawValue: UInt8
     public init(rawValue: UInt8) { self.rawValue = rawValue }
@@ -223,9 +237,9 @@ extension Message {
         case .pointer:
             guard let phase = PointerPhase(rawValue: try r.u8()),
                   let button = PointerButton(rawValue: try r.u8()) else { throw WireError.badValue }
-            return .pointer(PointerEvent(phase: phase, button: button, x: try r.f32(), y: try r.f32()))
+            return .pointer(PointerEvent(phase: phase, button: button, x: try r.finiteF32(), y: try r.finiteF32()))
         case .scroll:
-            return .scroll(ScrollEvent(dx: try r.f32(), dy: try r.f32()))
+            return .scroll(ScrollEvent(dx: try r.finiteF32(), dy: try r.finiteF32()))
         case .keyframeRequest:
             return .keyframeRequest
         case .key:
@@ -237,7 +251,8 @@ extension Message {
             guard let kind = RelativePointerKind(rawValue: try r.u8()),
                   let button = PointerButton(rawValue: try r.u8()) else { throw WireError.badValue }
             let modifiers = KeyModifiers(rawValue: try r.u8())
-            return .relativePointer(RelativePointerEvent(kind: kind, button: button, dx: try r.f32(), dy: try r.f32(),
+            return .relativePointer(RelativePointerEvent(kind: kind, button: button,
+                                                         dx: try r.finiteF32(), dy: try r.finiteF32(),
                                                          modifiers: modifiers))
         }
     }
@@ -290,6 +305,13 @@ struct ByteReader {
     mutating func u32() throws -> UInt32 { try integer(UInt32.self) }
     mutating func u64() throws -> UInt64 { try integer(UInt64.self) }
     mutating func f32() throws -> Float { Float(bitPattern: try u32()) }
+    /// A position or distance in an input message. NaN and infinity are refused: no touch produces
+    /// them, and the Mac would crash or lose track of the cursor turning them into screen points.
+    mutating func finiteF32() throws -> Float {
+        let value = try f32()
+        guard value.isFinite else { throw WireError.badValue }
+        return value
+    }
     mutating func bytes(_ n: Int) throws -> Data { Data(try take(n)) }
     mutating func rest() -> Data { Data(data[offset...]) }
 }

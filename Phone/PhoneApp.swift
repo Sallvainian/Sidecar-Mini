@@ -27,6 +27,12 @@ final class PhoneModel: ObservableObject {
 
     private var usbListener: NWListener?
     private var wifiListener: NWListener?
+    /// Connections a Mac opened that are still in the encrypted handshake, oldest first. Until one
+    /// finishes it hasn't shown that it holds a key this iPhone trusts, so it must not disturb
+    /// the session on screen.
+    private var incoming: [ClientSession] = []
+    /// A device that connects and then says nothing would otherwise wait here for good.
+    private static let maxIncoming = 4
     private var keys: [HostKey] = []
     private var resizeTask: Task<Void, Never>?
     private let backgroundAudio = BackgroundAudio()
@@ -160,7 +166,47 @@ final class PhoneModel: ObservableObject {
             connection.cancel()
             return
         }
-        begin(ClientSession(incoming: connection, transport: transport, screen: currentScreen()))
+        let candidate = ClientSession(incoming: connection, transport: transport, screen: currentScreen())
+        candidate.onStateChange = { [weak self, weak candidate] state in
+            MainActor.assumeIsolated {
+                guard let self, let candidate else { return }
+                self.incomingStateChanged(state, of: candidate)
+            }
+        }
+        if incoming.count >= Self.maxIncoming { incoming.removeFirst().stop() }
+        incoming.append(candidate)
+        candidate.start()
+    }
+
+    /// A connection from the Mac becomes the session only when its handshake has succeeded; one
+    /// that fails first leaves the session on screen alone.
+    private func incomingStateChanged(_ newState: ClientSession.State, of candidate: ClientSession) {
+        guard let index = incoming.firstIndex(where: { $0 === candidate }) else {
+            // Already the session on screen: from here on it reports like any other.
+            if candidate === session { stateChanged(newState) }
+            return
+        }
+        switch newState {
+        case .connecting:
+            break
+        case .waitingForVideo, .streaming:
+            incoming.remove(at: index)
+            // The user may have turned USB off (Disconnect) while this one was in the handshake.
+            guard candidate.transport == .wifi || usbEnabled else {
+                candidate.stop()
+                return
+            }
+            session?.stop()
+            session = candidate
+            state = newState
+            showsControls = false
+            trustProblem = nil
+            UIApplication.shared.isIdleTimerDisabled = true
+        case .authenticationFailed, .closed:
+            incoming.remove(at: index)
+            // With no session to protect, show why it failed.
+            if session == nil { stateChanged(newState) }
+        }
     }
 
     func enableUSB() {

@@ -43,6 +43,14 @@ final class HostController: ObservableObject {
     private let usb = USBDeviceWatcher()
     private var client: MessageChannel?
     private var clientTransport: Transport?
+    /// Connections still in the encrypted handshake, oldest first. Until one finishes it hasn't
+    /// shown that it holds this Mac's key, so it must not disturb the session that is streaming.
+    private var pending: [(channel: MessageChannel, transport: Transport)] = []
+    /// A device that connects over Wi-Fi and then says nothing would otherwise wait here for good.
+    private static let maxPending = 4
+    /// Why the last session was ended from this side. Stays on the status line until the next
+    /// connection attempt; without it, the connection closing would put "Waiting for a device" there at once.
+    private var failure: String?
     /// Which USB device each open USB channel leads to.
     private var usbDevices: [ObjectIdentifier: Int] = [:]
     private var pipeline: Pipeline?
@@ -140,6 +148,9 @@ final class HostController: ObservableObject {
         listener = nil
         startListening()
         if clientTransport == .wifi { client?.cancel() }
+        // Anything still in the handshake began it with the old key.
+        for candidate in pending where candidate.transport == .wifi { candidate.channel.cancel() }
+        pending.removeAll { $0.transport == .wifi }
     }
 
     func setMirroring(_ mirror: Bool) {
@@ -206,7 +217,7 @@ final class HostController: ObservableObject {
         switch state {
         case .ready:
             log.notice("listening on port \(Wire.defaultPort) (ECDHE-PSK, iCloud Keychain key)")
-            if client == nil { status = "Waiting for a device" }
+            if client == nil, pending.isEmpty { status = failure ?? "Waiting for a device" }
         case .failed(let error):
             status = "Network error"
             log.error("listener failed: \(error, privacy: .public)")
@@ -222,19 +233,40 @@ final class HostController: ObservableObject {
             return
         }
         log.notice("\(transport.rawValue, privacy: .public) connection from \(channel.remoteDescription, privacy: .public)")
-        // One client at a time; a new one replaces the old.
-        client?.cancel()
         channel.onEvent = { [weak self, weak channel] event in
             MainActor.assumeIsolated {
                 guard let self, let channel else { return }
                 self.handle(event, from: channel)
             }
         }
+        // It waits in `pending` until the handshake succeeds (see `promote`); only Wi-Fi ones
+        // are dropped to make room, as a USB one has a cable and a device entry to release.
+        if pending.count >= Self.maxPending, let oldest = pending.firstIndex(where: { $0.transport == .wifi }) {
+            pending.remove(at: oldest).channel.cancel()
+        }
+        pending.append((channel, transport))
+        if let usbDevice { usbDevices[ObjectIdentifier(channel)] = usbDevice }
+        if client == nil {
+            failure = nil
+            status = "Connecting over \(transport.rawValue)…"
+        }
+        channel.start()
+    }
+
+    /// The handshake succeeded, so the other end holds this Mac's key and may become the client.
+    private func promote(_ channel: MessageChannel, transport: Transport) {
+        // USB may have connected while this one was still in the handshake.
+        if transport == .wifi, clientTransport == .usb {
+            log.notice("refusing Wi-Fi connection from \(channel.remoteDescription, privacy: .public): USB session active")
+            channel.cancel()
+            return
+        }
+        // One client at a time; a new one replaces the old.
+        client?.cancel()
         client = channel
         clientTransport = transport
-        if let usbDevice { usbDevices[ObjectIdentifier(channel)] = usbDevice }
+        failure = nil
         status = "Connecting over \(transport.rawValue)…"
-        channel.start()
     }
 
     private func handle(_ event: ChannelEvent, from channel: MessageChannel) {
@@ -246,6 +278,20 @@ final class HostController: ObservableObject {
                 let refused: Bool = { if case .tls? = error as? NWError { return true }; return false }()
                 usb.channelClosed(deviceID: id, retryAfter: refused ? 30 : 0)
             }
+        }
+        if let index = pending.firstIndex(where: { $0.channel === channel }) {
+            switch event {
+            case .ready:
+                promote(channel, transport: pending.remove(at: index).transport)
+            case .closed(let error):
+                pending.remove(at: index)
+                // It never became the client, so a session that is streaming carries on untouched.
+                if client == nil { showClosed(error) }
+                pendingPhoneName = nil
+            case .message:
+                break
+            }
+            return
         }
         guard channel === client else { return }
         switch event {
@@ -274,15 +320,20 @@ final class HostController: ObservableObject {
             clientTransport = nil
             connectedDeviceName = nil
             tearDown()
-            if case .tls? = error as? NWError {
-                // The phone refused our key: it hasn't received it through iCloud Keychain.
-                status = "\(pendingPhoneName ?? "The iPhone") doesn't trust this Mac yet — check iCloud Keychain is on for both"
-            } else if captureDenied {
-                status = "Turn on Screen Recording for Sidecar Mini, then quit and reopen it"
-            } else {
-                status = "Waiting for a device"
-            }
+            showClosed(error)
             pendingPhoneName = nil
+        }
+    }
+
+    /// The status line once a connection has closed and nothing is connected.
+    private func showClosed(_ error: Error?) {
+        if case .tls? = error as? NWError {
+            // The phone refused our key: it hasn't received it through iCloud Keychain.
+            status = "\(pendingPhoneName ?? "The iPhone") doesn't trust this Mac yet — check iCloud Keychain is on for both"
+        } else if captureDenied {
+            status = "Turn on Screen Recording for Sidecar Mini, then quit and reopen it"
+        } else {
+            status = failure ?? "Waiting for a device"
         }
     }
 
@@ -329,6 +380,12 @@ final class HostController: ObservableObject {
             log.notice("virtual display \(display.displayID) \(width)x\(height) px hiDPI=\(hiDPI) refresh=\(display.currentRefreshRate)")
 
             let pipeline = Pipeline(display: display, client: client, fps: fps)
+            pipeline.onCaptureStopped = { [weak pipeline] error in
+                MainActor.assumeIsolated {
+                    guard let pipeline else { return }
+                    self.captureStopped(error, in: pipeline)
+                }
+            }
             do {
                 try await pipeline.start()
             } catch {
@@ -374,8 +431,17 @@ final class HostController: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        failure = message
         status = message
         client?.cancel()
+    }
+
+    /// Screen capture ended by itself, so the phone's picture has frozen: end the session and say why.
+    private func captureStopped(_ error: Error, in pipeline: Pipeline) {
+        log.error("capture stopped: \(error, privacy: .public)")
+        // Only the live session's capture matters; a replaced client's pipeline is on its way out.
+        guard let client, pipeline.client === client else { return }
+        fail("Screen capture stopped: \(error.localizedDescription)")
     }
 
     private func logStats() {
