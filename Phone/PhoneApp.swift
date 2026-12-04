@@ -29,10 +29,20 @@ final class PhoneModel: ObservableObject {
     private var wifiListener: NWListener?
     private var keys: [HostKey] = []
     private var resizeTask: Task<Void, Never>?
+    private let backgroundAudio = BackgroundAudio()
 
-    static let edgeMarginKey = "edgeMargin"
-    /// Enough to keep content clear of a ~55 pt corner radius.
+    /// iOS tells apps only "iPhone", so the user types the name they gave this phone; the Mac
+    /// shows it in its phone list and as the display's name.
+    @Published private(set) var deviceName = UserDefaults.standard.string(forKey: PhoneModel.deviceNameKey)
+        ?? UIDevice.current.name
+    static let deviceNameKey = "deviceName"
+
+    /// New key: the old "edgeMargin" was added on top of the safe area and defaulted to 16 pt.
+    static let edgeMarginKey = "streamEdgeMargin"
+    /// Enough that the Mac's menu bar clears the screen's rounded corners.
     static let defaultEdgeMargin = 16.0
+    /// The keyboard and trackpad stay clear of the rounded corners and home indicator.
+    static let deckMargin = 16.0
 
     init() {
         refreshKeys()
@@ -43,9 +53,18 @@ final class PhoneModel: ObservableObject {
     /// Called when the app comes to the foreground: listeners may have been torn down while
     /// suspended, and iCloud Keychain may have delivered a new Mac's key.
     func appBecameActive() {
+        backgroundAudio.stop()
+        session?.setPaused(false)
         refreshKeys()
         if usbEnabled { startUSBListener() }
         startWiFiListener()
+    }
+
+    /// Keeps a live session connected while the app is out of sight.
+    func appEnteredBackground() {
+        guard let session else { return }
+        session.setPaused(true)
+        backgroundAudio.start()
     }
 
     /// Re-reads the Mac keys iCloud Keychain has synced; the Wi-Fi listener reloads if they changed.
@@ -122,7 +141,7 @@ final class PhoneModel: ObservableObject {
     /// key synced here (same Apple Account) get through the TLS handshake.
     private func startWiFiListener() {
         guard wifiListener == nil, let listener = try? NWListener(using: Trust.serverParameters(keys)) else { return }
-        listener.service = NWListener.Service(name: UIDevice.current.name, type: Wire.phoneServiceType)
+        listener.service = NWListener.Service(name: deviceName, type: Wire.phoneServiceType)
         listener.newConnectionHandler = { [weak self] connection in
             MainActor.assumeIsolated { self?.accept(connection, transport: .wifi) }
         }
@@ -147,6 +166,19 @@ final class PhoneModel: ObservableObject {
     func enableUSB() {
         usbEnabled = true
         startUSBListener()
+    }
+
+    /// Takes effect on the next connection; the Mac's phone list updates right away.
+    func setDeviceName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newName = trimmed.isEmpty ? UIDevice.current.name : trimmed
+        guard newName != deviceName else { return }
+        deviceName = newName
+        UserDefaults.standard.set(trimmed.isEmpty ? nil : newName, forKey: Self.deviceNameKey)
+        // Re-advertise under the new name.
+        wifiListener?.cancel()
+        wifiListener = nil
+        startWiFiListener()
     }
 
     // MARK: - Session
@@ -195,28 +227,25 @@ final class PhoneModel: ObservableObject {
             fallthrough
         case .closed:
             session = nil
+            backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         default:
             break
         }
     }
 
-    /// The area the stream will occupy: the window minus its safe-area insets (and at least the
-    /// edge margin), so nothing lands under the rounded corners, camera cutout or home indicator.
+    /// The area the stream will occupy: the whole window minus the edge margin (none by default).
     private func currentScreen() -> ScreenInfo {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
         let margin = CGFloat(UserDefaults.standard.object(forKey: Self.edgeMarginKey) as? Double ?? Self.defaultEdgeMargin)
-        let bounds = window.map { window -> CGRect in
-            let safe = window.safeAreaInsets
-            return window.bounds.inset(by: UIEdgeInsets(top: max(safe.top, margin), left: max(safe.left, margin),
-                                                        bottom: max(safe.bottom, margin), right: max(safe.right, margin)))
-        } ?? scene?.screen.bounds ?? CGRect(x: 0, y: 0, width: 466, height: 678)
+        let bounds = (window?.bounds ?? scene?.screen.bounds ?? CGRect(x: 0, y: 0, width: 466, height: 678))
+            .insetBy(dx: margin, dy: margin)
         return screenInfo(points: bounds.size, scale: scene?.screen.scale ?? 3)
     }
 
     private func screenInfo(points: CGSize, scale: CGFloat) -> ScreenInfo {
-        ScreenInfo(deviceName: UIDevice.current.name,
+        ScreenInfo(deviceName: deviceName,
                    widthPixels: Int((points.width * scale).rounded()),
                    heightPixels: Int((points.height * scale).rounded()),
                    scale: scale,
@@ -238,7 +267,11 @@ struct PhoneRoot: View {
         }
         .onAppear { model.browser.start() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.appBecameActive() }
+            switch phase {
+            case .active: model.appBecameActive()
+            case .background: model.appEnteredBackground()
+            default: break
+            }
         }
         .alert("Can't connect yet", isPresented: Binding(get: { model.trustProblem != nil },
                                                          set: { if !$0 { model.trustProblem = nil } })) {
@@ -258,10 +291,10 @@ private struct StreamScreen: View {
     /// Follows the slider while dragging; only applied on release, since each change resizes the Mac display.
     @State private var draftMargin: Double?
 
-    /// iOS reports no side insets on some screens even though the rounded corners still clip
-    /// there, so every side gets at least the user's edge margin.
-    private func padded(_ insets: EdgeInsets) -> EdgeInsets {
-        let margin = CGFloat(edgeMargin)
+    /// The keyboard and trackpad keep clear of the safe area; iOS reports no side insets on some
+    /// screens even though the rounded corners still clip there, so every side gets at least `deckMargin`.
+    private func deckInsets(_ insets: EdgeInsets) -> EdgeInsets {
+        let margin = CGFloat(PhoneModel.deckMargin)
         return EdgeInsets(top: max(insets.top, margin), leading: max(insets.leading, margin),
                           bottom: max(insets.bottom, margin), trailing: max(insets.trailing, margin))
     }
@@ -270,37 +303,37 @@ private struct StreamScreen: View {
         // The outer reader stays inside the safe area, so it can report the insets; the inner one
         // covers the whole screen so the split can sit exactly on the hinge.
         GeometryReader { safeArea in
-            fullScreen(insets: padded(safeArea.safeAreaInsets))
+            fullScreen(deck: deckInsets(safeArea.safeAreaInsets))
         }
         .background(HingeReader(monitor: hinge))
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
     }
 
-    private func fullScreen(insets: EdgeInsets) -> some View {
+    private func fullScreen(deck: EdgeInsets) -> some View {
         GeometryReader { geometry in
             let laptop = isLaptop(geometry.size)
             // The hinge is at the physical middle of the screen, so split there rather than at
             // the middle of the safe area.
             let half = geometry.size.height / 2
+            let margin = CGFloat(edgeMargin)
             ZStack {
                 VStack(spacing: 0) {
-                    // Inset by the safe area so the Mac's menu bar and corners aren't hidden by the
-                    // screen's rounded corners or camera. The Mac display is sized to exactly this area.
+                    // The margin keeps the Mac's corners clear of the screen's rounded corners.
+                    // The Mac display is sized to exactly this area.
                     StreamView(session: session,
                                onResize: { model.drawableChanged(points: $0, scale: $1) },
                                onThreeFingerTap: { withAnimation { model.showsControls.toggle() } })
-                        .padding(.top, insets.top)
-                        .padding(.leading, insets.leading)
-                        .padding(.trailing, insets.trailing)
-                        .padding(.bottom, laptop ? 0 : insets.bottom)
+                        .padding(.top, margin)
+                        .padding(.horizontal, margin)
+                        .padding(.bottom, laptop ? 0 : margin)
                         .frame(height: laptop ? half : geometry.size.height)
 
                     if laptop {
                         InputDeck(session: session)
-                            .padding(.leading, insets.leading)
-                            .padding(.trailing, insets.trailing)
-                            .padding(.bottom, insets.bottom)
+                            .padding(.leading, deck.leading)
+                            .padding(.trailing, deck.trailing)
+                            .padding(.bottom, deck.bottom)
                             .frame(height: half)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -383,6 +416,8 @@ private struct HostPicker: View {
     @ObservedObject var model: PhoneModel
     @ObservedObject private var browser: HostBrowser
     @State private var address = ""
+    @State private var name = ""
+    @FocusState private var editingName: Bool
 
     init(model: PhoneModel) {
         self.model = model
@@ -451,6 +486,23 @@ private struct HostPicker: View {
                             .buttonStyle(.bordered)
                     }
                 }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("This iPhone's name").font(.headline)
+                    TextField("iPhone", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($editingName)
+                        .onSubmit { model.setDeviceName(name) }
+                        .onChange(of: editingName) { _, editing in
+                            if !editing { model.setDeviceName(name) }
+                        }
+                    Text("What your Mac calls this phone. iOS doesn't let apps read the name from Settings.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .onAppear { name = model.deviceName }
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Or enter the Mac's address").font(.headline)

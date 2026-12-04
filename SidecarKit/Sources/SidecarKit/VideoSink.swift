@@ -87,6 +87,11 @@ public final class VideoSink {
         return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
     }
 
+    /// Drops frames until a fresh keyframe arrives, and asks for one (after frames were skipped).
+    public func restartAtKeyframe() {
+        requestKeyframe()
+    }
+
     public func reset() {
         layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         format = nil

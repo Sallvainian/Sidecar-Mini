@@ -104,6 +104,10 @@ final class StreamUIView: UIView {
     }
 
     @objc private func scrolled(_ gesture: UIPanGestureRecognizer) {
+        // The Mac scrolls whatever is under the pointer, so put it under the fingers first.
+        if gesture.state == .began {
+            send(.hover, .left, gesture.location(in: self))
+        }
         guard gesture.state == .changed else { return }
         let delta = gesture.translation(in: self)
         gesture.setTranslation(.zero, in: self)

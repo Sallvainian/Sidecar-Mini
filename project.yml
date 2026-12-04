@@ -84,6 +84,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         # Lets ProMotion run at 120 Hz instead of capping third-party apps at 60.
         CADisableMinimumFrameDurationOnPhone: true
+        # Silent audio keeps the connection alive while the app is in the background.
+        UIBackgroundModes: [audio]
     entitlements:
       path: Phone/Phone.entitlements
       properties:

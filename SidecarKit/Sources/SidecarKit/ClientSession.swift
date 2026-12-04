@@ -30,6 +30,8 @@ public final class ClientSession {
     private let connection: FramedConnection
     private var screen: ScreenInfo
     private var lastKeyframeRequest = Date.distantPast
+    /// While the app is in the background the video can't be shown, so frames are skipped.
+    private var paused = false
     private var state = State.connecting {
         didSet {
             guard state != oldValue else { return }
@@ -75,6 +77,15 @@ public final class ClientSession {
         }
     }
 
+    /// Skip video while nothing is on screen; resuming picks up again at a fresh keyframe.
+    public func setPaused(_ newValue: Bool) {
+        queue.async {
+            guard newValue != self.paused else { return }
+            self.paused = newValue
+            if !newValue { self.sink.restartAtKeyframe() }
+        }
+    }
+
     public func send(_ event: PointerEvent) {
         connection.send(.pointer(event))
     }
@@ -99,7 +110,7 @@ public final class ClientSession {
         case .message(.videoFormat(let format)):
             sink.setFormat(format)
         case .message(.videoFrame(let frame)):
-            sink.enqueue(frame)
+            if !paused { sink.enqueue(frame) }
             if state == .waitingForVideo { state = .streaming }
         case .message:
             break
