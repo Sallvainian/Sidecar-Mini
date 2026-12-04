@@ -1,0 +1,37 @@
+<!-- bmad:context -->
+<!-- Verified 2026-12-03 against 07a4f83. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+
+## Sidecar Mini
+
+Turns an iPhone into an extra Mac display over USB or encrypted Wi-Fi. Swift: a Mac menu-bar app (`Host/`), an iPhone app (`Phone/`), a Mac test viewer (`Viewer/`) and a shared package (`SidecarKit/`). The Xcode project is generated from `project.yml` by XcodeGen. Planning documents live in `_bmad-output/`.
+
+## Policy
+
+- Never hand-edit `SidecarMini.xcodeproj`, `*/Info.plist` or `*/*.entitlements` — change `project.yml` and run `xcodegen generate`, which rewrites all of them.
+- The Mac host uses private Apple API (`Host/CGVirtualDisplay.h`), which rules out the Mac App Store. Declare only selectors confirmed present at runtime, as that header describes.
+
+## Where things are
+
+- Message format shared by all three apps: `SidecarKit/Sources/SidecarKit/Wire.swift`
+- Trust between devices (shared Keychain key, TLS): `SidecarKit/Sources/SidecarKit/Pairing.swift`
+- Mac side: `Host/HostController.swift`. Phone side: `Phone/PhoneApp.swift`.
+
+## Running and verifying
+
+- Run tests with `cd SidecarKit && swift test`. These are the only tests: the repo root has no `Package.swift` and the Xcode project has no test target.
+- Run `xcodegen generate` after adding, removing or renaming a source file; the gitignored `.xcodeproj` lists files one by one.
+- Compile check, Mac: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build`
+- Compile check, phone, no device needed: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
+- Tests cover only the message format and key codes. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone: say they are untested instead of claiming they work.
+- The Viewer connects on launch when started with `--args -connect <address>`, for trying the Mac side without a phone.
+- Minimum OS is macOS 14 / iOS 17, declared in both `project.yml` and `SidecarKit/Package.swift`. Change both together and guard newer API with `#available`.
+
+## Conventions that differ from defaults
+
+- Never renumber or reuse a `MessageType` code or change an existing message's layout in `Wire.swift` — add a new code. `protocolVersion` is sent but never checked, so a mismatched Mac and phone just drop the connection.
+- Bonjour service names are in `Wire.swift` and under `NSBonjourServices` in `project.yml`. Change both, or discovery finds nothing.
+- `Pairing.swift` hard-codes team ID `W778837A9L` in the Keychain group. Keep it equal to `DEVELOPMENT_TEAM` and `keychain-access-groups` in `project.yml`, or every connection is refused.
+- Pass `.main` as the queue for every connection, listener and timer in `Host/` and `Phone/`. Callbacks use `MainActor.assumeIsolated`, which crashes on any other queue.
+- The phone stays connected in the background only with all three: `UIBackgroundModes: [audio]` in `project.yml`, `Phone/BackgroundAudio.swift`, and its start/stop calls in `Phone/PhoneApp.swift`. Remove none of them.
+
+<!-- /bmad:context -->
