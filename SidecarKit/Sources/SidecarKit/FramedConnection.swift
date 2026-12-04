@@ -32,11 +32,6 @@ public final class FramedConnection: MessageChannel {
         return tcp
     }
 
-    /// Plain TCP, for links that are already private (the USB tunnel).
-    public static func parameters() -> NWParameters {
-        NWParameters(tls: nil, tcp: tcpOptions())
-    }
-
     public var remoteDescription: String { "\(connection.endpoint)" }
 
     /// Bytes handed to the network stack that haven't been written yet. Senders use this

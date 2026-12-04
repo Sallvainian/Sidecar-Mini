@@ -11,7 +11,8 @@ public final class ClientSession {
         case connecting
         case waitingForVideo
         case streaming
-        /// The TLS handshake failed — on Wi-Fi this means the pairing code doesn't match.
+        /// The TLS handshake failed — this device doesn't have the Mac's key (iCloud Keychain
+        /// hasn't synced it here yet).
         case authenticationFailed
         case closed(String?)
     }

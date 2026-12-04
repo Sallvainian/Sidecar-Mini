@@ -234,7 +234,8 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    /// The area the stream will occupy: the whole window minus the edge margin (none by default).
+    /// The area the stream will occupy: the whole window minus the edge margin
+    /// (`defaultEdgeMargin` unless the user changed it).
     private func currentScreen() -> ScreenInfo {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
