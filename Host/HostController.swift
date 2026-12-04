@@ -12,10 +12,7 @@ let log = Logger(subsystem: "com.frankcottone.sidecarmini", category: "host")
 /// devices through iCloud Keychain, so phones on the same Apple Account need no pairing.
 @MainActor
 final class HostController: ObservableObject {
-    enum Transport: String {
-        case wifi = "Wi-Fi"
-        case usb = "USB"
-    }
+    typealias Transport = SessionRules.Transport
 
     @Published private(set) var status = "Starting…"
     @Published private(set) var detail: String?
@@ -36,9 +33,6 @@ final class HostController: ObservableObject {
     /// Phones with the app open, listed in the menu so the Mac can start the connection.
     let phones = HostBrowser(serviceType: Wire.phoneServiceType)
 
-    /// Keeps the encoder within what H.264 hardware handles comfortably.
-    static let maxPixelSide = 3840
-
     private var listener: NWListener?
     private let usb = USBDeviceWatcher()
     private var client: MessageChannel?
@@ -46,13 +40,13 @@ final class HostController: ObservableObject {
     /// Connections still in the encrypted handshake, oldest first. Until one finishes it hasn't
     /// shown that it holds this Mac's key, so it must not disturb the session that is streaming.
     private var pending: [(channel: MessageChannel, transport: Transport)] = []
-    /// A device that connects over Wi-Fi and then says nothing would otherwise wait here for good.
-    private static let maxPending = 4
     /// Why the last session was ended from this side. Stays on the status line until the next
     /// connection attempt; without it, the connection closing would put "Waiting for a device" there at once.
     private var failure: String?
     /// Which USB device each open USB channel leads to.
     private var usbDevices: [ObjectIdentifier: Int] = [:]
+    /// Channels this Mac is closing because the phone speaks a different format version.
+    private var versionRefusals: Set<ObjectIdentifier> = []
     private var pipeline: Pipeline?
     /// Bumped on every reconfigure so a slow, outdated setup can tell it lost the race.
     private var generation = 0
@@ -95,11 +89,11 @@ final class HostController: ObservableObject {
         startListening()
         phones.start()
         usb.wantsConnection = { [weak self] in
-            // USB takes over from Wi-Fi, but never interrupts an existing USB session. Without
-            // Screen Recording every attempt would fail and reconnect in a loop, so wait for it.
             MainActor.assumeIsolated {
                 guard let self else { return false }
-                return self.clientTransport != .usb && self.hasScreenRecording && !self.captureDenied
+                return SessionRules.wantsUSBConnection(clientTransport: self.clientTransport,
+                                                       hasScreenRecording: self.hasScreenRecording,
+                                                       captureDenied: self.captureDenied)
             }
         }
         usb.onSocket = { [weak self] fd, device in
@@ -227,7 +221,7 @@ final class HostController: ObservableObject {
     }
 
     private func accept(_ channel: MessageChannel, transport: Transport, usbDevice: Int?) {
-        if transport == .wifi, clientTransport == .usb {
+        if SessionRules.refusesConnection(over: transport, clientTransport: clientTransport) {
             log.notice("refusing Wi-Fi connection from \(channel.remoteDescription, privacy: .public): USB session active")
             channel.cancel()
             return
@@ -241,7 +235,7 @@ final class HostController: ObservableObject {
         }
         // It waits in `pending` until the handshake succeeds (see `promote`); only Wi-Fi ones
         // are dropped to make room, as a USB one has a cable and a device entry to release.
-        if pending.count >= Self.maxPending, let oldest = pending.firstIndex(where: { $0.transport == .wifi }) {
+        if let oldest = SessionRules.pendingToEvict(pending.map { $0.transport }) {
             pending.remove(at: oldest).channel.cancel()
         }
         pending.append((channel, transport))
@@ -256,7 +250,7 @@ final class HostController: ObservableObject {
     /// The handshake succeeded, so the other end holds this Mac's key and may become the client.
     private func promote(_ channel: MessageChannel, transport: Transport) {
         // USB may have connected while this one was still in the handshake.
-        if transport == .wifi, clientTransport == .usb {
+        if SessionRules.refusesConnection(over: transport, clientTransport: clientTransport) {
             log.notice("refusing Wi-Fi connection from \(channel.remoteDescription, privacy: .public): USB session active")
             channel.cancel()
             return
@@ -272,11 +266,14 @@ final class HostController: ObservableObject {
     private func handle(_ event: ChannelEvent, from channel: MessageChannel) {
         if case .closed(let error) = event {
             tunnels.removeValue(forKey: ObjectIdentifier(channel))?.close()
+            let versionRefused = versionRefusals.remove(ObjectIdentifier(channel)) != nil
             if let id = usbDevices.removeValue(forKey: ObjectIdentifier(channel)) {
                 // A refused key won't fix itself in seconds (iCloud Keychain hasn't synced), so wait
-                // before trying again; otherwise reconnect as soon as it's wanted.
+                // before trying again; otherwise reconnect as soon as it's wanted. A different
+                // format version won't either (an app needs updating), and reconnecting at once
+                // would replace the message that says so.
                 let refused: Bool = { if case .tls? = error as? NWError { return true }; return false }()
-                usb.channelClosed(deviceID: id, retryAfter: refused ? 30 : 0)
+                usb.channelClosed(deviceID: id, retryAfter: refused || versionRefused ? 30 : 0)
             }
         }
         if let index = pending.firstIndex(where: { $0.channel === channel }) {
@@ -298,6 +295,14 @@ final class HostController: ObservableObject {
         case .ready:
             break
         case .message(.hello(let screen)), .message(.screenChanged(let screen)):
+            // A phone on another format version can't be streamed to: say which app to update
+            // instead of setting up a display for it.
+            if let refusal = SessionRules.versionRefusal(phoneVersion: screen.protocolVersion, deviceName: screen.deviceName) {
+                log.notice("refusing \(screen.deviceName, privacy: .public): it speaks format version \(screen.protocolVersion), this Mac \(Wire.protocolVersion)")
+                versionRefusals.insert(ObjectIdentifier(channel))
+                fail(refusal)
+                return
+            }
             connectedDeviceName = screen.deviceName
             pendingPhoneName = nil
             log.notice("client screen \(screen.widthPixels)x\(screen.heightPixels) @\(screen.scale)x \(screen.maxRefreshRate)Hz \(screen.deviceName, privacy: .public)")
@@ -342,8 +347,8 @@ final class HostController: ObservableObject {
     private func configure(for screen: ScreenInfo, client: MessageChannel) {
         generation += 1
         let generation = generation
-        let (width, height) = Self.pixelSize(for: screen)
-        let fps = Self.frameRate(for: screen)
+        let (width, height) = DisplaySizing.pixelSize(for: screen)
+        let fps = DisplaySizing.frameRate(for: screen)
 
         let previousTask = setupTask
         setupTask = Task { @MainActor in
@@ -371,7 +376,7 @@ final class HostController: ObservableObject {
             status = "Setting up display for \(screen.deviceName)…"
             guard let display = VirtualDisplay(name: "Sidecar Mini – \(screen.deviceName)",
                                                pixelWidth: width, pixelHeight: height,
-                                               refreshRate: Double(fps), maxPixelSide: Self.maxPixelSide) else {
+                                               refreshRate: Double(fps), maxPixelSide: DisplaySizing.maxPixelSide) else {
                 log.error("virtual display creation failed for \(width)x\(height)")
                 fail("Couldn't create the virtual display")
                 return
@@ -448,19 +453,6 @@ final class HostController: ObservableObject {
         guard let pipeline else { return }
         let stats = pipeline.takeStats()
         log.notice("stats: \(Double(stats.frames) / 5, format: .fixed(precision: 1)) fps sent, \(Double(stats.bytes) * 8 / 5 / 1_000_000, format: .fixed(precision: 1)) Mbps, \(stats.dropped) dropped, display \(pipeline.refreshRate, format: .fixed(precision: 0)) Hz, \(pipeline.pixelWidth)x\(pipeline.pixelHeight) over \(self.clientTransport?.rawValue ?? "?", privacy: .public)")
-    }
-
-    /// The client's pixel size, capped and rounded to even numbers (H.264 and 2x HiDPI both need that).
-    static func pixelSize(for screen: ScreenInfo) -> (Int, Int) {
-        let width = Double(max(screen.widthPixels, 320))
-        let height = Double(max(screen.heightPixels, 320))
-        let scale = min(1, Double(maxPixelSide) / max(width, height))
-        return (Int(width * scale) & ~1, Int(height * scale) & ~1)
-    }
-
-    /// Match the client's screen (120 Hz ProMotion phones get 120), within what we can encode.
-    static func frameRate(for screen: ScreenInfo) -> Int {
-        min(max(screen.maxRefreshRate, 30), 120)
     }
 
     // MARK: - Permissions

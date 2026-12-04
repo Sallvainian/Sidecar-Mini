@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreGraphics
+import SidecarKit
 
 /// Reads and changes where displays sit relative to each other, the same arrangement
 /// System Settings → Displays edits. Coordinates are global points; the main display is at (0, 0).
@@ -52,33 +53,9 @@ final class DisplayArranger: ObservableObject {
     /// another display, overlapping it by at least a little so macOS keeps them adjacent.
     func snappedOrigin(for id: CGDirectDisplayID, proposed origin: CGPoint) -> CGPoint {
         guard let moving = displays.first(where: { $0.id == id }) else { return origin }
-        let size = moving.frame.size
-        let minOverlap: CGFloat = 40
-        var best = origin
-        var bestDistance = CGFloat.infinity
-
-        for other in displays where other.id != id {
-            let f = other.frame
-            let clampedX = min(max(origin.x, f.minX - size.width + minOverlap), f.maxX - minOverlap)
-            let clampedY = min(max(origin.y, f.minY - size.height + minOverlap), f.maxY - minOverlap)
-            let candidates = [
-                CGPoint(x: f.minX - size.width, y: clampedY),  // left of it
-                CGPoint(x: f.maxX, y: clampedY),               // right of it
-                CGPoint(x: clampedX, y: f.minY - size.height), // above it
-                CGPoint(x: clampedX, y: f.maxY),               // below it
-            ]
-            for candidate in candidates {
-                let overlapsAnother = displays.contains {
-                    $0.id != id && $0.frame.intersects(CGRect(origin: candidate, size: size).insetBy(dx: 1, dy: 1))
-                }
-                let distance = hypot(candidate.x - origin.x, candidate.y - origin.y)
-                if !overlapsAnother, distance < bestDistance {
-                    best = candidate
-                    bestDistance = distance
-                }
-            }
-        }
-        return CGPoint(x: best.x.rounded(), y: best.y.rounded())
+        return DisplaySnapping.snappedOrigin(moving: moving.frame,
+                                             others: displays.filter { $0.id != id }.map { $0.frame },
+                                             proposed: origin)
     }
 
     /// Moves a display and saves the arrangement so macOS keeps it next time.

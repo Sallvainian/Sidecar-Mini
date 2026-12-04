@@ -1,25 +1,26 @@
+import CoreGraphics
 import Foundation
-import QuartzCore
-import SidecarKit
 
 /// Turns finger movement into cursor movement with acceleration: slow, careful movement
 /// stays precise and a quick flick crosses the screen, like a laptop trackpad.
-struct PointerTracker {
+public struct PointerTracker {
     private var lastTime: CFTimeInterval = 0
     /// Fractional points carried over so slow movement isn't lost to rounding on the Mac.
     private var remainder = CGPoint.zero
 
     /// Overall speed; 1.0 ≈ one Mac point per finger point at slow speeds.
-    var sensitivity: CGFloat = 1.6
+    public var sensitivity: CGFloat = 1.6
 
-    mutating func reset() {
+    public init() {}
+
+    public mutating func reset() {
         lastTime = 0
         remainder = .zero
     }
 
     /// Finger movement in phone points since the last call → cursor movement in Mac points.
-    mutating func delta(for movement: CGPoint) -> CGPoint {
-        let now = CACurrentMediaTime()
+    /// `now` is the time of this call in seconds, from a clock that only runs forward.
+    public mutating func delta(for movement: CGPoint, now: CFTimeInterval) -> CGPoint {
         let elapsed = lastTime > 0 ? max(now - lastTime, 1.0 / 240) : 1.0 / 60
         lastTime = now
         let speed = hypot(movement.x, movement.y) / elapsed  // points per second

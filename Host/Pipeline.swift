@@ -29,19 +29,11 @@ final class Pipeline {
 
     // Touched from encoder callback threads.
     private let lock = NSLock()
-    private var activeEncoder: ObjectIdentifier?
-    /// After dropping a frame, later frames can't be decoded until the next keyframe.
-    private var droppingUntilKeyframe = false
+    /// Which encoder's frames are sent, and whether they are being dropped until a keyframe.
+    private var dropper = FrameDropper()
     private var stats = Stats()
     /// Set by `stop()`, so a capture error that follows our own stop isn't reported as a failure.
     private var isStopped = false
-
-    /// Unsent bytes above which we drop video rather than queue it (adds latency otherwise).
-    private static let backlogLimit = 1_500_000
-
-    static func bitrate(fps: Int) -> Int {
-        fps > 60 ? 30_000_000 : 20_000_000
-    }
 
     init(display: VirtualDisplay, client: MessageChannel, fps: Int) {
         self.display = display
@@ -133,11 +125,10 @@ final class Pipeline {
     var refreshRate: Double { display?.currentRefreshRate ?? 0 }
 
     private func makeEncoder() throws -> H264Encoder {
-        let encoder = try H264Encoder(width: pixelWidth, height: pixelHeight, fps: fps, bitrate: Self.bitrate(fps: fps))
+        let encoder = try H264Encoder(width: pixelWidth, height: pixelHeight, fps: fps, bitrate: DisplaySizing.bitrate(fps: fps))
         let id = ObjectIdentifier(encoder)
         lock.lock()
-        activeEncoder = id
-        droppingUntilKeyframe = false
+        dropper.activate(id)
         lock.unlock()
         encoder.onFormat = { [weak self] format in
             guard let self, self.isActive(id) else { return }
@@ -151,30 +142,24 @@ final class Pipeline {
 
     private func isActive(_ id: ObjectIdentifier) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return activeEncoder == id
+        return dropper.isActive(id)
     }
 
     private func send(_ frame: VideoFrame, from id: ObjectIdentifier, encoder: H264Encoder?) {
         lock.lock()
-        // Frames still draining from a replaced encoder belong to the old size; never send them.
-        guard activeEncoder == id else { lock.unlock(); return }
-        var drop = false
-        if frame.isKeyframe {
-            droppingUntilKeyframe = false
-        } else if droppingUntilKeyframe || client.pendingBytes > Self.backlogLimit {
-            drop = true
-            if !droppingUntilKeyframe {
-                droppingUntilKeyframe = true
-                encoder?.requestKeyframe()
-            }
-        }
-        if drop {
+        let decision = dropper.decide(from: id, isKeyframe: frame.isKeyframe, pendingBytes: client.pendingBytes)
+        switch decision {
+        case .ignore:
+            lock.unlock()
+            return
+        case .drop(let requestKeyframe):
+            if requestKeyframe { encoder?.requestKeyframe() }
             stats.dropped += 1
-        } else {
+        case .send:
             stats.frames += 1
             stats.bytes += frame.data.count
         }
         lock.unlock()
-        if !drop { client.send(.videoFrame(frame)) }
+        if decision == .send { client.send(.videoFrame(frame)) }
     }
 }

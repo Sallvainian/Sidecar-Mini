@@ -75,7 +75,7 @@ final class TrackpadUIView: UIView {
             }
             fallthrough
         case .changed:
-            let delta = tracker.delta(for: CGPoint(x: point.x - lastPan.x, y: point.y - lastPan.y))
+            let delta = tracker.delta(for: CGPoint(x: point.x - lastPan.x, y: point.y - lastPan.y), now: CACurrentMediaTime())
             lastPan = point
             if delta != .zero {
                 onPointer?(RelativePointerEvent(kind: .move, dx: Float(delta.x), dy: Float(delta.y), modifiers: modifiers.active))

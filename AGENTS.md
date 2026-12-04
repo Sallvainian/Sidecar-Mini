@@ -22,13 +22,13 @@ Turns an iPhone into an extra Mac display over USB or encrypted Wi-Fi. Swift: a 
 - Run `xcodegen generate` after adding, removing or renaming a source file; the gitignored `.xcodeproj` lists files one by one.
 - Compile check, Mac: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build`
 - Compile check, phone, no device needed: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
-- Tests cover only the message format (including refusing NaN and infinity in input messages), key codes, the on-screen keyboard's layout tables, and the key check in the encrypted handshake, run over localhost. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone: say they are untested instead of claiming they work.
+- Tests cover the message format, key codes and keyboard layout, the key check in the encrypted handshake (over localhost), and the calculation and decision logic in `SidecarKit`: display sizing, frame dropping, pointer and click maths, display snapping, USB packet format, session rules, trackpad acceleration, the fold-angle rule and modifier keys. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone, and so does the code in `Host/` and `Phone/` that calls that logic: say they are untested instead of claiming they work.
 - The Viewer connects on launch when started with `--args -connect <address>`, for trying the Mac side without a phone.
 - Minimum OS is macOS 14 / iOS 17, declared in both `project.yml` and `SidecarKit/Package.swift`. Change both together and guard newer API with `#available`.
 
 ## Conventions that differ from defaults
 
-- Never renumber or reuse a `MessageType` code or change an existing message's layout in `Wire.swift` — add a new code. `protocolVersion` is sent but never checked, so a mismatched Mac and phone just drop the connection.
+- Never renumber or reuse a `MessageType` code or change an existing message's layout in `Wire.swift` — add a new code. The Mac refuses a phone whose `protocolVersion` differs and names the app to update on its status line (`SessionRules.versionRefusal`); the phone is not told why.
 - Bonjour service names are in `Wire.swift` and under `NSBonjourServices` in `project.yml`. Change both, or discovery finds nothing.
 - `Pairing.swift` hard-codes team ID `W778837A9L` in the Keychain group. Keep it equal to `DEVELOPMENT_TEAM` and `keychain-access-groups` in `project.yml`, or every connection is refused.
 - Pass `.main` as the queue for every connection, listener and timer in `Host/` and `Phone/`. Callbacks use `MainActor.assumeIsolated`, which crashes on any other queue.

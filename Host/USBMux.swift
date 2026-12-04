@@ -43,25 +43,14 @@ enum USBMux {
         return fd
     }
 
-    static func request(_ type: String) -> [String: Any] {
-        ["MessageType": type, "ClientVersionString": "SidecarMini", "ProgName": "SidecarMini"]
-    }
-
     static func send(_ fd: Int32, _ plist: [String: Any], tag: UInt32 = 1) throws {
-        let body = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        var packet = Data()
-        for value in [UInt32(16 + body.count), 1, 8, tag] {
-            withUnsafeBytes(of: value.littleEndian) { packet.append(contentsOf: $0) }
-        }
-        packet.append(body)
-        try writeAll(fd, packet)
+        try writeAll(fd, USBMuxPacket.packet(plist, tag: tag))
     }
 
     static func receive(_ fd: Int32) throws -> [String: Any] {
         let header = try readExactly(fd, 16)
-        let length = header.prefix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
-        guard length >= 16, length < 1 << 20 else { throw MuxError.protocolError }
-        let body = try readExactly(fd, length - 16)
+        guard let bodyLength = USBMuxPacket.bodyLength(header: header) else { throw MuxError.protocolError }
+        let body = try readExactly(fd, bodyLength)
         guard let plist = try PropertyListSerialization.propertyList(from: body, format: nil) as? [String: Any] else {
             throw MuxError.protocolError
         }
@@ -73,10 +62,7 @@ enum USBMux {
     static func connect(deviceID: Int, port: UInt16) throws -> Int32 {
         let fd = try openSocket()
         do {
-            var message = request("Connect")
-            message["DeviceID"] = deviceID
-            message["PortNumber"] = Int(port.bigEndian)  // usbmuxd wants network byte order
-            try send(fd, message)
+            try send(fd, USBMuxPacket.connectRequest(deviceID: deviceID, port: port))
             let reply = try receive(fd)
             let number = reply["Number"] as? Int ?? -1
             guard reply["MessageType"] as? String == "Result", number == 0 else { throw MuxError.refused(number) }
@@ -150,7 +136,7 @@ final class USBDeviceWatcher {
             do {
                 let fd = try USBMux.openSocket()
                 defer { close(fd) }
-                try USBMux.send(fd, USBMux.request("Listen"))
+                try USBMux.send(fd, USBMuxPacket.request("Listen"))
                 _ = try USBMux.receive(fd)
                 while true {
                     let event = try USBMux.receive(fd)

@@ -1,63 +1,6 @@
 import SidecarKit
 import UIKit
 
-/// Modifier keys shared by the keyboard and trackpad. Two ways to use them:
-/// - Tap: lights up and applies to the next key or click (double-tap locks it on; tap again to release).
-/// - Hold: applies to keys pressed while it's held, like a hardware keyboard.
-@MainActor
-final class ModifierState {
-    private(set) var latched: KeyModifiers = []
-    private(set) var locked: KeyModifiers = []
-    private(set) var held: KeyModifiers = []
-    /// Held modifiers that have been used for a key; releasing them shouldn't also latch them.
-    private var usedWhileHeld: KeyModifiers = []
-    private var lastTap: [UInt8: CFTimeInterval] = [:]
-    var onChange: (() -> Void)?
-
-    var active: KeyModifiers { latched.union(locked).union(held) }
-
-    func pressBegan(_ modifier: KeyModifiers) {
-        held.insert(modifier)
-        usedWhileHeld.remove(modifier)
-        onChange?()
-    }
-
-    /// Releasing a modifier that wasn't used as a chord counts as a tap.
-    func pressEnded(_ modifier: KeyModifiers, cancelled: Bool) {
-        held.remove(modifier)
-        if !cancelled, !usedWhileHeld.contains(modifier) {
-            tap(modifier)
-        } else {
-            onChange?()
-        }
-        usedWhileHeld.remove(modifier)
-    }
-
-    /// After a key or click: one-shot modifiers are used up; locked and held ones stay.
-    func consume() {
-        usedWhileHeld.formUnion(held)
-        guard !latched.isEmpty else { return }
-        latched = []
-        onChange?()
-    }
-
-    private func tap(_ modifier: KeyModifiers) {
-        let now = CACurrentMediaTime()
-        let isDoubleTap = now - (lastTap[modifier.rawValue] ?? 0) < 0.35
-        lastTap[modifier.rawValue] = now
-        if locked.contains(modifier) {
-            locked.remove(modifier)
-            latched.remove(modifier)
-        } else if latched.contains(modifier) {
-            latched.remove(modifier)
-            if isDoubleTap { locked.insert(modifier) }
-        } else {
-            latched.insert(modifier)
-        }
-        onChange?()
-    }
-}
-
 /// A Mac keyboard drawn on the phone: letters by default, with `123` / `#+=` layers for numbers
 /// and symbols. Every touch is tracked separately, so fast overlapping typing and modifier chords
 /// work. Holding the space bar turns the keyboard into a trackpad until the finger lifts.
@@ -174,7 +117,8 @@ final class KeyboardUIView: UIView {
             guard var state = self.touches[id] else { continue }
             let point = touch.location(in: self)
             if state.isTrackpad {
-                let delta = tracker.delta(for: CGPoint(x: point.x - state.lastPoint.x, y: point.y - state.lastPoint.y))
+                let delta = tracker.delta(for: CGPoint(x: point.x - state.lastPoint.x, y: point.y - state.lastPoint.y),
+                                          now: CACurrentMediaTime())
                 if delta != .zero {
                     onPointer?(RelativePointerEvent(kind: .move, dx: Float(delta.x), dy: Float(delta.y),
                                                     modifiers: modifiers.active))
@@ -204,7 +148,7 @@ final class KeyboardUIView: UIView {
                 onKey?(KeyEvent(keyCode: code, isDown: false, modifiers: modifiers.active.union(adding)))
                 modifiers.consume()
             case .modifier(let modifier):
-                modifiers.pressEnded(modifier, cancelled: cancelled)
+                modifiers.pressEnded(modifier, cancelled: cancelled, now: CACurrentMediaTime())
             case .space:
                 if state.isTrackpad {
                     endTrackpad()

@@ -1,3 +1,4 @@
+import SidecarKit
 import SwiftUI
 import UIKit
 
@@ -8,11 +9,9 @@ final class HingeMonitor: ObservableObject {
     @Published private(set) var angle: Double?
     @Published private(set) var isPartiallyOpen = false
 
-    /// A laptop-like bend: the halves at roughly a right angle. The range is wide so the mode
-    /// doesn't flicker as the angle drifts while typing.
+    /// A laptop-like bend: the halves at roughly a right angle (see `HingeRules`).
     var isLaptopAngle: Bool {
-        guard isPartiallyOpen, let angle else { return false }
-        return (50...140).contains(angle)
+        HingeRules.isLaptopAngle(angle, isPartiallyOpen: isPartiallyOpen)
     }
 
     fileprivate func update(angle: Double?, partiallyOpen: Bool) {
