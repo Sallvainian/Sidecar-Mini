@@ -61,3 +61,7 @@ lastSaved: '2026-12-04'
   - Exclusions and risks are not yet reviewed by the project owner.
   - No project status file exists to log this run in.
 - **No browser session was opened.** No temporary file was written inside the repository.
+
+## After the run (2026-12-04)
+
+This file records the run as it happened and is not revised: the figures above (9 tests, 51.65% line coverage, 90 acceptance statements, the note that neither workflow runs the tests) are as of commit `3259841`. What changed afterwards is listed in the status update at the top of each of the three documents: `test-design-architecture.md`, `test-design-qa.md` and `Sidecar-Mini-handoff.md`. In short: `swift test` now runs 157 tests, `SidecarKit` line coverage is 68.55%, R-010 to R-012 are fixed, B-1 is done except P1-010, B-2 is done, and the device checklist has its own page, `device-checklist.md`. Nothing has run on a real Mac and iPhone.

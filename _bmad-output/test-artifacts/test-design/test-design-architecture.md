@@ -41,7 +41,7 @@ inputDocuments:
 - B-1 is done for nine pieces of logic, now in `SidecarKit` with tests: display sizing, frame dropping, click and pointer maths, display snapping, USB packet format, the session yes/no rules, trackpad acceleration, the fold-angle rule and modifier keys. The order of display setup and teardown (P1-010) was left in `Host/HostController.swift` because testing it needs stand-ins for the display and the pipeline; it stays uncovered.
 - R-004: the Mac now refuses a phone whose `protocolVersion` differs, names the device to update, and sends the phone a `refused` message (code 10) so the phone shows the reason too. C-4 is answered: refuse with a clear message.
 - C-1 and C-2 are answered (see "Clarifications needed").
-- Verified: `swift test` passes 157 of 157 and all three compile checks succeed. Not verified: none of these changes has run on a real Mac and iPhone, so the device checklist (P1-002), P1-003 and P2-007 are still owed. B-2 (tests on every push) is not done.
+- Verified: `swift test` passes 157 of 157 and all three compile checks succeed. Not verified: none of these changes has run on a real Mac and iPhone, so the device checklist (P1-002), P1-003 and P2-007 are still owed. B-2 is done: `.github/workflows/tests.yml` runs the tests and the three compile checks on every push to `main` and every pull request.
 
 ---
 

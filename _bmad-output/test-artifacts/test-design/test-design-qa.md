@@ -35,6 +35,15 @@ inputDocuments:
 
 **Related:** See Architecture doc (test-design-architecture.md) for testability concerns and architectural blockers.
 
+**Status update 2026-12-04 (after this plan was written):** The sections below describe the code at commit `3259841`, when 9 tests existed. Counts, estimates and "today" in them refer to that commit unless a line says otherwise. Since then:
+
+- **Tests:** `swift test` runs 157 tests in 15 test classes, all passing (was 9 in 3). `SidecarKit` line coverage is 68.55%, 717 of 1,046 lines (was 51.65%, 408 of 790).
+- **Rows that now have tests:** P1-001 (all seven pieces of logic), P1-009 (`FrameDropperTests`), P2-006 (`WireTests`: non-finite input is rejected, a huge finite value decodes and is clamped to the integer range), P2-009 (`USBMuxPacketTests`). For P1-008 and P2-001 scenario 1 the decision is tested (`SessionRulesTests`, `RefusalMessageTests`, `RefusalDeliveryTests`) but the code in `Host/HostController.swift` that calls it is not. `PairingTLSTests` gained a third test, `testWithoutTheKeyNeitherSideBecomesReady`.
+- **Rows with no test yet:** P0-001, P1-003, the fixed-byte tests of P1-005, P1-006, P1-007, P1-010, P2-002, P2-003, P2-007 scenario 1, P2-010, P3-001.
+- **Blockers:** B-1 is done for nine pieces of logic; the display setup and teardown order (P1-010) stayed in `Host/HostController.swift`. B-2 is done: `.github/workflows/tests.yml` runs the tests and the three compile checks on every push to `main` and every pull request. B-3 is answered (C-1, C-2 and C-4; see "Clarifications needed" in the architecture document).
+- **Fixes in code:** R-010, R-011 and R-012. R-004: the Mac refuses a phone whose `protocolVersion` differs and tells the phone why. C-7: when a session ends, the Mac releases any mouse button the phone was holding. C-8: Disconnect in the Mac's menu over USB stays disconnected until the phone is plugged in again or a connection is asked for.
+- **Device checklist:** it now has a page of its own, `device-checklist.md` in this folder: the 15 scenarios of P1-002 and the device scenarios of P1-003, P2-004 and P2-007. No scenario on it has been run, and no change made since `3259841` has run on a real Mac and iPhone.
+
 ---
 
 ## Executive Summary
@@ -52,7 +61,7 @@ inputDocuments:
 - P1 tests: ~77 (important features, integration)
 - P2 tests: ~24 (edge cases, regression)
 - P3 tests: ~2 (exploratory, benchmarks)
-- **Total**: ~109 tests, 9 of which exist and pass today (~1-2 weeks with one developer)
+- **Total**: ~109 planned scenarios, 9 of which existed as tests when this plan was written (~1-2 weeks with one developer). Updated 2026-12-04: `swift test` now runs 157 tests; see the status update above for which rows they cover
 
 ---
 
@@ -80,15 +89,15 @@ inputDocuments:
 
 **Source:** See Architecture doc "Quick Guide" for detailed mitigation plans
 
-1. **B-1: App logic moved into `SidecarKit`** - Project owner - Before the next release after 0.1.0
+1. **B-1: App logic moved into `SidecarKit`** - Project owner - Before the next release after 0.1.0 - **Done 2026-12-04 except P1-010**
    - QA needs the session rules, display sizing, frame-drop rule, pointer acceleration, display snapping, hinge angle rule, modifier keys and USB packet format where `swift test` can load them.
    - Blocks: P1-001, P1-003, P1-008, P1-009, P1-010, P2-007, P2-009.
 
-2. **B-2: Tests run on every push** - Project owner - Before the next release after 0.1.0
+2. **B-2: Tests run on every push** - Project owner - Before the next release after 0.1.0 - **Done 2026-12-04** (`.github/workflows/tests.yml`)
    - QA needs a workflow with a `push` trigger running `swift test --package-path SidecarKit` and the three compile checks.
    - Blocks: P1-004, and the value of every other automated test.
 
-3. **B-3: Answers to C-1, C-2 and C-4** - Project owner - Before the next release after 0.1.0
+3. **B-3: Answers to C-1, C-2 and C-4** - Project owner - Before the next release after 0.1.0 - **Answered 2026-12-04**
    - QA needs the acceptable delay, the supported macOS versions and the intended behaviour on a version mismatch.
    - Blocks: a pass or fail result for P2-005, P0-001 and P2-001 scenario 1.
 
@@ -100,7 +109,7 @@ inputDocuments:
    - Nothing is stored between tests, so no cleanup step is needed beyond cancelling listeners.
 
 2. **Test Environments** - QA
-   - Local: any Mac with Xcode 27.2; `cd SidecarKit && swift test` (9 tests in 0.02 s on 2026-12-04).
+   - Local: any Mac with Xcode 27.2; `cd SidecarKit && swift test` (157 tests in about 0.4 s on 2026-12-04; 9 tests in 0.02 s when this plan was written).
    - CI/CD: the `xcode-27` runner the existing workflows use; no Screen Recording there, so no display or capture tests.
    - Device: the owner's Mac and iPhone, with Screen Recording and Accessibility allowed for Sidecar Mini.
 
@@ -178,7 +187,7 @@ This example compiled and its test passed on 2026-12-04 in a scratch copy of `Si
 | Reliability     | Bad input never stops the Mac app | P2-006, P1-006 | XCTest / Unit and Integration | `swift test` output | P2 |
 | Maintainability | No stated target; baseline 51.65% line coverage of `SidecarKit` | Coverage report on each push; P1-004 | `swift test --enable-code-coverage`, `llvm-cov report` | Coverage report from the push check | P1 |
 
-**Missing thresholds or evidence sources:** acceptable delay (C-1); supported macOS versions (C-2); background survival time (C-6); a coverage target. The push check that would store `swift test` output does not exist yet (B-2).
+**Missing thresholds or evidence sources:** acceptable delay (C-1); supported macOS versions (C-2); background survival time (C-6); a coverage target. Updated 2026-12-04: the push check exists (`.github/workflows/tests.yml`, B-2). It keeps the `swift test` output in the run's log; it does not produce a coverage report.
 
 ---
 
@@ -187,7 +196,7 @@ This example compiled and its test passed on 2026-12-04 in a scratch copy of `Si
 **QA testing cannot begin until ALL of the following are met:**
 
 - [ ] The project owner has reviewed the risks, the exclusions and the clarifications C-1 to C-8
-- [ ] `cd SidecarKit && swift test` passes on the developer's Mac (true on 2026-12-04: 9 of 9)
+- [ ] `cd SidecarKit && swift test` passes on the developer's Mac (true on 2026-12-04: 157 of 157)
 - [ ] The fake `MessageChannel` and key factory exist in the test target
 - [ ] B-1 is done for the rows that name it; rows that do not name B-1 or B-2 can start now
 - [ ] For the device checklist: both apps are built from the same commit and installed on the Mac and the iPhone
@@ -233,7 +242,7 @@ Each scored risk has exactly one row. A row with `-` in Risk Link covers behavio
 | Test IDs   | Requirement   | Test Level | Risk Link | Test Count | Notes   |
 | ---------- | ------------- | ---------- | --------- | ---------: | ------- |
 | **P1-001** | Decision logic now in `Host/` and `Phone/` returns correct results | Unit | R-002 |         24 | Mechanism: logic sits in app targets no test can load. Boundary: none. Level: Unit. Depends on B-1. Scenarios: `pixelSize` (1) caps the longer side at 3840 and keeps the shape, (2) raises a side below 320 to 320, (3) returns even numbers for odd input; `frameRate` (4) below 30 gives 30, (5) above 120 gives 120, (6) 60 gives 60; `Pipeline.bitrate` (7) 60 gives 20,000,000, (8) 120 gives 30,000,000; `PointerTracker` (9) at 600 points per second the gain is 2 × `sensitivity`, (10) at 1500 points per second or more the gain is 3.5 × `sensitivity`, (11) the fractional remainder is added to the next call, (12) `reset` clears the remainder; `snappedOrigin` (13) lands flush against the nearest edge, (14) keeps at least 40 points of shared edge, (15) never overlaps a third display; `isLaptopAngle` (16) true at 50 and at 140 degrees while partially open, (17) false at 49 and at 141, (18) false when not partially open; `ModifierState` (19) a tap latches and `consume` clears it, (20) a modifier held while a key is pressed is not latched on release, (21) a second tap within 0.35 s locks it and `consume` leaves it locked; click count (22) a second press within 0.4 s and 8 points counts 2, (23) a later or farther press counts 1; pointer position (24) x or y outside 0...1 is clamped inside the display. Consequence: wrong display size or misplaced input. Workaround: limited (reconnect does not fix wrong logic). |
-| **P1-002** | Device features work on a real Mac and iPhone | E2E | R-003 |         15 | Mechanism: features need hardware no test can simulate. Boundary: Mac app and iPhone app on real devices. Level: E2E. Manual checklist, result recorded per scenario: (1) plugging in USB connects and the Mac menu reads "Streaming to {name} over USB"; (2) choosing the Mac in the phone's list connects over Wi-Fi; (3) "Connect to {phone}" in the Mac menu connects; (4) rotating the phone resizes the display and the Mac log contains "resized in place"; (5) folding and unfolding resizes the display; (6) with Laptop layout on Auto, bending to between 50 and 140 degrees splits the screen; (7) a tap clicks the item under the finger; (8) a drag moves a window; (9) two-finger drag scrolls and two-finger tap right-clicks; (10) the on-screen keyboard types text and ⌘C copies; (11) the trackpad moves the Mac's cursor across displays; (12) Mirror and Extend switch; (13) Disconnect removes the display from the Mac and USB stays off until "Connect over USB Again"; (14) disconnecting during a drag leaves no mouse button held (C-7, behaviour UNKNOWN); (15) "Reset Wi-Fi Security Key" ends a Wi-Fi session. Consequence: a core feature is broken. Workaround: limited. |
+| **P1-002** | Device features work on a real Mac and iPhone | E2E | R-003 |         15 | Mechanism: features need hardware no test can simulate. Boundary: Mac app and iPhone app on real devices. Level: E2E. Manual checklist, result recorded per scenario: (1) plugging in USB connects and the Mac menu reads "Streaming to {name} over USB"; (2) choosing the Mac in the phone's list connects over Wi-Fi; (3) "Connect to {phone}" in the Mac menu connects; (4) rotating the phone resizes the display and the Mac log contains "resized in place"; (5) folding and unfolding resizes the display; (6) with Laptop layout on Auto, bending to between 50 and 140 degrees splits the screen; (7) a tap clicks the item under the finger; (8) a drag moves a window; (9) two-finger drag scrolls and two-finger tap right-clicks; (10) the on-screen keyboard types text and ⌘C copies; (11) the trackpad moves the Mac's cursor across displays; (12) Mirror and Extend switch; (13) Disconnect in the phone app removes the display from the Mac and USB stays off until "Connect over USB Again"; Disconnect in the Mac's menu over USB stays disconnected until the phone is plugged in again or a connection is asked for (C-8, answered 2026-12-04); (14) disconnecting during a drag leaves no mouse button held (C-7, answered 2026-12-04: the Mac releases it); (15) "Reset Wi-Fi Security Key" ends a Wi-Fi session. Consequence: a core feature is broken. Workaround: limited. |
 | **P1-003** | A connection that has not proved it holds the key does not end the live session | Integration | R-011 |          3 | Mechanism: the active client is cancelled when a connection arrives, before its handshake. Boundary: the listener's connection boundary on the side that lacks the control. Level: Integration. Scenarios: (1) during a live Wi-Fi session, a plain TCP connection to the Mac's port leaves the session streaming; (2) a TLS attempt with a wrong key leaves it streaming; (3) on the phone, a connection to its Wi-Fi listener during a session leaves the session streaming (device). Scenarios 1 and 2 depend on B-1 or run by hand with the Viewer. Consequence: session ends. Workaround: reconnect (limited: it can be repeated at will). |
 | **P1-004** | A push that breaks a test is reported automatically | Unit | R-013 |          1 | Mechanism: no workflow runs the tests on a push. Boundary: none inside the product; the control governs the unit and integration suite, so the row takes Unit. Scenario: a push containing a failing test produces a failed check. Depends on B-2. Consequence: every other automated test in this plan can fail unseen. Workaround: run `swift test` by hand before each commit (limited: relies on memory). |
 | **P1-005** | Each message keeps its code and byte layout | Unit | - |         13 | Existing: `testRoundTripsEveryMessage`, `testUnknownTypeIsIgnored`, `testTruncatedPayloadThrows`. A round trip still passes when a code is renumbered on both sides, so add fixed-byte tests: one per message code 1 to 9 (9 tests) and one for the 4-byte big-endian length that counts the type byte. Source: "Never renumber or reuse a `MessageType` code or change an existing message's layout" (`AGENTS.md`). |
@@ -296,7 +305,7 @@ Each scored risk has exactly one row. A row with `-` in Risk Link covers behavio
 - This project commits to `main` directly, so the same run must also start on every push (B-2)
 - Total: every row except P1-002, P2-004, P2-005, P3-002, and the scenarios marked device or local-only
 
-**Why run in PRs:** The 9 existing tests take 0.02 s; no extra infrastructure is needed
+**Why run in PRs:** The 157 tests take about 0.4 s (9 tests and 0.02 s when this plan was written); no extra infrastructure is needed
 
 ### Nightly: none
 
@@ -456,7 +465,7 @@ swift test --package-path SidecarKit --filter "P0|P1"
 swift test --package-path SidecarKit
 ```
 
-The 9 existing tests keep their current class names; renaming them is optional.
+The existing tests keep their current class names; renaming them is optional.
 
 ---
 

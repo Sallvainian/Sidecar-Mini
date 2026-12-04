@@ -19,6 +19,14 @@ This document bridges TEA's test design outputs with BMAD's epic/story decomposi
 
 No epics or stories exist in this project yet. The epic names below are recommendations from this test design, not existing tickets.
 
+**Status update 2026-12-04 (after this handoff was written):** The guidance below describes the code at commit `3259841`, when 9 tests existed. Since then, with no epics or stories created, part of the work was done directly:
+
+- **Epic A (testable core):** nine pieces of logic moved into `SidecarKit`. Tests pass for P1-001, P1-009 and P2-009, and for the yes/no rules behind P1-008. P1-010 is not done: the display setup and teardown order stayed in `Host/HostController.swift`.
+- **Epic B (automatic checks):** the push workflow exists (`.github/workflows/tests.yml`, B-2). P0-001, P2-002, P2-003 and P3-001 are not written.
+- **Epic C (connection hardening):** R-004, R-010, R-011 and R-012 are fixed in code. P2-006 has tests, and so does the decision behind P2-001 scenario 1. P1-003, the fixed-byte tests of P1-005, P1-006, P1-007, P2-007 and P2-010 are not written.
+- **Epic D (device verification):** nothing has been run. The checklist is now a page of its own, `device-checklist.md` in this folder.
+- `swift test` runs 157 tests, all passing. Two acceptance statements were added under P1-002 (C-7 and C-8 are answered), making 92; there were 90.
+
 ## TEA Artifacts Inventory
 
 | Artifact             | Path                      | BMAD Integration Point                               |
@@ -62,7 +70,7 @@ Recommended epics:
 
 Each line is one testable statement. A scenario with two observable responses is written as two statements. All thresholds come from the source code.
 
-Statements under P1-003 and P1-004 are proposed behaviour: they hold only after the project owner approves the R-011 recommendation and blocker B-2. P1-002 scenario 14 (connection ends during a drag) has no statement because the expected behaviour is UNKNOWN (C-7).
+Statements under P1-003 and P1-004 were proposed behaviour when this was written. Updated 2026-12-04: the project owner approved both, and the R-011 fix and the push workflow (B-2) are built. P1-002 scenario 14 (connection ends during a drag) had no statement because the expected behaviour was unknown (C-7); it has one now.
 
 - P0-001 (R-001): The running macOS shall provide the classes `CGVirtualDisplay`, `CGVirtualDisplayDescriptor`, `CGVirtualDisplayMode` and `CGVirtualDisplaySettings`.
 - P0-001 (R-001): The running macOS shall respond to every selector declared in `Host/CGVirtualDisplay.h`.
@@ -115,6 +123,8 @@ Statements under P1-003 and P1-004 are proposed behaviour: they hold only after 
 - P1-002 (R-003): When the user chooses "Mirror of Main Display", the phone app shall show a copy of the main display.
 - P1-002 (R-003): When the user presses Disconnect in the phone app, the Mac shall remove the virtual display.
 - P1-002 (R-003): While USB is turned off after Disconnect in the phone app, the phone app shall accept no USB connection.
+- P1-002 (R-003): When the user chooses Disconnect in the Mac's menu during a USB session, the Mac app shall make no USB connection to that phone until it is plugged in again or a connection is asked for.
+- P1-002 (R-003): If a session ends while the phone is holding a mouse button down, then the Mac app shall release that button.
 - P1-002 (R-003): When the user chooses "Reset Wi-Fi Security Key" during a Wi-Fi session, the Mac app shall end the session.
 
 - P1-003 (R-011): If a plain TCP connection reaches the Mac's port during a live session, then the Mac app shall keep the live session streaming.
