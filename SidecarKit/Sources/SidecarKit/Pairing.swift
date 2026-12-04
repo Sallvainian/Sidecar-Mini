@@ -40,6 +40,15 @@ public enum Trust {
         return items.compactMap { try? JSONDecoder().decode(HostKey.self, from: $0) }
     }
 
+    /// Which keys to try for a Mac found on the network, in order. Its advertisement normally
+    /// carries its ID, which picks out the one key. The ID is only a hint, though: a list entry
+    /// can arrive without it (seen on an iPhone right after its USB cable was unplugged). Then
+    /// every key is worth trying, because the handshake itself proves which one is right.
+    public static func candidateKeys(forHostID hostID: String?, in keys: [HostKey]) -> [HostKey] {
+        guard let hostID else { return keys }
+        return keys.filter { $0.hostID == hostID }
+    }
+
     /// This Mac's key, created and synced the first time.
     public static func hostKey(hostID: String, hostName: String) -> HostKey {
         if var existing = allHostKeys().first(where: { $0.hostID == hostID }) {

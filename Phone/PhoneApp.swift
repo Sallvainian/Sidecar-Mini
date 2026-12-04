@@ -34,6 +34,9 @@ final class PhoneModel: ObservableObject {
     /// A device that connects and then says nothing would otherwise wait here for good.
     private static let maxIncoming = 4
     private var keys: [HostKey] = []
+    /// The Mac being dialled and the keys not yet tried for it, while its list entry didn't say
+    /// which key is its own (see `Trust.candidateKeys`).
+    private var keysLeftToTry: (host: DiscoveredHost, keys: [HostKey])?
     private var resizeTask: Task<Void, Never>?
     private let backgroundAudio = BackgroundAudio()
 
@@ -54,6 +57,19 @@ final class PhoneModel: ObservableObject {
         refreshKeys()
         startUSBListener()
         startWiFiListener()
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cableStateChanged() }
+        }
+    }
+
+    /// iOS doesn't say whether a cable to a Mac is attached, but such a cable always charges the
+    /// phone, so "not charging" means it is out. Disconnect turned USB off so the cable wouldn't
+    /// reconnect at once; with the cable gone that has done its job, and the next plug-in should
+    /// connect by itself again.
+    private func cableStateChanged() {
+        if UIDevice.current.batteryState == .unplugged, !usbEnabled { enableUSB() }
     }
 
     /// Called when the app comes to the foreground: listeners may have been torn down while
@@ -92,11 +108,14 @@ final class PhoneModel: ObservableObject {
 
     func connect(to host: DiscoveredHost) {
         refreshKeys()
-        guard let key = keys.first(where: { $0.hostID == host.deviceID }) else {
+        var candidates = Trust.candidateKeys(forHostID: host.deviceID, in: keys)
+        guard !candidates.isEmpty else {
             trustProblem = Self.missingKeyMessage(host.name)
             return
         }
-        begin(ClientSession(endpoint: host.endpoint, key: key, screen: currentScreen()))
+        let first = candidates.removeFirst()
+        begin(ClientSession(endpoint: host.endpoint, key: first, screen: currentScreen()))
+        keysLeftToTry = candidates.isEmpty ? nil : (host, candidates)
     }
 
     func connect(toAddress address: String) {
@@ -230,6 +249,7 @@ final class PhoneModel: ObservableObject {
     // MARK: - Session
 
     private func begin(_ newSession: ClientSession) {
+        keysLeftToTry = nil
         session?.stop()
         newSession.onStateChange = { [weak self, weak newSession] state in
             MainActor.assumeIsolated {
@@ -266,6 +286,13 @@ final class PhoneModel: ObservableObject {
     }
 
     private func stateChanged(_ newState: ClientSession.State) {
+        // That key wasn't this Mac's. Its list entry didn't say which is, so try the next one.
+        if newState == .authenticationFailed, let (host, rest) = keysLeftToTry, let next = rest.first {
+            begin(ClientSession(endpoint: host.endpoint, key: next, screen: currentScreen()))
+            keysLeftToTry = rest.count > 1 ? (host, Array(rest.dropFirst())) : nil
+            return
+        }
+        if newState != .connecting { keysLeftToTry = nil }
         state = newState
         switch newState {
         case .authenticationFailed:
@@ -392,6 +419,14 @@ private struct StreamScreen: View {
                     }
                 }
 
+                if model.state == .streaming, !model.showsControls {
+                    // Half-way down the picture's right edge, clear of the Mac's menu bar and Dock.
+                    controlsButton
+                        .frame(maxWidth: .infinity, maxHeight: laptop ? half : .infinity, alignment: .trailing)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.trailing, 6)
+                }
+
                 if model.state != .streaming || model.showsControls {
                     controls
                 }
@@ -411,6 +446,20 @@ private struct StreamScreen: View {
         case .off: false
         case .auto: size.height > size.width && hinge.isLaptopAngle
         }
+    }
+
+    /// A visible way to the controls. The three-finger tap still works as a shortcut.
+    private var controlsButton: some View {
+        Button { withAnimation { model.showsControls = true } } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.black.opacity(0.45), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.35)))
+        }
+        .accessibilityLabel("Show controls")
+        .transition(.opacity)
     }
 
     private var controls: some View {
@@ -438,7 +487,8 @@ private struct StreamScreen: View {
                     .foregroundStyle(.secondary)
             }
             if model.state == .streaming {
-                Text("Tap with three fingers to hide").font(.footnote).foregroundStyle(.secondary)
+                Button("Hide") { withAnimation { model.showsControls = false } }
+                    .buttonStyle(.bordered)
             }
             Button("Disconnect", role: .destructive) { model.disconnect() }
                 .buttonStyle(.borderedProminent)
