@@ -42,7 +42,7 @@ final class ViewerModel: ObservableObject {
             MainActor.assumeIsolated {
                 self?.state = state
                 switch state {
-                case .authenticationFailed, .closed: self?.session = nil
+                case .authenticationFailed, .refused, .closed: self?.session = nil
                 default: break
                 }
             }
@@ -118,6 +118,9 @@ private struct HostList: View {
             Text("Sidecar Mini").font(.largeTitle.bold())
             if case .closed(let error?) = model.state {
                 Text(error).foregroundStyle(.red).font(.callout)
+            }
+            if case .refused(let refusal) = model.state {
+                Text(refusal.message(thisDevice: "this viewer")).foregroundStyle(.red).font(.callout)
             }
             if model.state == .authenticationFailed {
                 Text("The Mac didn't accept this viewer's key.").foregroundStyle(.red).font(.callout)

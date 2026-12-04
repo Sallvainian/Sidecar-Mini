@@ -114,6 +114,9 @@ final class USBDeviceWatcher {
     private var attempting: Set<Int> = []
     /// Devices to leave alone until a time, e.g. after the phone refused our key.
     private var notBefore: [Int: Date] = [:]
+    /// Devices the user disconnected from the Mac's menu: left alone until plugged in again or
+    /// until someone asks to connect (`releaseHolds`).
+    private var held: Set<Int> = []
     private var timer: Timer?
     private let connectQueue = DispatchQueue(label: "sidecarmini.usbmux.connect")
 
@@ -128,6 +131,16 @@ final class USBDeviceWatcher {
     func channelClosed(deviceID: Int, retryAfter delay: TimeInterval = 0) {
         connected.remove(deviceID)
         notBefore[deviceID] = delay > 0 ? Date().addingTimeInterval(delay) : nil
+    }
+
+    /// The user chose Disconnect for this device: don't reconnect to it by ourselves.
+    func hold(deviceID: Int) {
+        held.insert(deviceID)
+    }
+
+    /// Someone asked to connect, so the cable may be used again.
+    func releaseHolds() {
+        held.removeAll()
     }
 
     /// usbmuxd pushes Attached/Detached events for as long as the Listen socket stays open.
@@ -149,11 +162,15 @@ final class USBDeviceWatcher {
                         DispatchQueue.main.async {
                             log.notice("USB device attached: \(device.serial, privacy: .public)")
                             self.devices[id] = device
+                            // Plugging in again is a fresh start: no hold, no pause left over.
+                            self.held.remove(id)
+                            self.notBefore[id] = nil
                         }
                     case "Detached":
                         DispatchQueue.main.async {
                             self.devices[id] = nil
                             self.connected.remove(id)
+                            self.held.remove(id)
                         }
                     default:
                         break
@@ -170,6 +187,7 @@ final class USBDeviceWatcher {
         guard wantsConnection() else { return }
         let now = Date()
         for device in devices.values where !connected.contains(device.id) && !attempting.contains(device.id)
+            && !held.contains(device.id)
             && (notBefore[device.id].map { now >= $0 } ?? true) {
             attempting.insert(device.id)
             connectQueue.async {

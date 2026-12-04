@@ -79,12 +79,12 @@ final class SessionRulesTests: XCTestCase {
 
     func testAPhoneOnALowerVersionIsToldToUpdate() {
         XCTAssertEqual(SessionRules.versionRefusal(phoneVersion: 2, deviceName: "Frank's iPhone", macVersion: 3),
-                       "Update Sidecar Mini on Frank's iPhone to match this Mac")
+                       "Frank's iPhone needs a newer Sidecar Mini")
     }
 
     func testAPhoneOnAHigherVersionMeansTheMacNeedsUpdating() {
         XCTAssertEqual(SessionRules.versionRefusal(phoneVersion: 4, deviceName: "Frank's iPhone", macVersion: 3),
-                       "Update Sidecar Mini on this Mac to match Frank's iPhone")
+                       "This Mac needs a newer Sidecar Mini")
     }
 
     /// Left out, the Mac's side of the comparison is the version this build speaks.
@@ -93,10 +93,24 @@ final class SessionRulesTests: XCTestCase {
         XCTAssertNil(SessionRules.versionRefusal(phoneVersion: screen.protocolVersion, deviceName: screen.deviceName))
     }
 
+    /// The cable reconnects by itself, so it must not wipe the reason the last session ended.
+    func testAUSBConnectionDoesNotReplaceAFailureOnTheStatusLine() {
+        XCTAssertFalse(SessionRules.showsConnecting(over: .usb, failureShown: true))
+    }
+
+    func testAUSBConnectionShowsConnectingWhenNoFailureIsShown() {
+        XCTAssertTrue(SessionRules.showsConnecting(over: .usb, failureShown: false))
+    }
+
+    func testAWiFiConnectionAlwaysShowsConnecting() {
+        XCTAssertTrue(SessionRules.showsConnecting(over: .wifi, failureShown: true))
+        XCTAssertTrue(SessionRules.showsConnecting(over: .wifi, failureShown: false))
+    }
+
     func testVersionsEitherSideOfThisBuildsAreRefused() {
         XCTAssertEqual(SessionRules.versionRefusal(phoneVersion: Wire.protocolVersion - 1, deviceName: "Phone"),
-                       "Update Sidecar Mini on Phone to match this Mac")
+                       "Phone needs a newer Sidecar Mini")
         XCTAssertEqual(SessionRules.versionRefusal(phoneVersion: Wire.protocolVersion + 1, deviceName: "Phone"),
-                       "Update Sidecar Mini on this Mac to match Phone")
+                       "This Mac needs a newer Sidecar Mini")
     }
 }

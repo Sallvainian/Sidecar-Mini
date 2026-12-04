@@ -103,13 +103,20 @@ final class HostController: ObservableObject {
     }
 
     func disconnect() {
+        // Over the cable the Mac reconnects by itself, which would undo this within a second or
+        // two. Remember that the user ended it, so that phone is left alone (see `handle`).
+        if let client, clientTransport == .usb { userDisconnects.insert(ObjectIdentifier(client)) }
         client?.cancel()
     }
+    /// USB channels the user ended with Disconnect.
+    private var userDisconnects: Set<ObjectIdentifier> = []
 
     /// Starts streaming to a phone from the menu. Its app must be open; it already trusts this
     /// Mac if both are on the same Apple Account (the key arrives through iCloud Keychain).
     func connect(to phone: DiscoveredHost) {
         let channel = FramedConnection(endpoint: phone.endpoint, parameters: Trust.clientParameters(hostKey), queue: .main)
+        // Asking to connect ends any "leave it alone" left by Disconnect.
+        usb.releaseHolds()
         pendingPhoneName = phone.name
         accept(channel, transport: .wifi, usbDevice: nil)
     }
@@ -240,7 +247,7 @@ final class HostController: ObservableObject {
         }
         pending.append((channel, transport))
         if let usbDevice { usbDevices[ObjectIdentifier(channel)] = usbDevice }
-        if client == nil {
+        if client == nil, SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
             failure = nil
             status = "Connecting over \(transport.rawValue)…"
         }
@@ -255,12 +262,17 @@ final class HostController: ObservableObject {
             channel.cancel()
             return
         }
+        // A Wi-Fi connection is the user asking from the phone, which ends any "leave it alone"
+        // left by Disconnect.
+        if transport == .wifi { usb.releaseHolds() }
         // One client at a time; a new one replaces the old.
         client?.cancel()
         client = channel
         clientTransport = transport
-        failure = nil
-        status = "Connecting over \(transport.rawValue)…"
+        if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
+            failure = nil
+            status = "Connecting over \(transport.rawValue)…"
+        }
     }
 
     private func handle(_ event: ChannelEvent, from channel: MessageChannel) {
@@ -270,10 +282,10 @@ final class HostController: ObservableObject {
             if let id = usbDevices.removeValue(forKey: ObjectIdentifier(channel)) {
                 // A refused key won't fix itself in seconds (iCloud Keychain hasn't synced), so wait
                 // before trying again; otherwise reconnect as soon as it's wanted. A different
-                // format version won't either (an app needs updating), and reconnecting at once
-                // would replace the message that says so.
+                // format version takes installing an app, so that waits longer still.
                 let refused: Bool = { if case .tls? = error as? NWError { return true }; return false }()
-                usb.channelClosed(deviceID: id, retryAfter: refused || versionRefused ? 30 : 0)
+                usb.channelClosed(deviceID: id, retryAfter: versionRefused ? SessionRules.versionRetryPause : refused ? 30 : 0)
+                if userDisconnects.remove(ObjectIdentifier(channel)) != nil { usb.hold(deviceID: id) }
             }
         }
         if let index = pending.firstIndex(where: { $0.channel === channel }) {
@@ -300,9 +312,12 @@ final class HostController: ObservableObject {
             if let refusal = SessionRules.versionRefusal(phoneVersion: screen.protocolVersion, deviceName: screen.deviceName) {
                 log.notice("refusing \(screen.deviceName, privacy: .public): it speaks format version \(screen.protocolVersion), this Mac \(Wire.protocolVersion)")
                 versionRefusals.insert(ObjectIdentifier(channel))
-                fail(refusal)
+                // Tell the phone why before closing, so it can show its own user.
+                fail(refusal, telling: .refused(Refusal(hostName: hostName)))
                 return
             }
+            // The session is going ahead: an earlier failure is no longer the news.
+            failure = nil
             connectedDeviceName = screen.deviceName
             pendingPhoneName = nil
             log.notice("client screen \(screen.widthPixels)x\(screen.heightPixels) @\(screen.scale)x \(screen.maxRefreshRate)Hz \(screen.deviceName, privacy: .public)")
@@ -369,6 +384,7 @@ final class HostController: ObservableObject {
             if let previous = pipeline {
                 pipeline = nil
                 isStreaming = false
+                previous.injector.releaseHeldButton()
                 await previous.stop()
             }
             guard generation == self.generation, client === self.client else { return }
@@ -425,20 +441,29 @@ final class HostController: ObservableObject {
         isStreaming = false
         detail = nil
         arranger.movableID = nil
+        // The phone can no longer send a release for a button it was holding.
+        pipeline?.injector.releaseHeldButton()
         let previousTask = setupTask
         setupTask = Task { @MainActor in
             await previousTask?.value
             if let previous = pipeline {
                 pipeline = nil
+                previous.injector.releaseHeldButton()
                 await previous.stop()
             }
         }
     }
 
-    private func fail(_ message: String) {
+    /// Ends the session and keeps `message` on the status line. `farewell`, when given, is sent
+    /// to the client first so it can show the reason too.
+    private func fail(_ message: String, telling farewell: Message? = nil) {
         failure = message
         status = message
-        client?.cancel()
+        if let farewell {
+            client?.finish(with: farewell)
+        } else {
+            client?.cancel()
+        }
     }
 
     /// Screen capture ended by itself, so the phone's picture has frozen: end the session and say why.

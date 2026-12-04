@@ -202,7 +202,7 @@ final class PhoneModel: ObservableObject {
             showsControls = false
             trustProblem = nil
             UIApplication.shared.isIdleTimerDisabled = true
-        case .authenticationFailed, .closed:
+        case .authenticationFailed, .refused, .closed:
             incoming.remove(at: index)
             // With no session to protect, show why it failed.
             if session == nil { stateChanged(newState) }
@@ -272,6 +272,12 @@ final class PhoneModel: ObservableObject {
             trustProblem = Self.missingKeyMessage("this Mac")
             fallthrough
         case .closed:
+            session = nil
+            backgroundAudio.stop()
+            UIApplication.shared.isIdleTimerDisabled = false
+        case .refused(let refusal):
+            // The Mac said why it ended the session; the alert shows it.
+            trustProblem = refusal.message(thisDevice: "this iPhone")
             session = nil
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -452,7 +458,7 @@ private struct StreamScreen: View {
         case .connecting: "Connecting…"
         case .waitingForVideo: "Waiting for the Mac…"
         case .streaming: "Connected over \(session.transport.rawValue)"
-        case .authenticationFailed, .closed: "Disconnected"
+        case .authenticationFailed, .refused, .closed: "Disconnected"
         }
     }
 }

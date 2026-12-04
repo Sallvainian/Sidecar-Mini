@@ -16,5 +16,7 @@ public protocol MessageChannel: AnyObject {
     var remoteDescription: String { get }
     func start()
     func send(_ message: Message)
+    /// Sends one last message and closes the channel once it has been written.
+    func finish(with message: Message)
     func cancel()
 }

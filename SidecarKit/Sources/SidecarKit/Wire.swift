@@ -24,6 +24,7 @@ public enum MessageType: UInt8 {
     case keyframeRequest = 7 // client → host, empty
     case key = 8             // client → host: on-screen keyboard
     case relativePointer = 9 // client → host: trackpad (moves the Mac's own cursor)
+    case refused = 10        // host → client: Refusal (JSON), sent just before the host closes
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -42,6 +43,32 @@ public struct ScreenInfo: Codable, Equatable {
         self.scale = scale
         self.maxRefreshRate = maxRefreshRate
         self.protocolVersion = Wire.protocolVersion
+    }
+}
+
+/// Why the host is ending the session, so the client can tell its user instead of just dropping
+/// back to its list. It is the one message two builds on different format versions exchange, so
+/// every version must keep decoding it: only ever add optional fields.
+public struct Refusal: Codable, Equatable {
+    public var hostName: String
+    /// The format version the host speaks (`Wire.protocolVersion` on its side).
+    public var protocolVersion: Int
+
+    public init(hostName: String, protocolVersion: Int = Wire.protocolVersion) {
+        self.hostName = hostName
+        self.protocolVersion = protocolVersion
+    }
+
+    /// What the client shows its user. `thisDevice` is how the client refers to itself in the
+    /// middle of a sentence, such as "this iPhone".
+    public func message(thisDevice: String, clientVersion: Int = Wire.protocolVersion) -> String {
+        if clientVersion < protocolVersion {
+            return "Sidecar Mini on \(thisDevice) is older than on \(hostName). Update it on \(thisDevice), then connect again."
+        }
+        if clientVersion > protocolVersion {
+            return "Sidecar Mini on \(hostName) is older than on \(thisDevice). Update it on \(hostName), then connect again."
+        }
+        return "\(hostName) ended the connection."
     }
 }
 
@@ -177,6 +204,7 @@ public enum Message: Equatable {
     case keyframeRequest
     case key(KeyEvent)
     case relativePointer(RelativePointerEvent)
+    case refused(Refusal)
 }
 
 public enum WireError: Error, Equatable {
@@ -214,6 +242,8 @@ extension Message {
         case .relativePointer(let p):
             w.u8(p.kind.rawValue); w.u8(p.button.rawValue); w.u8(p.modifiers.rawValue); w.f32(p.dx); w.f32(p.dy)
             return (.relativePointer, w.data)
+        case .refused(let refusal):
+            return (.refused, (try? JSONEncoder().encode(refusal)) ?? Data())
         }
     }
 
@@ -254,6 +284,8 @@ extension Message {
             return .relativePointer(RelativePointerEvent(kind: kind, button: button,
                                                          dx: try r.finiteF32(), dy: try r.finiteF32(),
                                                          modifiers: modifiers))
+        case .refused:
+            return .refused(try JSONDecoder().decode(Refusal.self, from: payload))
         }
     }
 

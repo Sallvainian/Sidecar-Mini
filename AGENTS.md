@@ -28,7 +28,7 @@ Turns an iPhone into an extra Mac display over USB or encrypted Wi-Fi. Swift: a 
 
 ## Conventions that differ from defaults
 
-- Never renumber or reuse a `MessageType` code or change an existing message's layout in `Wire.swift` — add a new code. The Mac refuses a phone whose `protocolVersion` differs and names the app to update on its status line (`SessionRules.versionRefusal`); the phone is not told why.
+- Never renumber or reuse a `MessageType` code or change an existing message's layout in `Wire.swift` — add a new code. The Mac refuses a phone whose `protocolVersion` differs: it names the device to update on its status line (`SessionRules.versionRefusal`) and sends the phone a `refused` message (code 10) so the phone can say why. That is the one message two mismatched builds exchange, so every version must keep decoding it: only add optional fields to `Refusal`. `Wire.protocolVersion` is a number set by hand (1 today), not the app's version, so the check does nothing until someone raises it: raise it in the same change as anything that stops an older build working with a newer one.
 - Bonjour service names are in `Wire.swift` and under `NSBonjourServices` in `project.yml`. Change both, or discovery finds nothing.
 - `Pairing.swift` hard-codes team ID `W778837A9L` in the Keychain group. Keep it equal to `DEVELOPMENT_TEAM` and `keychain-access-groups` in `project.yml`, or every connection is refused.
 - Pass `.main` as the queue for every connection, listener and timer in `Host/` and `Phone/`. Callbacks use `MainActor.assumeIsolated`, which crashes on any other queue.

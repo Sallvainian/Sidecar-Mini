@@ -39,9 +39,9 @@ inputDocuments:
 
 - R-010, R-011 and R-012 are fixed (commit `f9859a8`).
 - B-1 is done for nine pieces of logic, now in `SidecarKit` with tests: display sizing, frame dropping, click and pointer maths, display snapping, USB packet format, the session yes/no rules, trackpad acceleration, the fold-angle rule and modifier keys. The order of display setup and teardown (P1-010) was left in `Host/HostController.swift` because testing it needs stand-ins for the display and the pipeline; it stays uncovered.
-- R-004: the Mac now refuses a phone whose `protocolVersion` differs and names the app to update. C-4 is answered: refuse with a clear message.
+- R-004: the Mac now refuses a phone whose `protocolVersion` differs, names the device to update, and sends the phone a `refused` message (code 10) so the phone shows the reason too. C-4 is answered: refuse with a clear message.
 - C-1 and C-2 are answered (see "Clarifications needed").
-- Verified: `swift test` passes 146 of 146 and all three compile checks succeed. Not verified: none of these changes has run on a real Mac and iPhone, so the device checklist (P1-002), P1-003 and P2-007 are still owed. B-2 (tests on every push) is not done.
+- Verified: `swift test` passes 157 of 157 and all three compile checks succeed. Not verified: none of these changes has run on a real Mac and iPhone, so the device checklist (P1-002), P1-003 and P2-007 are still owed. B-2 (tests on every push) is not done.
 
 ---
 
@@ -322,12 +322,12 @@ This is technical debt that should be revisited when C-5 (distribution) is answe
 | --- | --- | --- | --- |
 | C-1 | How much delay between the Mac and the phone is acceptable, over USB and over Wi-Fi? **Answered 2026-12-04 by the project owner:** as low as achievable on both; no fixed limit. P2-005 therefore records a baseline and has no pass threshold. | Without a number, P2-005 can measure delay but cannot pass or fail. | R-009 |
 | C-2 | Which macOS versions must work? The minimum declared is macOS 14; the private classes were confirmed on macOS 27.2 (header) and 27.3 (this run) only. **Answered 2026-12-04 by the project owner:** only macOS 27.3 can be tested (the owner has one Mac). P0-001 must pass there; every other version is unverified. | Sets where P0-001 must run. | R-001 |
-| C-3 | Which iPhones must work: only the folding iPhone Duo, or others too? | The hinge layout needs iOS 27.1 or later on a folding phone (`Phone/HingeMonitor.swift:32`). | R-003 |
+| C-3 | Which iPhones must work: only the folding iPhone Duo, or others too? **Answered 2026-12-04 by the project owner:** the iPhone Duo. | The hinge layout needs iOS 27.1 or later on a folding phone (`Phone/HingeMonitor.swift:32`). | R-003 |
 | C-4 | When the Mac app and the phone app are different versions, should the connection be refused with a clear message, or attempted? **Answered 2026-12-04 by the project owner:** refuse with a clear message on the Mac. | Defines the expected result of P2-001. | R-004 |
-| C-5 | Is the app only for your own devices, or will other people install it? | `ENABLE_HARDENED_RUNTIME: NO` (`project.yml:44`) and the private API limit how it can be distributed. | Scope |
-| C-6 | How long must a session survive while the phone app is off screen? | Sets the duration in P2-004. | R-008 |
-| C-7 | If the connection ends during a drag, is the Mac left with a mouse button held? `InputInjector` has no release step on teardown; the result is UNKNOWN. | Checked by P1-002 scenario 14. | R-003 |
-| C-8 | "Disconnect" in the Mac menu during a USB session: the code reconnects a closed USB channel with no delay (`Host/HostController.swift:247`, retry timer 1.5 s in `Host/USBMux.swift:138`). Is an immediate reconnect intended? Not confirmed by running. | Decides whether P1-002 scenario 13 also covers the Mac-side button. | R-003 |
+| C-5 | Is the app only for your own devices, or will other people install it? **Answered 2026-12-04 by the project owner:** not known. Planned as the owner's own devices until that changes. | `ENABLE_HARDENED_RUNTIME: NO` (`project.yml:44`) and the private API limit how it can be distributed. | Scope |
+| C-6 | How long must a session survive while the phone app is off screen? **Answered 2026-12-04 by the project owner:** for as long as the session is up; no time limit. | Sets the duration in P2-004. | R-008 |
+| C-7 | If the connection ends during a drag, is the Mac left with a mouse button held? `InputInjector` has no release step on teardown; the result is UNKNOWN. **Decided 2026-12-04 by the project owner:** it must not stay held. The Mac now releases a held button when a session ends (compiled, not run on devices). | Checked by P1-002 scenario 14. | R-003 |
+| C-8 | "Disconnect" in the Mac menu during a USB session: the code reconnects a closed USB channel with no delay (`Host/HostController.swift:247`, retry timer 1.5 s in `Host/USBMux.swift:138`). Is an immediate reconnect intended? Not confirmed by running. **Answered 2026-12-04 by the project owner:** no. Disconnect in the Mac menu now leaves that phone alone until it is plugged in again or someone asks to connect (compiled, not run on devices). | Decides whether P1-002 scenario 13 also covers the Mac-side button. | R-003 |
 
 #### Risks to Plan
 

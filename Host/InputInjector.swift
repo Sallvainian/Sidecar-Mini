@@ -48,6 +48,18 @@ final class InputInjector {
         cgEvent.post(tap: .cghidEventTap)
     }
 
+    /// The session is ending while the phone still has a button pressed (a drag cut off by a lost
+    /// connection, say). Its release can no longer arrive, so let go here; otherwise the Mac
+    /// would carry on as if the button were held.
+    func releaseHeldButton() {
+        guard let button = heldButton else { return }
+        heldButton = nil
+        let point = CGEvent(source: nil)?.location ?? .zero
+        CGEvent(mouseEventSource: nil, mouseType: button == .right ? .rightMouseUp : .leftMouseUp,
+                mouseCursorPosition: point, mouseButton: button == .right ? .right : .left)?
+            .post(tap: .cghidEventTap)
+    }
+
     func handle(_ event: ScrollEvent) {
         CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                 wheel1: event.dy.clamped(to: Int32.self), wheel2: event.dx.clamped(to: Int32.self), wheel3: 0)?

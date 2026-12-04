@@ -31,13 +31,24 @@ public enum SessionRules {
         return pending.firstIndex(of: .wifi)
     }
 
+    /// Seconds before the cable is tried again after a version refusal. Only installing an app
+    /// fixes it, and every try makes the phone show the reason again; replugging tries at once.
+    public static let versionRetryPause: TimeInterval = 300
+
+    /// Whether a new connection over `transport` may put "Connecting…" on the status line. The
+    /// cable reconnects by itself, so it must not wipe the reason the last session ended
+    /// (`failureShown`); a Wi-Fi connection is somebody asking to connect, so it may.
+    public static func showsConnecting(over transport: Transport, failureShown: Bool) -> Bool {
+        transport == .wifi || !failureShown
+    }
+
     /// The status line for a phone whose format version (`ScreenInfo.protocolVersion`) differs
     /// from this Mac's: it names the side with the lower number as the one to update. Nil when
     /// the two match and the session may go ahead.
     public static func versionRefusal(phoneVersion: Int, deviceName: String,
                                       macVersion: Int = Wire.protocolVersion) -> String? {
-        if phoneVersion < macVersion { return "Update Sidecar Mini on \(deviceName) to match this Mac" }
-        if phoneVersion > macVersion { return "Update Sidecar Mini on this Mac to match \(deviceName)" }
+        if phoneVersion < macVersion { return "\(deviceName) needs a newer Sidecar Mini" }
+        if phoneVersion > macVersion { return "This Mac needs a newer Sidecar Mini" }
         return nil
     }
 }

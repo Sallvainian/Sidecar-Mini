@@ -73,6 +73,13 @@ public final class FramedConnection: MessageChannel {
         })
     }
 
+    public func finish(with message: Message) {
+        // Cancelling straight after `send` could close before the message is written.
+        connection.send(content: message.framed(), completion: .contentProcessed { [connection] _ in
+            connection.cancel()
+        })
+    }
+
     public func cancel() {
         connection.cancel()
     }

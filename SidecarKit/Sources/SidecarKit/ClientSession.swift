@@ -14,6 +14,8 @@ public final class ClientSession {
         /// The TLS handshake failed — this device doesn't have the Mac's key (iCloud Keychain
         /// hasn't synced it here yet).
         case authenticationFailed
+        /// The host ended the session and said why (a different format version).
+        case refused(Refusal)
         case closed(String?)
     }
 
@@ -113,9 +115,13 @@ public final class ClientSession {
         case .message(.videoFrame(let frame)):
             if !paused { sink.enqueue(frame) }
             if state == .waitingForVideo { state = .streaming }
+        case .message(.refused(let refusal)):
+            state = .refused(refusal)
         case .message:
             break
         case .closed(let error):
+            // The host closes right after a refusal: keep its reason rather than "closed".
+            if case .refused = state { break }
             if case .tls? = error as? NWError {
                 state = .authenticationFailed
             } else if state != .authenticationFailed {
