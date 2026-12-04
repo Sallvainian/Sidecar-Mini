@@ -236,6 +236,11 @@ final class KeyCapView: UIView {
         self.spec = spec
         super.init(frame: .zero)
         isUserInteractionEnabled = false
+        // Lets the device check (PhoneUITests) find each key by its label.
+        isAccessibilityElement = true
+        accessibilityLabel = spec.label
+        accessibilityIdentifier = "key-" + spec.label
+        accessibilityTraits = .keyboardKey
         layer.cornerRadius = 8
         layer.cornerCurve = .continuous
         label.textAlignment = .center

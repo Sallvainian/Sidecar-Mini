@@ -18,9 +18,10 @@ Turns an iPhone into an extra Mac display over USB or encrypted Wi-Fi. Swift: a 
 
 ## Running and verifying
 
-- Run tests with `cd SidecarKit && swift test`. These are the only tests: the repo root has no `Package.swift` and the Xcode project has no test target.
+- Run tests with `cd SidecarKit && swift test`. These are the only tests that run without devices: the repo root has no `Package.swift`, and the Xcode project's one test target (`SidecarPhoneUITests`) is the device check below.
+- Device check, needs the real Mac and iPhone: `python3 DeviceCheck/run.py --device "<iPhone's name>"` with the Mac app open and the phone unlocked on the same Wi-Fi. It drives the phone app (`PhoneUITests/`) and checks what the Mac received. It covers 8 steps of `_bmad-output/test-artifacts/test-design/device-checklist.md`; that file says which steps still need a person.
 - Run `xcodegen generate` after adding, removing or renaming a source file; the gitignored `.xcodeproj` lists files one by one.
-- Compile check, Mac: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build`
+- Compile check, Mac: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build`. Never add `CODE_SIGNING_ALLOWED=NO` to this one on a Mac where the app is in use: it replaces the signed app with an unsigned one, and macOS then refuses it Screen Recording until it is rebuilt signed and restarted.
 - Compile check, phone, no device needed: `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build`
 - Tests cover the message format, key codes and keyboard layout, the key check in the encrypted handshake (over localhost), and the calculation and decision logic in `SidecarKit`: display sizing, frame dropping, pointer and click maths, display snapping, USB packet format, session rules, trackpad acceleration, the fold-angle rule and modifier keys. Screen capture, the virtual display, USB, input and the hinge layout (iPhone Duo) need the real Mac and phone, and so does the code in `Host/` and `Phone/` that calls that logic: say they are untested instead of claiming they work.
 - The Viewer connects on launch when started with `--args -connect <address>`, for trying the Mac side without a phone.

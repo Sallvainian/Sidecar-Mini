@@ -31,6 +31,11 @@ final class StreamUIView: UIView {
         self.session = session
         super.init(frame: .zero)
         backgroundColor = .black
+        // Lets the device check (PhoneUITests) find the picture and aim touches at it.
+        isAccessibilityElement = true
+        accessibilityIdentifier = "stream"
+        accessibilityLabel = "Mac display"
+        accessibilityTraits = .allowsDirectInteraction
         layer.addSublayer(session.sink.layer)
         installGestures()
     }

@@ -2,9 +2,17 @@
 
 This is the hands-on check that no automated test can do: it needs the real Mac, the real iPhone and a person. It is the test plan's row P1-002 (15 scenarios) plus the device scenarios of rows P1-003, P2-004 and P2-007, from `test-design-qa.md`.
 
+**Run the automated part first.** Steps 2, 7, 8, 10, 11, 13a (without the cable), 16 and 17 need no hands:
+
+```bash
+python3 DeviceCheck/run.py --device "your iPhone's name"
+```
+
+Have the Mac app open and the phone unlocked on the same Wi-Fi, cable unplugged. It takes about three minutes and prints Pass or Fail for each of those steps. The steps left for a person are 1, 3, 4, 5, 6, 9, 12, 13b, 14, 15 and 18, and the cable half of 13a: they need a cable plugged or pulled, the phone turned or folded, two fingers, the Mac's own menu, or a permission switched off. Do step 15 last: resetting the key stops both Wi-Fi and the cable until iCloud delivers the new key to the phone.
+
 **How to use it:** copy this file to `device-checklist-YYYY-MM-DD.md`, write Pass or Fail (and what you saw) in the Result column, and keep the copy. One filled-in copy per release is the evidence the plan asks for.
 
-**Status:** no step here has been run yet. Button and menu names are copied from the source code and have not been compared with the real screens. If a name differs, write what the screen says in the Result column.
+**Status:** first run on 2026-12-04; see `device-checklist-2026-12-04.md`. Since that run the picture has a round "…" button on its right edge that opens the phone controls, and the controls have a "Hide" button; the three-finger tap still works.
 
 ## Before you start
 

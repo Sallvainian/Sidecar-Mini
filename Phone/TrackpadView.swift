@@ -25,6 +25,11 @@ final class TrackpadUIView: UIView {
         pad.backgroundColor = UIColor(white: 0.2, alpha: 1)
         pad.layer.cornerRadius = 14
         pad.layer.cornerCurve = .continuous
+        // Lets the device check (PhoneUITests) find the trackpad surface.
+        pad.isAccessibilityElement = true
+        pad.accessibilityIdentifier = "trackpad-pad"
+        pad.accessibilityLabel = "Trackpad"
+        pad.accessibilityTraits = .allowsDirectInteraction
         addSubview(pad)
         for button in [leftButton, rightButton] {
             button.onChange = { [weak self] button, isDown in
