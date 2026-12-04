@@ -371,7 +371,7 @@ No load, stress or endurance test applies to one Mac streaming to one phone.
 | Tool or Service   | Purpose   | Access Required | Status            |
 | ----------------- | --------- | --------------- | ----------------- |
 | Xcode 27.2, Swift 6.4.2, xcodegen | Build and run tests | Installed on the developer's Mac | Ready |
-| `xcode-27` GitHub runner | Push check | Already used by the two existing workflows | Ready (assumed; no run inspected) |
+| `xcode-27` GitHub runner | Push check | A GitHub-hosted Mac; also named by the two Claude workflows | Ready: the first `tests.yml` run (47291081345, 2026-12-04) passed on it in 2 min 58 s |
 | Real Mac and iPhone (a folding iPhone for scenarios 5 and 6) | Device checklist | Owner's devices on one Apple Account with iCloud Keychain on | Pending confirmation (C-3) |
 | Screen Recording and Accessibility permission | Display, capture and input scenarios | Granted in System Settings on the test Mac | Pending per Mac |
 
