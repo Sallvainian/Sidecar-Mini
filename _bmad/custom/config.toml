@@ -1,0 +1,11 @@
+# Team settings laid over _bmad/config.toml, which the installer rewrites and git ignores.
+
+[modules.tea]
+# The automated tests here are XCTest, run by `swift test` on the SidecarKit
+# package. Left on "auto", TEA sees the Xcode project, treats the repo as a
+# phone app and plans Maestro flows (scripts that tap through an app's screens
+# in a simulator). Those cannot test this project: the phone app shows nothing
+# worth checking until a real Mac streams to it. "backend" is TEA's name for
+# "code tested without driving a screen".
+test_stack_type = "backend"
+test_framework = "xctest"
