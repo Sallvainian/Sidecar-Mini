@@ -5,3 +5,40 @@ DerivedData/
 .swiftpm/
 *.xcodeproj/
 xcuserdata/
+
+# BMAD method files (installed tooling, kept local). Same layout as the
+# My-Love project. skills-lock.json is NOT ignored: it records which skill
+# versions are installed, so the ignored skill folders can be reinstalled.
+_bmad/*
+.agents/
+.claude/*
+!.claude/hooks/
+!.claude/commands/
+!.claude/rules/
+
+# BMAD customization overrides are deliberate settings, not installed module
+# content, so shared ones are saved. `_bmad/*` above ends in `*` rather than
+# naming the folder so git looks inside far enough for these exceptions.
+!_bmad/custom/
+_bmad/custom/*
+!_bmad/custom/*.toml
+# ...but never personal overrides, which also end in .toml.
+_bmad/custom/*.user.toml
+_bmad/render/
+
+# BMAD output (plans, tickets, reports). Planning documents are saved; other
+# generated build/test output stays local. `/*` rather than naming the folder
+# so the exceptions below can bring those subfolders back in.
+_bmad-output/*
+!_bmad-output/specs/
+!_bmad-output/initiative-*/
+!_bmad-output/backlog/
+!_bmad-output/archive/
+!_bmad-output/test-artifacts/
+_bmad-output/test-artifacts/**/*.png
+
+# Personal per-machine settings and secrets. Never saved.
+mise.local.toml
+fnox.local.toml
+.env
+.env.keys
