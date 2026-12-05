@@ -54,6 +54,15 @@ final class PhoneModel: ObservableObject {
     static let deckMargin = 16.0
 
     init() {
+        #if targetEnvironment(simulator)
+        // The simulator check (PhoneSimTests) plays the Mac and hands over its key here: the
+        // simulator has no iCloud Keychain to bring one, and Xcode gives the test no access to
+        // this app's Keychain. Never compiled for a real phone.
+        if let json = ProcessInfo.processInfo.environment["SIDECAR_TEST_MAC_KEY"]?.data(using: .utf8),
+           let key = try? JSONDecoder().decode(HostKey.self, from: json) {
+            Trust.save(key)
+        }
+        #endif
         refreshKeys()
         startUSBListener()
         startWiFiListener()

@@ -2,6 +2,8 @@
 
 This is the hands-on check that no automated test can do: it needs the real Mac, the real iPhone and a person. It is the test plan's row P1-002 (15 scenarios) plus the device scenarios of rows P1-003, P2-004 and P2-007, from `test-design-qa.md`.
 
+**Most of the phone's side runs on GitHub by itself.** The simulator check (`PhoneSimTests/`) runs on every change in the iPhone Duo simulator against a stand-in Mac: the phone's half of steps 2, 5, 6, 7, 8, 10, 11, 13a and 17, the phone's own listener for step 16, and the "update this device" message. It cannot see the Mac's side (the display, clicks landing, the picture), the USB cable or the real hinge sensor, so the steps below stay.
+
 **Run the automated part first.** Steps 2, 7, 8, 10, 11, 13a (without the cable), 16 and 17 need no hands:
 
 ```bash

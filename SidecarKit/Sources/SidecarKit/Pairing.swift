@@ -71,7 +71,7 @@ public enum Trust {
     }
 
     @discardableResult
-    static func save(_ key: HostKey) -> Bool {
+    public static func save(_ key: HostKey) -> Bool {
         guard let data = try? JSONEncoder().encode(key) else { return false }
         var query = baseQuery()
         query[kSecAttrAccount] = key.hostID

@@ -57,3 +57,34 @@ jobs:
 
       - name: Compile the iPhone app
         run: xcodebuild -project SidecarMini.xcodeproj -scheme SidecarPhone -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+
+  simulator:
+    name: Phone app in the iPhone Duo simulator
+    # The phone app's side of the device checklist, against a stand-in Mac: connecting, tap and
+    # drag, keyboard and trackpad, Disconnect, the background, a stranger without the key, the
+    # "update this device" message, and folding (PhoneSimTests/). The Mac's side and the USB
+    # cable still need the real devices.
+    runs-on: xcode-27
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # No signing identity here, so sign "to run locally", which is all the simulator needs.
+      - name: Run the simulator check
+        run: >
+          xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
+          -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2'
+          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
+          -collect-test-diagnostics never
+          test

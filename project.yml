@@ -102,6 +102,23 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
 
+  # The phone app's side of the checklist, in the iPhone Duo simulator against a stand-in Mac.
+  # GitHub runs it on every change (scheme SimulatorCheck).
+  SidecarPhoneSimTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PhoneSimTests]
+    dependencies:
+      - target: SidecarPhone
+      - package: SidecarKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.frankcottone.sidecarmini.phone.simtests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: SidecarPhone
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+
   # Drives the phone app on a real iPhone for DeviceCheck/run.py. Not a unit-test target: it
   # needs the phone and a Mac running the Mac app, so GitHub's test run does not include it.
   SidecarPhoneUITests:
@@ -117,3 +134,13 @@ targets:
         TEST_TARGET_NAME: SidecarPhone
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+
+schemes:
+  # Simulator only; see PhoneSimTests/SimulatorCheckUITests.swift.
+  SimulatorCheck:
+    build:
+      targets:
+        SidecarPhone: all
+        SidecarPhoneSimTests: [test]
+    test:
+      targets: [SidecarPhoneSimTests]
