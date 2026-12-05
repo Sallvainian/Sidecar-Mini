@@ -123,3 +123,6 @@ None: personal project. Done is judged by the `Done when` checks.
 - Decision (2026-12-05): Layout A matches B and C: one Zoom magnifier that pops out zoom in and zoom out, and the Extra keys button in place of the blue arrow; in A its keys take the desktops' place in the row and the desktops move onto the trackpad (mockups/final-layouts.png).
 - Assumption: Layout A is the default.
 - Decision (2026-12-05): No PKG; the DMG and ZIP cover installing and updating (user agreed after the explanation).
+- Decision (2026-12-05): In laptop mode the floating … button on the Mac picture hides; the More panel ends with a "Connection and screen" row that opens today's controls. Folded or flat, the floating … stays (tickets/epic-laptop-deck/ux-epic-laptop-deck/).
+- Decision (2026-12-05): Layout A is the laptop deck's first story; the user types on it on the real iPhone Duo before layouts B and C are detailed. If the keys feel small, they take height from the trackpad first.
+- Decision (2026-12-05): "On" buttons and the current desktop tile use iOS's system blue, the blue a latched ⌘ or ⇧ already uses.
