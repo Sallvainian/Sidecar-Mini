@@ -171,27 +171,34 @@ final class SimulatorCheckUITests: XCTestCase {
         connect()
         let keyboard = element("key-h")
 
+        // Each step first waits for the phone itself to report the angle, then checks the layout,
+        // so a failure says which went wrong: the simulated hinge (private Apple interfaces) or
+        // the app. On GitHub the layout check failed twice without saying (split at 150 in run
+        // 47494352732, no split at 90 in run 47496936978) and passed in four other runs.
         for angle in [150.0, 180.0] {
             SimulatorHinge.sweep(from: 180, to: angle, seconds: 0.5)
-            if !waitUntilGone(keyboard, 5) {
-                // Seen once on GitHub (2026-12-05, run 47494352732) and not in 4 runs before it:
-                // say what the phone read, so the next failure explains itself.
+            try requireAppAngle(angle)
+            if !waitUntilGone(keyboard, 10) {
                 attachScreenshot("split at \(Int(angle)) degrees")
-                XCTFail("split at \(Int(angle)) degrees; the phone read \((try? appAngle()).map { "\($0)" } ?? "no angle")")
+                XCTFail("split at \(Int(angle)) degrees, with the phone reading \(try appAngle()) degrees")
             }
-            XCTAssertEqual(try appAngle(), angle, accuracy: 6, "the phone read the wrong angle")
         }
         let fullHeight = try XCTUnwrap(mac.screens.last).heightPixels
 
         for angle in [120.0, 90.0] {
             SimulatorHinge.sweep(from: 180, to: angle, seconds: 0.5)
-            XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "no split at \(Int(angle)) degrees")
-            XCTAssertEqual(try appAngle(), angle, accuracy: 6, "the phone read the wrong angle")
+            try requireAppAngle(angle)
+            if !keyboard.waitForExistence(timeout: 10) {
+                attachScreenshot("no split at \(Int(angle)) degrees")
+                XCTFail("no split at \(Int(angle)) degrees, with the phone reading \(try appAngle()) degrees")
+                continue
+            }
             let screen = try XCTUnwrap(mac.screens.last)
             XCTAssertLessThan(abs(Double(screen.heightPixels) - Double(fullHeight) / 2), Double(fullHeight) * 0.1,
                               "with the split the Mac was told \(screen.widthPixels)x\(screen.heightPixels), full is \(fullHeight) high")
             SimulatorHinge.sweep(from: angle, to: 180, seconds: 0.5)
-            XCTAssertTrue(waitUntilGone(keyboard, 5), "still split after opening flat")
+            try requireAppAngle(180)
+            XCTAssertTrue(waitUntilGone(keyboard, 10), "still split after opening flat")
         }
 
         let inner = try XCTUnwrap(mac.screens.last)
@@ -235,6 +242,23 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(showControls.waitForExistence(timeout: 20), "no session after tapping \(mac.name)")
     }
 
+    /// Waits up to 10 s for the phone app to report `angle` (within 6 degrees) and fails the test
+    /// with what it read instead, naming the simulated hinge as the cause. A failure, not a skip:
+    /// a skip would hide a fold the app really missed.
+    private func requireAppAngle(_ angle: Double) throws {
+        var read = try appAngle()
+        let deadline = Date().addingTimeInterval(10)
+        while abs(read - angle) > 6, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            read = try appAngle()
+        }
+        if abs(read - angle) > 6 {
+            attachScreenshot("hinge set to \(Int(angle)), phone read \(Int(read))")
+            XCTFail("the simulated hinge never delivered \(Int(angle)) degrees: the phone kept reading \(Int(read))")
+            throw CheckStopped()
+        }
+    }
+
     /// The angle the phone app itself reports, from the line under its Laptop layout setting.
     private func appAngle() throws -> Double {
         showControls.tap()
@@ -259,6 +283,8 @@ final class SimulatorCheckUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         app.activate()
     }
+
+    private struct CheckStopped: Error {}
 
     private func attachScreenshot(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
