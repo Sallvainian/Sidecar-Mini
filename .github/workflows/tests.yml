@@ -89,12 +89,11 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       # No signing identity here, so sign "to run locally", which is all the simulator needs.
-      # A test that fails is run once more, for a slow launch; one that fails twice fails the job.
+      # No automatic rerun of failed tests: a rerun would hide a bug that fails only sometimes.
       - name: Run the simulator check
         run: >
           xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
           -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2'
           CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
           -collect-test-diagnostics never
-          -retry-tests-on-failure -test-iterations 2
           test
