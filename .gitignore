@@ -36,6 +36,10 @@ _bmad-output/*
 !_bmad-output/archive/
 !_bmad-output/test-artifacts/
 _bmad-output/test-artifacts/**/*.png
+# Kept off GitHub: photos of a real screen, notes on another app's internals, and the
+# planning log that mentions them.
+_bmad-output/initiative-duobook-parity/local/
+_bmad-output/initiative-duobook-parity/.memlog.md
 
 # Personal per-machine settings and secrets. Never saved.
 mise.local.toml

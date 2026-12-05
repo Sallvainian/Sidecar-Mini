@@ -1,0 +1,96 @@
+# Epics of the initiative, in build order. Table order is build order; id is permanent.
+
+[[epic]]
+id = 1
+slug = "epic-laptop-deck"
+title = "The laptop deck has three layouts with all of DuoBook's buttons"
+description = "The user types and points on the bent iPhone Duo with every DuoBook button in reach, in the layout they pick."
+covers = ["CAP-1"]
+
+[[epic]]
+id = 2
+slug = "epic-desktop-strip"
+title = "The desktop strip shows and switches the phone screen's desktops"
+description = "The user sees and changes the Mac desktop shown on the phone with one tap."
+covers = ["CAP-3"]
+after = [{ epic = 1, needs = "the desktop strip slot in every layout" }]
+
+[[epic]]
+id = 3
+slug = "epic-mac-sound"
+title = "Mac sound plays on the phone"
+description = "The user hears the Mac's sound from the iPhone Duo."
+covers = ["CAP-2"]
+after = [{ epic = 2, needs = "the incoming-message handling both change in PhoneApp.swift and HostController.swift" }]
+
+[[epic]]
+id = 4
+slug = "epic-display-choice"
+title = "The phone picks All Displays, Built-in Display or External Display"
+description = "The user chooses from the phone what the phone shows."
+covers = ["CAP-4"]
+after = [{ epic = 1, needs = "the Displays button slot" }]
+
+[[epic]]
+id = 5
+slug = "epic-picture-zoom"
+title = "Zoom in and zoom out magnify the picture on the phone"
+description = "The user enlarges small Mac text on the phone without changing the Mac."
+covers = ["CAP-5"]
+after = [{ epic = 1, needs = "the Zoom magnifier and its pop-out" }, { epic = 4, needs = "the tap-to-screen mapping that All Displays changes" }]
+
+[[epic]]
+id = 6
+slug = "epic-app-launcher"
+title = "The phone opens Mac apps from a launcher"
+description = "The user starts any Mac app from the phone."
+covers = ["CAP-6"]
+after = [{ epic = 1, needs = "the Apps button slot" }]
+
+[[epic]]
+id = 7
+slug = "epic-dictation"
+title = "Speech from the phone is typed on the Mac"
+description = "The user dictates into any Mac text field from the phone."
+covers = ["CAP-7"]
+after = [{ epic = 1, needs = "the Microphone button slot" }]
+
+[[epic]]
+id = 8
+slug = "epic-more-menu"
+title = "The \"…\" menu holds DuoBook's items"
+description = "The user reaches every DuoBook action from one menu."
+covers = ["CAP-8"]
+after = [{ epic = 1, needs = "the More button and the layout picker it keeps" }, { epic = 4, needs = "the Displays sheet for the Display item" }, { epic = 6, needs = "the launcher for the Apps item" }, { epic = 7, needs = "dictation and its history for the Dictate and Dictation History items" }]
+
+[[epic]]
+id = 9
+slug = "epic-mac-window"
+title = "The Mac app has a window with Overview, iPhones and General"
+description = "The user manages Sidecar Mini on the Mac from a window instead of only a menu."
+covers = ["CAP-9"]
+after = [{ epic = 3, needs = "the Share sound setting it moves into the window" }]
+
+[[epic]]
+id = 10
+slug = "epic-screen-privacy"
+title = "Screen & Privacy: cover the Mac, lock screen on iPhone, share clipboard"
+description = "The user works from the phone without the Mac's screen showing to anyone nearby."
+covers = ["CAP-10"]
+after = [{ epic = 9, needs = "the window's Screen & Privacy page" }, { epic = 8, needs = "the clipboard message" }]
+
+[[epic]]
+id = 11
+slug = "epic-away-from-home"
+title = "The phone reaches the Mac over Tailscale"
+description = "The user uses the Mac from the iPhone Duo away from home."
+covers = ["CAP-11"]
+after = [{ epic = 9, needs = "the window's Away from Home page" }]
+
+[[epic]]
+id = 12
+slug = "epic-releases"
+title = "Mac app releases ship from GitHub with Check for Updates"
+description = "The user installs and updates the Mac app from GitHub without macOS warnings."
+covers = ["CAP-12"]
+after = [{ epic = 9, needs = "the General page for Check for Updates" }]
