@@ -88,16 +88,16 @@ final class SimulatorCheckUITests: XCTestCase {
     /// Checklist step 17: a minute with the app off screen doesn't end the session.
     func testTheSessionSurvivesAMinuteInTheBackground() {
         connect()
-        XCUIDevice.shared.press(.home)
-        // My-Love's simulator driver records that this Home press leaves the app in front on the
-        // Duo simulator. If it does here, the minute below would prove nothing, so check first.
+        // Bringing Settings to the front sends the app to the background. XCUIDevice's Home press
+        // does not on the Duo simulator: the app stayed in front (GitHub run 47488122104).
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
         let left = waitUntil(10) { self.app.state != .runningForeground }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "after Home"
+        shot.name = "Settings in front"
         shot.lifetime = .keepAlways
         add(shot)
-        print("SIMCHECK app state after Home: \(app.state.rawValue) (4 = in front, 3 = background, 2 = suspended)")
-        XCTAssertTrue(left, "the Home press left the app in front (state \(app.state.rawValue))")
+        print("SIMCHECK app state with Settings in front: \(app.state.rawValue) (4 = in front, 3 = background, 2 = suspended)")
+        XCTAssertTrue(left, "the app stayed in front after Settings was opened (state \(app.state.rawValue))")
         RunLoop.current.run(until: Date().addingTimeInterval(60))
         app.activate()
         XCTAssertTrue(showControls.waitForExistence(timeout: 10), "the session did not survive")
