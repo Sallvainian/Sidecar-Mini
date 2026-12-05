@@ -173,7 +173,12 @@ final class SimulatorCheckUITests: XCTestCase {
 
         for angle in [150.0, 180.0] {
             SimulatorHinge.sweep(from: 180, to: angle, seconds: 0.5)
-            XCTAssertTrue(waitUntilGone(keyboard, 5), "split at \(Int(angle)) degrees")
+            if !waitUntilGone(keyboard, 5) {
+                // Seen once on GitHub (2026-12-05, run 47494352732) and not in 4 runs before it:
+                // say what the phone read, so the next failure explains itself.
+                attachScreenshot("split at \(Int(angle)) degrees")
+                XCTFail("split at \(Int(angle)) degrees; the phone read \((try? appAngle()).map { "\($0)" } ?? "no angle")")
+            }
             XCTAssertEqual(try appAngle(), angle, accuracy: 6, "the phone read the wrong angle")
         }
         let fullHeight = try XCTUnwrap(mac.screens.last).heightPixels
@@ -253,6 +258,13 @@ final class SimulatorCheckUITests: XCTestCase {
         SimulatorHinge.orient("landscape-left")
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         app.activate()
+    }
+
+    private func attachScreenshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func element(_ identifier: String) -> XCUIElement {

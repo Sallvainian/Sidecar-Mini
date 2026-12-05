@@ -80,20 +80,35 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      # A cold simulator can take longer to open the app than the test allows (seen once:
-      # "Timed out while launching application"), so start it and wait until it's ready.
       - name: Start the iPhone Duo simulator
         run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if k.endswith('iOS-27-2') or 'iOS-27-2' in k for x in v if x['name']=='iPhone Duo'))")
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS-27-2' in k for x in v if x['name']=='iPhone Duo'))")
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
 
       # No signing identity here, so sign "to run locally", which is all the simulator needs.
+      - name: Build the app and the simulator check
+        run: >
+          xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
+          -destination "id=$SIM_UDID" -derivedDataPath build/dd
+          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
+          build-for-testing
+
+      # The first launch on a fresh simulator can outlast XCTest's launch timeout ("Timed out
+      # while launching application via Xcode", 2 of 5 runs on 2026-12-05, always the first
+      # test). Opening the app once here takes that slow first launch out of the tests.
+      - name: Open the app once
+        run: |
+          xcrun simctl install "$SIM_UDID" "build/dd/Build/Products/Debug-iphonesimulator/Sidecar Mini.app"
+          xcrun simctl launch "$SIM_UDID" com.frankcottone.sidecarmini.phone
+          sleep 10
+          xcrun simctl terminate "$SIM_UDID" com.frankcottone.sidecarmini.phone
+
       # No automatic rerun of failed tests: a rerun would hide a bug that fails only sometimes.
       - name: Run the simulator check
         run: >
           xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
-          -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2'
-          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
+          -destination "id=$SIM_UDID" -derivedDataPath build/dd
           -collect-test-diagnostics never
-          test
+          test-without-building
