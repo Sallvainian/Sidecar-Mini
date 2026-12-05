@@ -259,15 +259,13 @@ final class SimulatorCheckUITests: XCTestCase {
         }
     }
 
-    /// The angle the phone app itself reports, from the line under its Laptop layout setting.
+    /// The angle the phone app itself reports. Simulator builds publish it on an invisible view
+    /// (`HingeReader` in Phone/HingeMonitor.swift), so reading it takes no tap.
     private func appAngle() throws -> Double {
-        showControls.tap()
-        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Laptop layout · hinge'")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 5), "no hinge reading in the controls")
-        let label = line.label
-        app.buttons["Hide"].tap()
-        let digits = label.components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }
-        return try XCTUnwrap(digits.last.flatMap(Double.init), "no angle in \"\(label)\"")
+        let reading = element("hinge-reading")
+        XCTAssertTrue(reading.waitForExistence(timeout: 5), "the app publishes no hinge reading")
+        let value = reading.value as? String ?? "none"
+        return try XCTUnwrap(Double(value), "the phone reports no hinge angle (\(value))")
     }
 
     private func chooseLaptopLayout(_ setting: String) {

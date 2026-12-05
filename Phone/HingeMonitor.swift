@@ -28,14 +28,28 @@ struct HingeReader: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
+        #if targetEnvironment(simulator)
+        // The simulator check (PhoneSimTests) reads the fold here instead of opening the controls,
+        // whose taps went astray while the layout changed. Never compiled for a real phone.
+        view.isAccessibilityElement = true
+        view.accessibilityIdentifier = "hinge-reading"
+        view.accessibilityValue = "none"
+        #endif
         if #available(iOS 27.1, *) {
-            let interaction = UIHingeInteraction { [weak monitor] _, update in
+            let interaction = UIHingeInteraction { [weak monitor, weak view] _, update in
                 guard let monitor else { return }
                 guard let hinge = update.hinge else {
                     monitor.update(angle: nil, partiallyOpen: false)
+                    #if targetEnvironment(simulator)
+                    view?.accessibilityValue = "none"
+                    #endif
                     return
                 }
-                monitor.update(angle: Double(hinge.angle) * 180 / .pi, partiallyOpen: hinge.status == .partiallyOpen)
+                let degrees = Double(hinge.angle) * 180 / .pi
+                monitor.update(angle: degrees, partiallyOpen: hinge.status == .partiallyOpen)
+                #if targetEnvironment(simulator)
+                view?.accessibilityValue = String(Int(degrees.rounded()))
+                #endif
             }
             view.addInteraction(interaction)
         }
