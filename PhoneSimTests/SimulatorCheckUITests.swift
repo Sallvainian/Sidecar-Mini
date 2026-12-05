@@ -89,6 +89,15 @@ final class SimulatorCheckUITests: XCTestCase {
     func testTheSessionSurvivesAMinuteInTheBackground() {
         connect()
         XCUIDevice.shared.press(.home)
+        // My-Love's simulator driver records that this Home press leaves the app in front on the
+        // Duo simulator. If it does here, the minute below would prove nothing, so check first.
+        let left = waitUntil(10) { self.app.state != .runningForeground }
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "after Home"
+        shot.lifetime = .keepAlways
+        add(shot)
+        print("SIMCHECK app state after Home: \(app.state.rawValue) (4 = in front, 3 = background, 2 = suspended)")
+        XCTAssertTrue(left, "the Home press left the app in front (state \(app.state.rawValue))")
         RunLoop.current.run(until: Date().addingTimeInterval(60))
         app.activate()
         XCTAssertTrue(showControls.waitForExistence(timeout: 10), "the session did not survive")
