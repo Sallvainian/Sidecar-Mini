@@ -106,9 +106,42 @@ jobs:
           xcrun simctl terminate "$SIM_UDID" com.frankcottone.sidecarmini.phone
 
       # No automatic rerun of failed tests: a rerun would hide a bug that fails only sometimes.
+      # "test", not "test-without-building": the latter printed no test results at all
+      # (2026-12-05). The build above is reused, so nothing is compiled again.
       - name: Run the simulator check
         run: >
           xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
           -destination "id=$SIM_UDID" -derivedDataPath build/dd
-          -collect-test-diagnostics never
-          test-without-building
+          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
+          -collect-test-diagnostics never -resultBundlePath build/check.xcresult
+          test
+
+      - name: Summarise the results
+        if: always()
+        run: |
+          [ -d build/check.xcresult ] || { echo "No results file: the tests did not start."; exit 0; }
+          xcrun xcresulttool get test-results tests --path build/check.xcresult \
+            | python3 -c "
+          import json, sys
+          def walk(node, depth=0):
+              if node.get('nodeType') == 'Test Case':
+                  print(node.get('result', '?'), node['name'])
+                  for child in node.get('children', []):
+                      if child.get('nodeType') == 'Failure Message':
+                          print('   ', child['name'])
+              for child in node.get('children', []):
+                  if node.get('nodeType') != 'Test Case':
+                      walk(child, depth + 1)
+          for node in json.load(sys.stdin).get('testNodes', []):
+              walk(node)
+          "
+
+      # Screenshots and logs, kept for a week.
+      - name: Keep the results file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-check-results
+          path: build/check.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
