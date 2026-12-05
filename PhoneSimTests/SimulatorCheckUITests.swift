@@ -149,10 +149,13 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// Checklist steps 5 and 6, the phone's half. Unfolded with the fold across the screen and
     /// Laptop layout on Auto, the screen splits into picture and keyboard between 50 and 140
-    /// degrees and not outside. Folding moves to the outer screen and tells the Mac its size.
+    /// degrees and not outside. Folding most of the way moves to the outer screen and tells the
+    /// Mac its size.
     ///
     /// Angles stay clear of the edges: in the simulator the phone reads a few degrees above the
-    /// angle set, and below about 65 degrees it moves to the outer screen anyway.
+    /// angle set, and below about 65 degrees it moves to the outer screen anyway. Folding fully
+    /// shut takes the app off screen altogether (seen on GitHub's simulator, 2026-12-05), so the
+    /// outer screen is reached at 40 degrees.
     func testFoldingSplitsTheScreenAndReportsEachSize() throws {
         try XCTSkipUnless(SimulatorHinge.isAvailable, "this simulator can't be folded from a test")
         unfoldWithTheFoldAcross()
@@ -178,13 +181,13 @@ final class SimulatorCheckUITests: XCTestCase {
         }
 
         let inner = try XCTUnwrap(mac.screens.last)
-        SimulatorHinge.sweep(from: 180, to: 0, seconds: 1.5)
+        SimulatorHinge.sweep(from: 180, to: 40, seconds: 1.5)
         XCTAssertTrue(waitUntil(10) { self.mac.screens.last != inner },
-                      "folding shut did not tell the Mac a new size")
+                      "folding to 40 degrees did not tell the Mac a new size")
         let outer = try XCTUnwrap(mac.screens.last)
         XCTAssertLessThan(outer.widthPixels * outer.heightPixels, inner.widthPixels * inner.heightPixels,
                           "the outer screen should be smaller than the inner one")
-        SimulatorHinge.sweep(from: 0, to: 180, seconds: 1.5)
+        SimulatorHinge.sweep(from: 40, to: 180, seconds: 1.5)
         XCTAssertTrue(waitUntil(10) { self.mac.screens.last?.widthPixels == inner.widthPixels },
                       "opening again did not report the inner screen's size")
     }
