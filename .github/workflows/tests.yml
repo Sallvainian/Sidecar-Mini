@@ -80,11 +80,21 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
+      # A cold simulator can take longer to open the app than the test allows (seen once:
+      # "Timed out while launching application"), so start it and wait until it's ready.
+      - name: Start the iPhone Duo simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if k.endswith('iOS-27-2') or 'iOS-27-2' in k for x in v if x['name']=='iPhone Duo'))")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
       # No signing identity here, so sign "to run locally", which is all the simulator needs.
+      # A test that fails is run once more, for a slow launch; one that fails twice fails the job.
       - name: Run the simulator check
         run: >
           xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
           -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.2'
           CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
           -collect-test-diagnostics never
+          -retry-tests-on-failure -test-iterations 2
           test
