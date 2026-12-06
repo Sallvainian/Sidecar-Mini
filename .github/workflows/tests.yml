@@ -139,7 +139,7 @@ jobs:
           sleep 10
           xcrun simctl terminate "$SIM_UDID" com.frankcottone.sidecarmini.phone
 
-      # A failed test is run again, up to three times in all, but only for the four failures
+      # A failed test is run again, up to three times in all, but only for the five failures
       # of AXe that SimulatorCheckUITests names, and in at most three tests: AXe now and then
       # fails a fold or a touch on these runners whatever the app does. A test that failed for
       # any other reason fails at once on its later goes (SimulatorCheckUITests remembers it,

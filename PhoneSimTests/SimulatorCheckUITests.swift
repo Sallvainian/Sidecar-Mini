@@ -38,15 +38,19 @@ final class SimulatorCheckUITests: XCTestCase {
     /// (`-test-repetition-relaunch-enabled NO`).
     private static var notRunAgain: [String: String] = [:]
 
-    /// What AXe's failure says in the four kinds seen on GitHub's runners that do not depend on
+    /// What AXe's failure says in the five kinds seen on GitHub's runners that do not depend on
     /// what the test asked for: AXe could not read the screens after a fold (run 47631138953),
     /// AXe gave no answer in time (runs 47606314755 and 47607233848), AXe blocked input (run
-    /// 47638381334), and AXe stopped a tap after two of its events because its own reading of
+    /// 47638381334), AXe stopped a tap after two of its events because its own reading of
     /// the simulator's screens was more than half a second old (run 47644867916, third
-    /// attempt: 0.56 s). AXe 2.2.0 has no setting for that half second, and says the same of a
-    /// hinge reading that is too old or a reading it has not had yet. The last kind is told by
-    /// the reason in AXe's receipt, which the helper adds to its answer whatever was asked;
-    /// AXe's own message for it, "Input stopped", covers other reasons too.
+    /// attempt: 0.56 s), and AXe refused a tap, sending none of it, because listing the
+    /// simulator's screens took it too long (run 47694607678, second attempt: "Display
+    /// enumeration timed out" on a request that took 8 s, with no event sent; the 51 requests
+    /// after it in that run all worked). AXe 2.2.0 has no setting for that half second, and
+    /// says the same of a hinge reading that is too old or a reading it has not had yet. The
+    /// last two kinds are told by the reason in AXe's receipt, which the helper adds to its
+    /// answer whatever was asked: AXe's own message for the fourth, "Input stopped", covers
+    /// other reasons too, and its message for the fifth, "The input was refused", may.
     /// Every other failure of AXe or of the helper counts as the test's own, a point that AXe
     /// or the helper refuses for one: the test works its points out from where the app drew
     /// things. So does a turn AXe could not confirm, seen once, because nothing here shows that
@@ -54,7 +58,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// a second time and AXe has blocked input since, the answer is the blocked-input one.)
     private static let axeFailuresRunAgain = [
         "inconsistent screen layout", "AXe did not answer within", "Device input is quarantined",
-        "Native observation feed is stale",
+        "Native observation feed is stale", "Display enumeration timed out",
     ]
 
     /// The tests AXe failed in, which get their other goes. At most three tests in one test
@@ -81,7 +85,7 @@ final class SimulatorCheckUITests: XCTestCase {
         if Self.notRunAgain[name] == nil {
             if !axeFailed {
                 Self.axeFailedIn.remove(name)
-                Self.notRunAgain[name] = "it failed for a reason other than the four AXe failures that are run again"
+                Self.notRunAgain[name] = "it failed for a reason other than the five AXe failures that are run again"
             } else if Self.axeFailedIn.contains(name) || Self.axeFailedIn.count < Self.mostTestsRunAgain {
                 Self.axeFailedIn.insert(name)
             } else {
