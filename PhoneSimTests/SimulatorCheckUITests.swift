@@ -1,6 +1,7 @@
 import ImageIO
 import Network
 import SidecarKit
+import UIKit
 import XCTest
 
 /// The phone app's side of the hands-on checklist, run in the iPhone Duo simulator against a
@@ -1689,6 +1690,512 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(deckMore.isSelected)
     }
 
+    // MARK: - Desktop strip
+
+    /// E02-REQ-01, -02, -06, -07, -08, -09, -10, -18, -19. Until the Mac reports its desktops
+    /// the room between tab and Emoji is empty. For four desktops with the second current the
+    /// row shows `desktop-1` to `desktop-4` left to right in a tray in that room: three grey
+    /// tiles drawn off, with no number, and a pill with a system-blue tile and "Desktop 2".
+    /// Nothing else moves. The strip follows each list the Mac sends: five desktops, the
+    /// current one at another place, four again, another current, none current, and one alone.
+    ///
+    /// The colours are read from a picture AXe takes; with no helper running this test fails.
+    func testTheDesktopStripShowsTheMacsDesktopsInLayoutAsRow() throws {
+        try showTheDeckUprightForTheStrip()
+        let screen = app.windows.firstMatch.frame.size
+        let slot = desktopSlotOnScreen()
+        XCTAssertEqual(slot.width, 217, accuracy: 1, "the desktop space is not the design's 217 pt")
+
+        // Before the Mac reports its desktops: nothing in the space.
+        var shown = try XCTUnwrap(stripOnScreen(), "the screen could not be read, so the desktop space is not known to be empty")
+        XCTAssertNil(shown.tray, "a tray shows before the Mac reported its desktops")
+        XCTAssertTrue(shown.desktops.isEmpty, "tiles show before the Mac reported its desktops: \(shown.desktops)")
+        let buttonsBefore = columnFrames()
+        let keyBefore = element("key-q").frame, padBefore = element("trackpad-pad").frame
+
+        // Four desktops, the second current.
+        mac.clear()
+        let four = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        shown = showDesktops(four)
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"])
+        XCTAssertFalse(element("desktop-5").exists, "a fifth tile for four desktops")
+        var tray = try XCTUnwrap(shown.tray, "no tray (\(DesktopStrip.trayIdentifier)) around the tiles")
+        let words2 = pillWordsWidth(2, size: DesktopStrip.labelSizeInRow)
+        let expected = try XCTUnwrap(DesktopStrip.frames(list: four, room: slot, labelWidth: words2))
+        assertFrame(tray, expected.tray, "the tray")
+        XCTAssertEqual(tray.height, 32, accuracy: 1, "the tray's height")
+        XCTAssertEqual(tray.midX, slot.midX, accuracy: 1, "the tray is not centred in the desktop space")
+        XCTAssertEqual(tray.midY, slot.midY, accuracy: 1, "the tray is not centred in the row's height")
+        XCTAssertTrue(slot.insetBy(dx: -1, dy: -1).contains(tray), "the tray \(tray) is not inside the desktop space \(slot)")
+        for (desktop, place) in zip(shown.desktops, expected.items) {
+            assertFrame(desktop.frame, place.offsetBy(dx: tray.minX, dy: tray.minY), "desktop-\(desktop.number)", within: 1.5)
+            XCTAssertTrue(slot.insetBy(dx: -1, dy: -1).contains(desktop.frame), "desktop-\(desktop.number) is outside the desktop space")
+        }
+        // Left to right, 6 pt apart, the first 6 pt inside the tray.
+        XCTAssertEqual(shown.desktops[0].frame.minX - tray.minX, 6, accuracy: 1, "the first tile's place in the tray")
+        for (left, right) in zip(shown.desktops, shown.desktops.dropFirst()) {
+            XCTAssertEqual(right.frame.minX - left.frame.maxX, 6, accuracy: 1,
+                           "desktop-\(right.number) is not 6 pt right of desktop-\(left.number)")
+        }
+        // A grey tile is 26 × 18 and off; the pill is 26 tall and as wide as its tile and words.
+        let pill = shown.desktops[1].frame
+        for desktop in shown.desktops where desktop.number != 2 {
+            assertFrame(CGRect(origin: .zero, size: desktop.frame.size), CGRect(x: 0, y: 0, width: 26, height: 18),
+                        "the size of desktop-\(desktop.number)")
+            XCTAssertFalse(desktop.isEnabled, "desktop-\(desktop.number) is not drawn off")
+        }
+        XCTAssertEqual(pill.height, 26, accuracy: 1, "the pill's height")
+        XCTAssertEqual(pill.width, 4 + 26 + 6 + words2 + 9, accuracy: 1.5, "the pill is not as wide as its tile and the words \"Desktop 2\"")
+
+        // Colours, from AXe's picture. The current desktop's tile reads system blue under one
+        // quarter turn of the picture; the other readings use that turn.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let picture = try FoldHelper.screenshot("desktop-strip-four")
+        let blueTile = CGRect(x: pill.minX + 4, y: pill.midY - 9, width: 26, height: 18)
+        let turn = try turnOfPicture(picture, whereBlueIs: blueTile, screen: screen)
+        try checkGreyTiles(shown.desktops.filter { $0.number != 2 }.map(\.frame), inPicture: picture, screen: screen, turn: turn)
+        // The pill: white at 20 % over the tray, and white words where "Desktop 2" belongs.
+        let read = try Picture(path: picture)
+        let trayGrey = Self.deckGrey + Double(DesktopStrip.trayStrength) * (255 - Self.deckGrey)
+        let pillGrey = trayGrey + Double(DesktopStrip.pillStrength) * (255 - trayGrey)
+        let pillEnd = try XCTUnwrap(colour(in: read, at: CGPoint(x: pill.maxX - 4.5, y: pill.midY), screen: screen, turn: turn))
+        XCTAssertEqual(pillEnd, pillGrey, accuracy: 14, "the pill does not read white at 20 % over the tray")
+        let words = CGRect(x: blueTile.maxX + 6, y: pill.minY + 4, width: words2, height: pill.height - 8)
+        let whitest = pixels(of: read, in: words, screen: screen, turn: turn)
+            .map { min($0.colour.red, $0.colour.green, $0.colour.blue) }.max() ?? 0
+        XCTAssertGreaterThanOrEqual(whitest, 200, "no white words in the pill: the whitest pixel where \"Desktop 2\" belongs reads \(whitest)")
+
+        // Nothing else moved when the list arrived.
+        for (button, was) in buttonsBefore {
+            assertFrame(element(button.identifier).frame, was, "\(button.identifier), after the desktops arrived", within: 0.5)
+        }
+        assertFrame(element("key-q").frame, keyBefore, "key q, after the desktops arrived", within: 0.5)
+        assertFrame(element("trackpad-pad").frame, padBefore, "the trackpad, after the desktops arrived", within: 0.5)
+
+        // Tapping a tile belongs to a later change: a tap on a grey tile or on the pill sends
+        // the Mac nothing and changes nothing.
+        element("desktop-3").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        element("desktop-2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on the strip sent \(inputMessages)")
+        XCTAssertEqual(stripOnScreen()?.desktops.map(\.label), ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"])
+
+        // E02-REQ-02: five desktops; the current one moved to the third place; four; another current.
+        shown = showDesktops(DesktopList(ids: [11, 12, 13, 14, 15], current: 12))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4", "Desktop 5"])
+        shown = showDesktops(DesktopList(ids: [11, 13, 12, 14, 15], current: 12))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current", "Desktop 4", "Desktop 5"])
+        XCTAssertGreaterThan(shown.desktops[2].frame.width, 60, "the pill did not move to the third place")
+        XCTAssertEqual(shown.desktops[1].frame.width, 26, accuracy: 1, "the second place is still a pill")
+        shown = showDesktops(DesktopList(ids: [11, 13, 12, 14], current: 12))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current", "Desktop 4"])
+        shown = showDesktops(DesktopList(ids: [11, 13, 12, 14], current: 14))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3", "Desktop 4, current"])
+        XCTAssertGreaterThan(shown.desktops[3].frame.width, 60, "the pill did not move to the fourth place")
+
+        // E02-REQ-09: no current desktop, as while an app in full screen is in front. Every
+        // tile is 26 pt wide and grey, and nothing in the tray reads blue.
+        shown = showDesktops(DesktopList(ids: [11, 13, 12, 14]))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3", "Desktop 4"])
+        tray = try XCTUnwrap(shown.tray, "no tray with no current desktop")
+        for desktop in shown.desktops {
+            XCTAssertEqual(desktop.frame.width, 26, accuracy: 1, "desktop-\(desktop.number) with no current desktop")
+            XCTAssertFalse(desktop.isEnabled, "desktop-\(desktop.number) is not drawn off")
+        }
+        // 6 pt, four tiles of 26 pt with 6 pt between them, 6 pt.
+        XCTAssertEqual(tray.width, 134, accuracy: 1, "the tray around four grey tiles")
+        XCTAssertEqual(tray.midX, slot.midX, accuracy: 1, "the tray is not centred in the desktop space")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let greyPicture = try FoldHelper.screenshot("desktop-strip-none-current")
+        try checkGreyTiles(shown.desktops.map(\.frame), inPicture: greyPicture, screen: screen, turn: turn)
+        XCTAssertEqual(try bluePixels(inPicture: greyPicture, in: tray, screen: screen, turn: turn), 0,
+                       "something in the tray reads blue with no current desktop")
+
+        // E02-REQ-10: one desktop, and it is current: the pill alone.
+        shown = showDesktops(DesktopList(ids: [21], current: 21))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1, current"])
+        XCTAssertFalse(element("desktop-2").exists, "a second tile for one desktop")
+        tray = try XCTUnwrap(shown.tray, "no tray around one desktop")
+        let alone = shown.desktops[0].frame
+        let words1 = pillWordsWidth(1, size: DesktopStrip.labelSizeInRow)
+        XCTAssertEqual(alone.width, 4 + 26 + 6 + words1 + 9, accuracy: 1.5, "desktop-1 is not a pill around \"Desktop 1\"")
+        XCTAssertEqual(alone.height, 26, accuracy: 1, "the pill's height")
+        XCTAssertEqual(tray.width, alone.width + 12, accuracy: 1, "the tray around the pill alone")
+        XCTAssertEqual(tray.midX, slot.midX, accuracy: 1, "the tray is not centred in the desktop space")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let alonePicture = try FoldHelper.screenshot("desktop-strip-one")
+        _ = try turnOfPicture(alonePicture, whereBlueIs: CGRect(x: alone.minX + 4, y: alone.midY - 9, width: 26, height: 18), screen: screen)
+
+        XCTAssertTrue(inputMessages.isEmpty, "showing the Mac's desktops sent it \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+
+        // A new session starts with the desktop space empty again: the last session's list is
+        // gone, and nothing shows until the Mac of the new session reports its desktops.
+        openControls()
+        app.buttons["Disconnect"].tap()
+        XCTAssertTrue(macList.waitForExistence(timeout: 5), "Disconnect did not return to the list of Macs")
+        XCTAssertTrue(waitUntil(5) { self.mac.sessionClosed }, "the Mac never saw the session end")
+        mac.clear()
+        connect()
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck in the second session")
+        XCTAssertFalse(mac.screens.isEmpty, "the phone sent the stand-in Mac no hello for the second session")
+        // Time for a list kept from the first session to be drawn, if one were kept.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(element("key-q").exists, "the deck's keys do not show in the second session")
+        let fresh = try XCTUnwrap(stripOnScreen(), "the screen could not be read, so the desktop space is not known to be empty")
+        XCTAssertNil(fresh.tray, "a tray shows in a new session before its Mac reported its desktops")
+        XCTAssertTrue(fresh.desktops.isEmpty, "tiles show in a new session before its Mac reported its desktops: \(fresh.desktops)")
+        shown = showDesktops(DesktopList(ids: [31, 32, 33], current: 33))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current"])
+        tray = try XCTUnwrap(shown.tray, "no tray in the second session")
+        XCTAssertTrue(desktopSlotOnScreen().insetBy(dx: -1, dy: -1).contains(tray), "the second session's tray is not in the desktop space")
+        XCTAssertFalse(mac.sessionClosed, "the second session ended")
+    }
+
+    /// E02-REQ-11, -12, -13. Sixteen desktops do not fit layout A's row: the tray takes the
+    /// whole room and the tiles scroll. With the fourteenth current, and then the third, the
+    /// strip scrolls by itself so the pill lies inside the tray, clear of the faded edge. An
+    /// edge past which tiles are hidden fades: a tile's pixel near that edge is darker than the
+    /// same pixel of a tile in the middle. A finger that starts on the strip and slides
+    /// sideways scrolls it and sends the Mac nothing, and the strip then stays where the
+    /// finger left it.
+    ///
+    /// The slide is AXe's and the fade is read from AXe's picture; with no helper running this
+    /// test fails.
+    func testTheDesktopStripScrollsFadesAndKeepsTheCurrentDesktopInView() throws {
+        try showTheDeckUprightForTheStrip()
+        try requireAXePointsMatchTheTests()
+        let screen = app.windows.firstMatch.frame.size
+        let slot = desktopSlotOnScreen()
+        let ids = (1...16).map { UInt64(100 + $0) }
+
+        // Sixteen desktops, the fourteenth current.
+        let fourteenth = DesktopList(ids: ids, current: 114)
+        var shown = showDesktops(fourteenth)
+        XCTAssertEqual(shown.desktops.count, 16)
+        XCTAssertEqual(shown.desktops[13].label, "Desktop 14, current")
+        let tray = try XCTUnwrap(shown.tray, "no tray around sixteen desktops")
+        assertFrame(tray, CGRect(x: slot.minX, y: slot.midY - 16, width: slot.width, height: 32), "the tray, with more tiles than fit")
+        XCTAssertGreaterThan(shown.desktops[15].frame.maxX - shown.desktops[0].frame.minX, tray.width,
+                             "sixteen desktops are not wider than the tray")
+        XCTAssertLessThan(shown.desktops[0].frame.maxX, tray.minX, "desktop-1 is not hidden past the tray's left edge")
+
+        // E02-REQ-12: the pill inside the tray, clear of both fades, where the scroll rule puts it.
+        let frames14 = try XCTUnwrap(DesktopStrip.frames(list: fourteenth, room: slot,
+                                                         labelWidth: pillWordsWidth(14, size: DesktopStrip.labelSizeInRow)))
+        let offset14 = DesktopStrip.offset(showing: frames14.items[13], from: 0, viewport: frames14.tray.width, content: frames14.contentWidth)
+        let pill14 = shown.desktops[13].frame
+        XCTAssertTrue(tray.insetBy(dx: -0.5, dy: -0.5).contains(pill14), "desktop-14 at \(pill14) is not inside the strip \(tray)")
+        XCTAssertGreaterThanOrEqual(pill14.minX, tray.minX + 26 - 1.5, "the current desktop is in the left edge's fade")
+        XCTAssertLessThanOrEqual(pill14.maxX, tray.maxX - 26 + 1.5, "the current desktop is in the right edge's fade")
+        XCTAssertEqual(pill14.minX, tray.minX + frames14.items[13].minX - offset14, accuracy: 1.5,
+                       "the strip is not scrolled to where the rule puts the fourteenth desktop")
+
+        // E02-REQ-11: tiles are hidden past both edges here, so both fade.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let picture = try FoldHelper.screenshot("desktop-strip-sixteen")
+        let turn = try turnOfPicture(picture, whereBlueIs: CGRect(x: pill14.minX + 4, y: pill14.midY - 9, width: 26, height: 18), screen: screen)
+        XCTAssertGreaterThan(shown.desktops[15].frame.maxX, tray.maxX, "desktop-16 is not hidden past the tray's right edge")
+        for leftEdge in [true, false] {
+            try checkAnEdgeFades(leftEdge: leftEdge, inPicture: picture, tray: tray, desktops: shown.desktops, screen: screen, turn: turn)
+        }
+
+        // E02-REQ-12: the third becomes current, and the strip scrolls back to it.
+        let third = DesktopList(ids: ids, current: 103)
+        shown = showDesktops(third)
+        XCTAssertEqual(shown.desktops[2].label, "Desktop 3, current")
+        XCTAssertEqual(shown.desktops[13].label, "Desktop 14")
+        let frames3 = try XCTUnwrap(DesktopStrip.frames(list: third, room: slot,
+                                                        labelWidth: pillWordsWidth(3, size: DesktopStrip.labelSizeInRow)))
+        let offset3 = DesktopStrip.offset(showing: frames3.items[2], from: offset14, viewport: frames3.tray.width, content: frames3.contentWidth)
+        let pill3 = shown.desktops[2].frame
+        XCTAssertTrue(tray.insetBy(dx: -0.5, dy: -0.5).contains(pill3), "desktop-3 at \(pill3) is not inside the strip \(tray)")
+        XCTAssertGreaterThanOrEqual(pill3.minX, tray.minX + 26 - 1.5, "the current desktop is in the left edge's fade")
+        XCTAssertLessThanOrEqual(pill3.maxX, tray.maxX - 26 + 1.5, "the current desktop is in the right edge's fade")
+        XCTAssertEqual(pill3.minX, tray.minX + frames3.items[2].minX - offset3, accuracy: 1.5,
+                       "the strip is not scrolled to where the rule puts the third desktop")
+        XCTAssertEqual(shown.desktops[13].frame.width, 26, accuracy: 1, "desktop-14 is still a pill")
+        XCTAssertGreaterThan(shown.desktops[13].frame.minX, tray.maxX, "desktop-14 is not hidden past the tray's right edge")
+
+        // E02-REQ-11, -13: a finger that starts on the strip slides 140 pt left. Other tiles
+        // lie inside the tray afterwards, and the Mac gets no pointer, scroll, click or key.
+        let insideBefore = desktopsInside(tray, of: shown)
+        let firstBefore = shown.desktops[0].frame.minX
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: tray.midX + 70, y: tray.midY), to: CGPoint(x: tray.midX - 70, y: tray.midY))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        shown = settledStrip()
+        let slid = firstBefore - shown.desktops[0].frame.minX
+        XCTAssertGreaterThanOrEqual(slid, 40, "a 140-pt slide on the strip moved its tiles \(slid) pt")
+        XCTAssertNotEqual(desktopsInside(tray, of: shown), insideBefore, "the same tiles lie inside the strip after the slide")
+        XCTAssertTrue(inputMessages.isEmpty, "a slide that started on the strip sent the Mac \(inputMessages)")
+        XCTAssertEqual(shown.desktops[2].label, "Desktop 3, current", "the slide changed the current desktop")
+
+        // A new list with the same desktop current leaves the strip where the finger left it.
+        let firstAfterSlide = shown.desktops[0].frame.minX
+        shown = showDesktops(DesktopList(ids: ids + [117], current: 103))
+        XCTAssertEqual(shown.desktops.count, 17)
+        XCTAssertEqual(shown.desktops[0].frame.minX, firstAfterSlide, accuracy: 1,
+                       "a list that kept the current desktop moved the strip from where the finger left it")
+
+        // A shorter list to the scrolled strip: the first four desktops, the third still
+        // current, fit the tray, so the strip comes back and every tile lies inside it.
+        XCTAssertLessThan(shown.desktops[0].frame.minX, tray.minX, "the strip is not scrolled, so the shorter list shows nothing")
+        shown = showDesktops(DesktopList(ids: Array(ids.prefix(4)), current: 103))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current", "Desktop 4"])
+        let shortTray = try XCTUnwrap(shown.tray, "no tray around four desktops")
+        XCTAssertLessThanOrEqual(shortTray.width, tray.width, "four desktops do not fit the desktop space")
+        for desktop in shown.desktops {
+            XCTAssertTrue(shortTray.insetBy(dx: -1, dy: -1).contains(desktop.frame),
+                          "after a shorter list desktop-\(desktop.number) at \(desktop.frame) is not inside the tray \(shortTray)")
+        }
+        XCTAssertEqual(shown.desktops[0].frame.minX - shortTray.minX, 6, accuracy: 1, "the first tile's place in the tray after a shorter list")
+        XCTAssertTrue(inputMessages.isEmpty, "the strip sent the Mac \(inputMessages)")
+    }
+
+    /// E02-REQ-06, -13. While the six extra keys have the row's room, the tiles lie at the top
+    /// of the trackpad, 8 pt below its top edge and centred, with the words in the larger size.
+    /// A finger that starts on them sends the Mac nothing. A finger that starts on the trackpad
+    /// below or beside them still moves the pointer, also when it slides over them, and a tap
+    /// beside them is still a click. With the extra keys closed the tiles are back in the row.
+    ///
+    /// The touches are AXe's; with no helper running this test fails.
+    func testWithExtraKeysOpenTheDesktopStripIsAtTheTopOfTheTrackpad() throws {
+        try showTheDeckUprightForTheStrip()
+        try requireAXePointsMatchTheTests()
+        let four = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        let labels = ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"]
+        var shown = showDesktops(four)
+        let slot = desktopSlotOnScreen()
+        XCTAssertTrue(slot.insetBy(dx: -1, dy: -1).contains(try XCTUnwrap(shown.tray, "no tray in the row")),
+                      "with the extra keys closed the tray is not in the row")
+
+        openExtraKeys()
+        let pad = element("trackpad-pad").frame
+        XCTAssertTrue(waitUntil(5) { (self.stripOnScreen()?.tray?.minY ?? 0) >= pad.minY - 1 },
+                      "the tiles did not move to the trackpad when the extra keys opened")
+        shown = settledStrip()
+        XCTAssertEqual(shown.desktops.map(\.label), labels)
+        let tray = try XCTUnwrap(shown.tray, "no tray on the trackpad")
+        XCTAssertEqual(tray.minY, pad.minY + 8, accuracy: 1, "the tray is not 8 pt below the trackpad's top edge")
+        XCTAssertEqual(tray.height, 32, accuracy: 1, "the tray's height")
+        XCTAssertEqual(tray.midX, pad.midX, accuracy: 1, "the tray is not centred on the trackpad")
+        // Where `DesktopStrip.frames` puts it in the room `DeckLayoutA.frames` gives.
+        let deck = deckOnScreen()
+        let room = DeckLayoutA.frames(deck: deck.size, keyboardHidden: false, extraKeysOpen: true).desktops
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        XCTAssertEqual(room.width, pad.width - 16, accuracy: 1, "the desktops' room on the trackpad")
+        let words = pillWordsWidth(2, size: DesktopStrip.labelSizeOnTrackpad)
+        let expected = try XCTUnwrap(DesktopStrip.frames(list: four, room: room, labelWidth: words))
+        assertFrame(tray, expected.tray, "the tray on the trackpad")
+        for (desktop, place) in zip(shown.desktops, expected.items) {
+            assertFrame(desktop.frame, place.offsetBy(dx: tray.minX, dy: tray.minY), "desktop-\(desktop.number) on the trackpad", within: 1.5)
+            XCTAssertTrue(tray.insetBy(dx: -1, dy: -1).contains(desktop.frame), "desktop-\(desktop.number) is outside the tray")
+        }
+        XCTAssertEqual(shown.desktops[1].frame.width, 4 + 26 + 6 + words + 9, accuracy: 1.5, "the pill around the larger words")
+        // The six extra keys have the row, and the buttons around them did not move.
+        let undo = element("extra-undo").frame
+        XCTAssertTrue(undo.minX >= slot.minX - 1 && undo.maxX <= slot.maxX + 1 && undo.maxY <= pad.minY + 1,
+                      "the extra keys are not in the row's desktop space: undo is at \(undo)")
+        keepScreenshot("desktop-strip-on-trackpad")
+
+        // E02-REQ-13: a finger that starts on the strip, on its tray or in the 8 pt above it,
+        // and a tap on a tile: the Mac gets nothing.
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: tray.midX + 50, y: tray.midY), to: CGPoint(x: tray.midX - 50, y: tray.midY))
+        try FoldHelper.swipe(from: CGPoint(x: tray.midX - 50, y: pad.minY + 4), to: CGPoint(x: tray.midX + 50, y: pad.minY + 4))
+        try FoldHelper.tap(CGPoint(x: shown.desktops[2].frame.midX, y: shown.desktops[2].frame.midY))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "a touch that started on the strip sent the Mac \(inputMessages)")
+
+        // E02-REQ-13 on the trackpad, where a slide would otherwise move the pointer: 24
+        // desktops do not fit the room, so the tray takes all of it and the tiles scroll. A
+        // finger that starts on the tray and slides 140 pt left moves the tiles, and the Mac
+        // gets nothing.
+        var many = showDesktops(DesktopList(ids: (1...24).map { UInt64(10 + $0) }, current: 12))
+        XCTAssertEqual(many.desktops.count, 24)
+        let wideTray = try XCTUnwrap(many.tray, "no tray around 24 desktops")
+        assertFrame(wideTray, CGRect(x: room.minX, y: room.minY, width: room.width, height: 32), "the tray, with more tiles than fit the trackpad")
+        XCTAssertGreaterThan(many.desktops[23].frame.maxX, wideTray.maxX, "24 desktops do not run past the tray's right edge")
+        let insideBefore = desktopsInside(wideTray, of: many)
+        let firstBefore = many.desktops[0].frame.minX
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: wideTray.midX + 70, y: wideTray.midY), to: CGPoint(x: wideTray.midX - 70, y: wideTray.midY))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        many = settledStrip()
+        let slid = firstBefore - many.desktops[0].frame.minX
+        XCTAssertGreaterThanOrEqual(slid, 40, "a 140-pt slide on the strip on the trackpad moved its tiles \(slid) pt")
+        XCTAssertNotEqual(desktopsInside(wideTray, of: many), insideBefore, "the same tiles lie inside the strip after the slide")
+        XCTAssertTrue(inputMessages.isEmpty, "a slide that started on the strip on the trackpad sent the Mac \(inputMessages)")
+        // The four desktops again, where they were, for the touches beside and below them.
+        let again = showDesktops(four)
+        XCTAssertEqual(again.desktops.map(\.label), labels)
+        assertFrame(try XCTUnwrap(again.tray, "no tray around four desktops"), tray, "the tray, back to four desktops")
+        for (now, before) in zip(again.desktops, shown.desktops) {
+            assertFrame(now.frame, before.frame, "desktop-\(now.number), back to four desktops", within: 0.5)
+        }
+
+        // A finger that starts on the trackpad below the tiles still moves the pointer.
+        mac.clear()
+        let below = tray.maxY + 40
+        XCTAssertLessThan(below, pad.maxY - 20, "no trackpad below the tiles to slide on")
+        try FoldHelper.swipe(from: CGPoint(x: pad.midX - 60, y: below), to: CGPoint(x: pad.midX + 60, y: below))
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 20 },
+                      "a slide below the tiles moved the pointer \(trackpadMoves) points; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(onlyPointerMoves, "a slide below the tiles sent more than pointer moves: \(inputMessages)")
+
+        // One that starts on the trackpad beside the tray, in the desktops' room, stays a
+        // trackpad touch while it slides over the tiles.
+        let beside = CGPoint(x: (pad.minX + tray.minX) / 2, y: tray.midY)
+        XCTAssertGreaterThan(tray.minX - pad.minX, 60, "no trackpad beside the tray to touch")
+        mac.clear()
+        try FoldHelper.swipe(from: beside, to: CGPoint(x: tray.midX, y: tray.midY))
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 20 },
+                      "a slide from beside the tiles moved the pointer \(trackpadMoves) points; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(onlyPointerMoves, "a slide from beside the tiles sent more than pointer moves: \(inputMessages)")
+        // And a tap there is one click.
+        mac.clear()
+        try FoldHelper.tap(beside)
+        XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 }, "a tap beside the tiles did not click; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(clicks(.down), 1, "the tap beside the tiles sent more than one press")
+        XCTAssertTrue(keys.isEmpty, "the tap beside the tiles sent keys: \(keys)")
+
+        // Extra keys closed: the tiles are back in the row.
+        element("deck-extra").tap()
+        XCTAssertTrue(waitUntilGone(element("extra-undo"), 5), "a second tap on Extra keys did not hide its keys")
+        XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.tray.map { slot.insetBy(dx: -1, dy: -1).contains($0) } ?? false },
+                      "the tiles did not go back to the row when the extra keys closed")
+        XCTAssertEqual(stripOnScreen()?.desktops.map(\.label), labels)
+    }
+
+    /// E02-REQ-06 in layouts B and C, which keep the desktops' room at the top of the trackpad:
+    /// the tray lies in that room, 8 pt below the trackpad's top and centred, with every tile
+    /// inside it. A tap on a tile sends nothing, and a tap in the room beside the tray is still
+    /// one trackpad click. While the six extra keys show in the room the tiles are gone, and
+    /// they come back when the keys close. A list that arrives in layout C is drawn there. Back
+    /// in layout A, the row made after the list arrived shows it.
+    ///
+    /// The taps are AXe's; with no helper running this test fails.
+    func testLayoutsBAndCShowTheDesktopStripAtTheTopOfTheTrackpad() throws {
+        try showTheDeckUprightForTheStrip()
+        try requireAXePointsMatchTheTests()
+        let four = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        let labels = ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"]
+        showDesktops(four)
+        let words = pillWordsWidth(2, size: DesktopStrip.labelSizeOnTrackpad)
+
+        for layout in [DeckLayoutChoice.b, .c] {
+            let name = "layout \(layout.rawValue.uppercased())"
+            chooseDeckLayout(layout)
+            XCTAssertTrue(waitUntil(5) { layout == .b ? self.deckIsLayoutB && !self.deckIsLayoutC : self.deckIsLayoutC },
+                          "the deck did not switch to \(name)")
+            XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.desktops.count == 4 }, "\(name) does not show the Mac's four desktops")
+            let shown = settledStrip()
+            XCTAssertEqual(shown.desktops.map(\.label), labels, name)
+            let tray = try XCTUnwrap(shown.tray, "\(name) shows no tray")
+
+            // The room the layout keeps, read from the deck on screen.
+            let pad = element("trackpad-pad").frame
+            let deck = layout == .b ? deckBOnScreen(keysHidden: false) : deckCOnScreen(keysHidden: false)
+            let frames = layout == .b ? DeckLayoutB.frames(deck: deck.size, keyboardHidden: false)
+                : DeckLayoutC.frames(deck: deck.size, keyboardHidden: false)
+            let room = try XCTUnwrap(frames.desktops).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            XCTAssertEqual(tray.minY, pad.minY + 8, accuracy: 1, "\(name): the tray is not 8 pt below the trackpad's top edge")
+            XCTAssertEqual(tray.minY, room.minY, accuracy: 1, "\(name): the tray's top is not the room's top")
+            XCTAssertEqual(tray.height, 32, accuracy: 1, "\(name): the tray's height")
+            XCTAssertEqual(tray.midX, room.midX, accuracy: 1, "\(name): the tray is not centred in the desktops' room")
+            XCTAssertGreaterThanOrEqual(tray.minX, room.minX - 1, "\(name): the tray starts left of the desktops' room")
+            XCTAssertLessThanOrEqual(tray.maxX, room.maxX + 1, "\(name): the tray ends right of the desktops' room")
+            let expected = try XCTUnwrap(DesktopStrip.frames(list: four, room: room, labelWidth: words))
+            assertFrame(tray, expected.tray, "\(name): the tray")
+            for (desktop, place) in zip(shown.desktops, expected.items) {
+                assertFrame(desktop.frame, place.offsetBy(dx: tray.minX, dy: tray.minY), "\(name): desktop-\(desktop.number)", within: 1.5)
+                XCTAssertTrue(tray.insetBy(dx: -1, dy: -1).contains(desktop.frame), "\(name): desktop-\(desktop.number) is outside the tray")
+            }
+            for (left, right) in zip(shown.desktops, shown.desktops.dropFirst()) {
+                XCTAssertEqual(right.frame.minX - left.frame.maxX, 6, accuracy: 1,
+                               "\(name): desktop-\(right.number) is not 6 pt right of desktop-\(left.number)")
+            }
+
+            // A tap on a tile sends nothing. A tap in the room beside the tray is one click.
+            mac.clear()
+            try FoldHelper.tap(CGPoint(x: shown.desktops[2].frame.midX, y: shown.desktops[2].frame.midY))
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            XCTAssertTrue(inputMessages.isEmpty, "\(name): a tap on a tile sent \(inputMessages)")
+            XCTAssertGreaterThan(tray.minX - room.minX, 40, "\(name): no room beside the tray to tap in")
+            try FoldHelper.tap(CGPoint(x: (room.minX + tray.minX) / 2, y: room.midY))
+            XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 },
+                          "\(name): a tap in the desktops' room beside the tray did not click; the Mac got \(inputMessages)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            XCTAssertEqual(clicks(.down), 1, "\(name): the tap beside the tray sent more than one press")
+            XCTAssertTrue(keys.isEmpty, "\(name): the tap beside the tray sent keys: \(keys)")
+
+            // The six extra keys take the room: the tiles are gone, and back when the keys close.
+            element("deck-extra").tap()
+            XCTAssertTrue(element("extra-undo").waitForExistence(timeout: 5), "\(name): Extra keys did not show its keys")
+            XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.isEmpty == true }, "\(name): the tiles stayed while the six extra keys show")
+            if layout == .b { try checkLayoutBExtraKeys() } else { try checkLayoutCExtraKeys() }
+            element("deck-extra").tap()
+            XCTAssertTrue(waitUntilGone(element("extra-undo"), 5), "\(name): a second tap on Extra keys did not hide its keys")
+            XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.desktops.count == 4 }, "\(name): the tiles did not come back when the extra keys closed")
+            let back = try XCTUnwrap(settledStrip().tray, "\(name): no tray after the extra keys closed")
+            assertFrame(back, tray, "\(name): the tray, back after the extra keys closed")
+        }
+
+        // A list that arrives while layout C shows is drawn on its trackpad.
+        let five = showDesktops(DesktopList(ids: [11, 12, 13, 14, 15], current: 15))
+        XCTAssertEqual(five.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3", "Desktop 4", "Desktop 5, current"])
+        let pad = element("trackpad-pad").frame
+        XCTAssertTrue(pad.insetBy(dx: -1, dy: -1).contains(try XCTUnwrap(five.tray, "no tray for five desktops")),
+                      "the tray for five desktops is not on the trackpad")
+
+        // With the keys hidden the trackpad is big and has Click and Right-click under it: the
+        // tray is 8 pt below the big trackpad's top, in the room layout C keeps there, and a
+        // list that arrives is drawn.
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard icon did not show the big trackpad")
+        XCTAssertTrue(waitUntilGone(element("key-h"), 5), "the keys still show")
+        let bigPad = element("trackpad-pad").frame
+        XCTAssertGreaterThan(bigPad.height, pad.height, "the trackpad did not grow when the keys were hidden")
+        let bigDeck = deckCOnScreen(keysHidden: true)
+        let bigRoom = try XCTUnwrap(DeckLayoutC.frames(deck: bigDeck.size, keyboardHidden: true).desktops)
+            .offsetBy(dx: bigDeck.origin.x, dy: bigDeck.origin.y)
+        // First the list the trackpad already had, then one that arrives while the keys are hidden.
+        let kept = settledStrip()
+        XCTAssertEqual(kept.desktops.map(\.label), five.desktops.map(\.label), "the tiles on the big trackpad")
+        let arrived = showDesktops(DesktopList(ids: [11, 12, 13], current: 11))
+        XCTAssertEqual(arrived.desktops.map(\.label), ["Desktop 1, current", "Desktop 2", "Desktop 3"])
+        for (big, what) in [(kept, "five desktops"), (arrived, "a list that arrived there")] {
+            let bigTray = try XCTUnwrap(big.tray, "no tray on the big trackpad for \(what)")
+            XCTAssertEqual(bigTray.minY, bigPad.minY + 8, accuracy: 1, "\(what): the tray is not 8 pt below the big trackpad's top edge")
+            XCTAssertEqual(bigTray.minY, bigRoom.minY, accuracy: 1, "\(what): the tray's top is not the room's top on the big trackpad")
+            XCTAssertEqual(bigTray.height, 32, accuracy: 1, "\(what): the tray's height on the big trackpad")
+            XCTAssertEqual(bigTray.midX, bigRoom.midX, accuracy: 1, "\(what): the tray is not centred in the desktops' room on the big trackpad")
+            for desktop in big.desktops {
+                XCTAssertTrue(bigTray.insetBy(dx: -1, dy: -1).contains(desktop.frame),
+                              "\(what): desktop-\(desktop.number) is outside the tray on the big trackpad")
+            }
+        }
+        // The keys back: hiding them is a setting that outlives a restart.
+        element("deck-keyboard").tap()
+        XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the Keyboard icon did not bring the keys back")
+        XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.desktops.count == 3 }, "the tiles did not stay when the keys came back")
+
+        // Back to layout A: its row is made anew while the phone already has the list, as when
+        // the Mac's list arrives before the deck shows. The tiles are in the row's space.
+        chooseDeckLayout(.a)
+        XCTAssertTrue(waitUntil(5) { !self.deckIsLayoutB && !self.deckIsLayoutC }, "the deck did not go back to layout A")
+        let slot = desktopSlotOnScreen()
+        XCTAssertTrue(waitUntil(5) { self.stripOnScreen()?.tray.map { slot.insetBy(dx: -1, dy: -1).contains($0) } ?? false },
+                      "layout A's row, made after the list arrived, does not show the tray in its desktop space")
+        XCTAssertEqual(settledStrip().desktops.map(\.label), ["Desktop 1, current", "Desktop 2", "Desktop 3"],
+                       "layout A's row, made after the list arrived")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
     // MARK: - Fold
 
     /// Checklist steps 5 and 6, the phone's half, and E01-REQ-01, -02, -05, -30. Unfolded with
@@ -2574,6 +3081,206 @@ final class SimulatorCheckUITests: XCTestCase {
         }.count
         print("SIMCHECK \(blue) blue pixels at \(rect) in \(path), quarter turn \(turn)")
         return blue
+    }
+
+    // MARK: Desktop strip
+
+    /// One desktop the strip shows, as the screen reports it.
+    private struct ShownDesktop: Equatable {
+        let number: Int
+        let label: String
+        let frame: CGRect
+        let isEnabled: Bool
+    }
+
+    /// The desktop strip as the screen reports it: its tray, nil when there is none, and its
+    /// tiles in the order of their numbers. Tiles scrolled out of the tray are in it too, with
+    /// frames outside the tray's.
+    private struct StripOnScreen: Equatable {
+        var tray: CGRect?
+        var desktops: [ShownDesktop] = []
+        var isEmpty: Bool { tray == nil && desktops.isEmpty }
+    }
+
+    /// The deck's grey, #1A1A1A, which lies under layout A's row.
+    private static let deckGrey = 26.0
+
+    /// The start of each desktop-strip test, as `testExtraKeysOpenInTheDesktopSpaceAndClose`
+    /// starts: upright on the open screen with Laptop layout "On", so the deck is 637 pt wide
+    /// and shows layout A.
+    private func showTheDeckUprightForTheStrip() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture these tests measure; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+    }
+
+    /// Layout A's room for the desktops, between tab and Emoji, where it is on screen.
+    private func desktopSlotOnScreen() -> CGRect {
+        let deck = deckOnScreen()
+        return DeckLayoutA.frames(deck: deck.size, keyboardHidden: false).desktopSlot
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+    }
+
+    /// Reads the strip from one snapshot of the screen, so the tray and every tile are from
+    /// the same moment. Nil when the screen could not be read: that is not an empty strip, and
+    /// no check may take it for one.
+    private func stripOnScreen() -> StripOnScreen? {
+        var found = StripOnScreen()
+        guard let root = try? app.snapshot() else { return nil }
+        var waiting: [XCUIElementSnapshot] = [root]
+        let prefix = "desktop-"
+        while let next = waiting.popLast() {
+            if next.identifier == DesktopStrip.trayIdentifier {
+                found.tray = next.frame
+            } else if next.identifier.hasPrefix(prefix), let number = Int(next.identifier.dropFirst(prefix.count)) {
+                found.desktops.append(ShownDesktop(number: number, label: next.label, frame: next.frame, isEnabled: next.isEnabled))
+            }
+            waiting.append(contentsOf: next.children)
+        }
+        found.desktops.sort { $0.number < $1.number }
+        return found
+    }
+
+    /// Reads the strip until two readings a moment apart agree, so a strip that is still
+    /// sliding to its place has arrived. Gives up after 5 s with the last reading. A reading
+    /// that failed is passed over; if every one failed, the test fails.
+    private func settledStrip(file: StaticString = #filePath, line: UInt = #line) -> StripOnScreen {
+        var last = stripOnScreen()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            guard let now = stripOnScreen() else { continue }
+            if now == last { return now }
+            last = now
+        }
+        guard let last else {
+            XCTFail("the screen could not be read in 5 s, so what the strip shows is not known", file: file, line: line)
+            return StripOnScreen()
+        }
+        return last
+    }
+
+    /// Has the stand-in Mac send a desktop list, waits until the strip shows one tile for each
+    /// desktop with the right labels and has stopped moving, and returns what it shows. Fails
+    /// the test if the strip does not get there in 10 s.
+    @discardableResult
+    private func showDesktops(_ list: DesktopList, file: StaticString = #filePath, line: UInt = #line) -> StripOnScreen {
+        mac.send(.desktops(list))
+        let labels = list.ids.indices.map { DesktopStrip.label(number: $0 + 1, isCurrent: $0 + 1 == list.currentNumber) }
+        var shown = stripOnScreen()
+        let deadline = Date().addingTimeInterval(10)
+        while shown?.desktops.map(\.label) != labels, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            shown = stripOnScreen()
+        }
+        XCTAssertNotNil(shown, "the screen could not be read, so what the strip shows is not known", file: file, line: line)
+        XCTAssertEqual(shown?.desktops.map(\.label), labels, "the strip does not show the list the Mac sent", file: file, line: line)
+        XCTAssertEqual(shown?.desktops.map(\.number), list.ids.indices.map { $0 + 1 },
+                       "the tiles are not desktop-1 to desktop-\(list.ids.count)", file: file, line: line)
+        return settledStrip(file: file, line: line)
+    }
+
+    /// The numbers of the desktops that lie at least partly inside the tray.
+    private func desktopsInside(_ tray: CGRect, of shown: StripOnScreen) -> [Int] {
+        shown.desktops.filter { $0.frame.intersects(tray) }.map(\.number)
+    }
+
+    /// How wide the pill's words "Desktop N" are at a label size, in whole points: measured
+    /// here the way the app measures them.
+    private func pillWordsWidth(_ number: Int, size: CGFloat) -> CGFloat {
+        let words = DesktopStrip.pillText(number: number) as NSString
+        return words.size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]).width.rounded(.up)
+    }
+
+    private func assertFrame(_ found: CGRect, _ expected: CGRect, _ name: String, within slack: CGFloat = 1,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        let worst = max(abs(found.minX - expected.minX), abs(found.minY - expected.minY),
+                        abs(found.width - expected.width), abs(found.height - expected.height))
+        XCTAssertLessThanOrEqual(worst, slack, "\(name) is at \(found), expected at \(expected)", file: file, line: line)
+    }
+
+    /// How bright a place is in a picture AXe saved: the mean of red, green and blue over the
+    /// pixels within half a point of `point`, from 0 to 255. Nil outside the picture.
+    private func colour(in picture: Picture, at point: CGPoint, screen: CGSize, turn: Int) -> Double? {
+        let around = pixels(of: picture, in: CGRect(x: point.x - 0.5, y: point.y - 0.5, width: 1, height: 1), screen: screen, turn: turn)
+        guard !around.isEmpty else { return nil }
+        let sum = around.reduce(0) { $0 + $1.colour.red + $1.colour.green + $1.colour.blue }
+        return Double(sum) / Double(around.count * 3)
+    }
+
+    /// E02-REQ-07: the current desktop's tile reads system blue. AXe's picture may be turned
+    /// against the app, and the tile is the only system blue in the strip, so its body (below
+    /// the white bar, inside the rounded corners) is looked up under each quarter turn. The
+    /// turn under which it reads blue is returned, for the other readings of the same picture.
+    /// If it reads blue under none, the test fails.
+    private func turnOfPicture(_ path: String, whereBlueIs tile: CGRect, screen: CGSize) throws -> Int {
+        let body = CGRect(x: tile.minX + 3, y: tile.minY + 5, width: tile.width - 6, height: tile.height - 7)
+        let counts = try (0..<4).map { try bluePixels(inPicture: path, in: body, screen: screen, turn: $0) }
+        let best = counts.max() ?? 0
+        let all = Int(body.width * 3) * Int(body.height * 3)
+        XCTAssertGreaterThanOrEqual(best, all * 6 / 10,
+                                    "the current desktop's tile at \(tile) does not read system blue (#0A84FF) under any quarter turn of \(path): \(counts) blue pixels of about \(all)")
+        return counts.firstIndex(of: best) ?? 0
+    }
+
+    /// E02-REQ-08: each grey tile reads DESIGN.md's tile grey (#4A4B52) at the "off" strength
+    /// (0.35) over the tray (white at 6 % over the deck's #1A1A1A) at its centre, and nothing
+    /// in its body below the bar is brighter than that: no number, no name and no blue.
+    private func checkGreyTiles(_ tiles: [CGRect], inPicture path: String, screen: CGSize, turn: Int) throws {
+        let picture = try Picture(path: path)
+        let tray = Self.deckGrey + Double(DesktopStrip.trayStrength) * (255 - Self.deckGrey)
+        let grey = DesktopStrip.tileColour
+        let expected = [grey.red, grey.green, grey.blue].map { tray + Double(DesktopStrip.offStrength) * (Double($0) - tray) }
+        XCTAssertFalse(tiles.isEmpty, "no grey tile to read")
+        for tile in tiles {
+            let centre = pixels(of: picture, in: CGRect(x: tile.midX - 0.5, y: tile.midY - 0.5, width: 1, height: 1), screen: screen, turn: turn)
+            let read = try XCTUnwrap(centre.first, "the tile at \(tile) is outside the picture \(path)").colour
+            let worst = max(abs(Double(read.red) - expected[0]), abs(Double(read.green) - expected[1]), abs(Double(read.blue) - expected[2]))
+            XCTAssertLessThanOrEqual(worst, 10,
+                                     "the centre of the tile at \(tile) reads \(read); #4A4B52 at 0.35 over the tray is about \(expected.map { Int($0.rounded()) })")
+            // Brighter than the bare tray beside it, 3 pt past its right edge.
+            let beside = try XCTUnwrap(colour(in: picture, at: CGPoint(x: tile.maxX + 3, y: tile.midY), screen: screen, turn: turn))
+            XCTAssertGreaterThanOrEqual(Double(read.red + read.green + read.blue) / 3, beside + 5,
+                                        "the tile at \(tile) is no brighter than the tray beside it (\(beside))")
+            // Its body: below the 3-pt bar, inside the 1-pt edge.
+            let body = CGRect(x: tile.minX + 1, y: tile.minY + 5, width: tile.width - 2, height: tile.height - 6)
+            let brightest = pixels(of: picture, in: body, screen: screen, turn: turn)
+                .map { max($0.colour.red, $0.colour.green, $0.colour.blue) }.max() ?? 0
+            XCTAssertLessThanOrEqual(Double(brightest), (expected.max() ?? 0) + 30,
+                                     "something brighter than the tile itself is drawn on the grey tile at \(tile): a pixel reads \(brightest)")
+        }
+    }
+
+    /// E02-REQ-11: an edge of the tray past which tiles are hidden fades over 26 pt. A point of
+    /// a grey tile's body between 2 and 15 pt from that edge must be darker than the same
+    /// point of a grey tile that lies in the tray's clear middle.
+    private func checkAnEdgeFades(leftEdge: Bool, inPicture path: String, tray: CGRect, desktops: [ShownDesktop],
+                                  screen: CGSize, turn: Int) throws {
+        let picture = try Picture(path: path)
+        let edge = leftEdge ? "left" : "right"
+        let greys = desktops.filter { !$0.label.hasSuffix("current") }.map(\.frame)
+        let fade = DesktopStrip.fadeWidth
+        let clear = try XCTUnwrap(greys.first { $0.minX >= tray.minX + fade && $0.maxX <= tray.maxX - fade },
+                                  "no grey tile in the tray's clear middle to compare with")
+        // The point of a tile's body, 3 pt inside the tile, that is nearest the edge.
+        let near = leftEdge ? tray.minX + 2 : tray.maxX - 15, far = leftEdge ? tray.minX + 15 : tray.maxX - 2
+        var sample: (x: CGFloat, tile: CGRect)?
+        for tile in greys {
+            let low = max(tile.minX + 3, near), high = min(tile.maxX - 3, far)
+            if low <= high { sample = (leftEdge ? low : high, tile) }
+        }
+        let found = try XCTUnwrap(sample, "no grey tile reaches into the 26 pt at the tray's \(edge) edge: \(greys) in \(tray)")
+        let down = found.tile.height / 2 + 2
+        let faded = try XCTUnwrap(colour(in: picture, at: CGPoint(x: found.x, y: found.tile.minY + down), screen: screen, turn: turn))
+        let same = try XCTUnwrap(colour(in: picture, at: CGPoint(x: clear.minX + (found.x - found.tile.minX), y: clear.minY + down),
+                                        screen: screen, turn: turn))
+        print("SIMCHECK fade at the \(edge) edge of \(tray): \(faded) at x \(found.x), \(same) for the same point of the tile at \(clear)")
+        XCTAssertLessThanOrEqual(faded, same - 5,
+                                 "the tray's \(edge) edge does not fade: a tile's pixel \(abs(found.x - (leftEdge ? tray.minX : tray.maxX))) pt from the edge reads \(faded), the same pixel of a tile mid-strip \(same)")
     }
 
     /// Waits up to 10 s for the phone app to report `angle` (within 6 degrees) and fails the test

@@ -36,6 +36,9 @@ enum LaptopSetting: String, CaseIterable {
 /// them. A touch presses an icon only if it starts on it (`SideButtonDeck`, `DeckTouchRule`).
 struct InputDeck: View {
     let session: ClientSession
+    /// The desktops of the screen this phone shows, as the Mac last reported them; nil until
+    /// it has, and then the desktops' room in each layout stays empty.
+    let desktops: DesktopList?
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
     @Binding var showsMore: Bool
     /// Whether the six extra keys show. Kept by the app's model, so it outlives the deck going
@@ -62,7 +65,7 @@ struct InputDeck: View {
                 SideButtonDeck(session: session, modifiers: modifiers.state, layout: layout, keysHidden: keysHidden,
                                swipeEnabled: swipeEnabled,
                                onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysOpen),
-                               extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen,
+                               extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen, desktops: desktops,
                                act: act, closeZoomPair: { zoomPairOpen = false })
                     .id(layout)
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -91,10 +94,14 @@ struct InputDeck: View {
         let extraKeysShow = extraKeysOpen && extraKeysFit
         let frames = DeckLayoutA.frames(deck: deck, keyboardHidden: keysHidden, extraKeysOpen: extraKeysShow)
         let row = frames.buttonRow.insetBy(dx: 0, dy: -DeckButtonRowView.touchMargin)
+        // While the extra keys have the row's room, the desktops are at the top of the trackpad:
+        // their room there, as the trackpad view measures it.
+        let area = frames.trackpadArea
+        let desktopRoomOnTrackpad = extraKeysShow ? frames.desktops.offsetBy(dx: -area.minX, dy: -area.minY) : nil
         return ZStack(alignment: .topLeading) {
             DeckButtonRowRepresentable(session: session, modifiers: modifiers.state,
                                        onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysShow),
-                                       extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen,
+                                       extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen, desktops: desktops,
                                        act: { button in
                                            if button == .extraKeys, !extraKeysFit { return }
                                            act(button)
@@ -114,7 +121,7 @@ struct InputDeck: View {
                     .offset(x: keyboard.minX, y: keyboard.minY)
             }
             TrackpadRepresentable(session: session, modifiers: modifiers.state, showsButtons: keysHidden,
-                                  swipeEnabled: swipeEnabled)
+                                  swipeEnabled: swipeEnabled, desktops: desktops, desktopRoom: desktopRoomOnTrackpad)
                 .frame(width: frames.trackpadArea.width, height: frames.trackpadArea.height)
                 .offset(x: frames.trackpadArea.minX, y: frames.trackpadArea.minY)
         }
@@ -167,6 +174,7 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     let onButtons: Set<DeckButton>
     let extraKeysOpen: Bool
     let zoomPairOpen: Bool
+    let desktops: DesktopList?
     let act: (DeckButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
     let closeZoomPair: () -> Void
@@ -181,6 +189,7 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
         view.onButtons = onButtons
         view.extraKeysOpen = extraKeysOpen
         view.zoomPairOpen = zoomPairOpen
+        view.desktops = desktops
         view.onAction = act
         view.onTouchOutsideZoomPair = closeZoomPair
     }
@@ -205,6 +214,10 @@ private struct TrackpadRepresentable: UIViewRepresentable {
     let modifiers: ModifierState
     let showsButtons: Bool
     let swipeEnabled: Bool
+    let desktops: DesktopList?
+    /// The desktops' room on the trackpad, in the trackpad view's coordinates; nil while the
+    /// desktops are in the row.
+    let desktopRoom: CGRect?
 
     func makeUIView(context: Context) -> TrackpadUIView {
         let view = TrackpadUIView(modifiers: modifiers)
@@ -213,11 +226,15 @@ private struct TrackpadRepresentable: UIViewRepresentable {
         view.onKey = { [session] in session.send($0) }
         view.showsButtons = showsButtons
         view.swipeEnabled = swipeEnabled
+        view.desktops = desktops
+        view.desktopRoom = desktopRoom
         return view
     }
 
     func updateUIView(_ view: TrackpadUIView, context: Context) {
         view.showsButtons = showsButtons
         view.swipeEnabled = swipeEnabled
+        view.desktops = desktops
+        view.desktopRoom = desktopRoom
     }
 }

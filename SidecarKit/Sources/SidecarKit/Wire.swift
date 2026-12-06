@@ -25,6 +25,7 @@ public enum MessageType: UInt8 {
     case key = 8             // client → host: on-screen keyboard
     case relativePointer = 9 // client → host: trackpad (moves the Mac's own cursor)
     case refused = 10        // host → client: Refusal (JSON), sent just before the host closes
+    case desktops = 11       // host → client: DesktopList (JSON), the desktops of the phone's screen
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -69,6 +70,31 @@ public struct Refusal: Codable, Equatable {
             return "Sidecar Mini on \(hostName) is older than on \(thisDevice). Update it on \(hostName), then connect again."
         }
         return "\(hostName) ended the connection."
+    }
+}
+
+/// The desktops of the screen the phone shows, in the Mac's order, as the Mac sends them: once
+/// the phone's display is ready, then again each time the list changes.
+///
+/// On the wire: `{"ids":[11,12,13,14],"current":12}`. Desktop N is `ids[N - 1]`. The ids are
+/// macOS's own, so moving a desktop changes the list even when the same place stays current.
+/// A build that knows this message decodes it strictly, and a list it cannot decode ends the
+/// session as a bad hello does, so later versions may only add optional fields.
+public struct DesktopList: Codable, Equatable, Sendable {
+    public var ids: [UInt64]
+    /// The desktop the screen shows now. Nil while it shows something that is not one of
+    /// `ids`, such as an app in full screen.
+    public var current: UInt64?
+
+    public init(ids: [UInt64], current: UInt64? = nil) {
+        self.ids = ids
+        self.current = current
+    }
+
+    /// The current desktop's number, counted from 1 as in "Desktop 2". Nil when there is no
+    /// current desktop or it is not in `ids`.
+    public var currentNumber: Int? {
+        current.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 }
     }
 }
 
@@ -205,6 +231,7 @@ public enum Message: Equatable {
     case key(KeyEvent)
     case relativePointer(RelativePointerEvent)
     case refused(Refusal)
+    case desktops(DesktopList)
 }
 
 public enum WireError: Error, Equatable {
@@ -244,6 +271,8 @@ extension Message {
             return (.relativePointer, w.data)
         case .refused(let refusal):
             return (.refused, (try? JSONEncoder().encode(refusal)) ?? Data())
+        case .desktops(let list):
+            return (.desktops, (try? JSONEncoder().encode(list)) ?? Data())
         }
     }
 
@@ -286,6 +315,8 @@ extension Message {
                                                          modifiers: modifiers))
         case .refused:
             return .refused(try JSONDecoder().decode(Refusal.self, from: payload))
+        case .desktops:
+            return .desktops(try JSONDecoder().decode(DesktopList.self, from: payload))
         }
     }
 

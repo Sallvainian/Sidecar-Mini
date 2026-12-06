@@ -118,4 +118,37 @@ final class RefusalDeliveryTests: XCTestCase {
         session.stop()
         XCTAssertEqual(states, [.waitingForVideo, .refused(refusal)])
     }
+
+    /// The desktop list (code 11) over the same kind of connection: a host sends two lists in
+    /// turn, and the session hands each on, in order and on the main queue, and keeps the last.
+    func testAClientSessionHandsOnEachDesktopListTheHostSends() throws {
+        let first = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        let second = DesktopList(ids: [11, 12, 13, 14, 15], current: 15)
+        let endpoint = try startHost { connection, event in
+            if case .message(.hello) = event {
+                connection.send(.desktops(first))
+                connection.send(.desktops(second))
+            }
+        }
+
+        let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1179, heightPixels: 2556, scale: 3, maxRefreshRate: 120)
+        let session = ClientSession(endpoint: endpoint, key: key, screen: screen)
+        XCTAssertNil(session.desktops)
+        var received: [DesktopList] = []  // onDesktops runs on the main queue, as this test does
+        var heldAtEachCall: [DesktopList?] = []
+        let both = expectation(description: "both lists handed on")
+        session.onDesktops = { [unowned session] list in
+            XCTAssertTrue(Thread.isMainThread, "onDesktops was called off the main queue")
+            received.append(list)
+            heldAtEachCall.append(session.desktops)
+            if received.count == 2 { both.fulfill() }
+        }
+        session.start()
+        wait(for: [both], timeout: 5)
+        XCTAssertEqual(received, [first, second])
+        XCTAssertEqual(heldAtEachCall, [first, second], "the session did not hold each list when it handed it on")
+        XCTAssertEqual(session.desktops, second)
+        session.stop()
+        XCTAssertEqual(session.desktops, second, "stopping the session lost its last list")
+    }
 }

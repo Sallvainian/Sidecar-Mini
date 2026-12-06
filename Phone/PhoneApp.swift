@@ -16,6 +16,9 @@ struct SidecarPhoneApp: App {
 final class PhoneModel: ObservableObject {
     @Published private(set) var session: ClientSession?
     @Published private(set) var state: ClientSession.State = .closed(nil)
+    /// The desktops of the screen this phone shows, as the Mac of the session on screen last
+    /// reported them; nil until it has, and again when the session ends.
+    @Published private(set) var desktops: DesktopList?
     @Published var showsControls = false
     /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
     /// runs, through the deck going away and coming back, and starts false at each launch.
@@ -214,6 +217,13 @@ final class PhoneModel: ObservableObject {
                 self.incomingStateChanged(state, of: candidate)
             }
         }
+        candidate.onDesktops = { [weak self, weak candidate] list in
+            MainActor.assumeIsolated {
+                // Until it is the session on screen, its list waits in `candidate.desktops`.
+                guard let self, let candidate, candidate === self.session else { return }
+                self.desktops = list
+            }
+        }
         if incoming.count >= Self.maxIncoming { incoming.removeFirst().stop() }
         incoming.append(candidate)
         candidate.start()
@@ -239,6 +249,7 @@ final class PhoneModel: ObservableObject {
             }
             session?.stop()
             session = candidate
+            desktops = candidate.desktops
             state = newState
             showsControls = false
             trustProblem = nil
@@ -279,7 +290,14 @@ final class PhoneModel: ObservableObject {
                 self.stateChanged(state)
             }
         }
+        newSession.onDesktops = { [weak self, weak newSession] list in
+            MainActor.assumeIsolated {
+                guard let self, let newSession, newSession === self.session else { return }
+                self.desktops = list
+            }
+        }
         session = newSession
+        desktops = nil
         state = .connecting
         showsControls = false
         trustProblem = nil
@@ -322,12 +340,14 @@ final class PhoneModel: ObservableObject {
             fallthrough
         case .closed:
             session = nil
+            desktops = nil
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         case .refused(let refusal):
             // The Mac said why it ended the session; the alert shows it.
             trustProblem = refusal.message(thisDevice: "this iPhone")
             session = nil
+            desktops = nil
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         default:
@@ -437,7 +457,8 @@ private struct StreamScreen: View {
                         .frame(height: laptop ? half : geometry.size.height)
 
                     if laptop {
-                        InputDeck(session: session, showsMore: $showsMore, extraKeysOpen: $model.extraKeysOpen)
+                        InputDeck(session: session, desktops: model.desktops, showsMore: $showsMore,
+                                  extraKeysOpen: $model.extraKeysOpen)
                             .overlay {
                                 if showsMore {
                                     MorePanel(onClose: { showsMore = false },

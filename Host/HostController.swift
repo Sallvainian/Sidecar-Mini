@@ -54,6 +54,10 @@ final class HostController: ObservableObject {
     /// serial can't exist at once, so a new one may only be created after the last is gone.
     private var setupTask: Task<Void, Never>?
     private var timers: [Timer] = []
+    /// Which desktop list the phone has, and so whether it needs a new one. Each new client
+    /// gets a new rule, and with it the list as it stands.
+    private var desktopRule = DesktopSendRule()
+    private var spaceObserver: NSObjectProtocol?
     private let hostID: String
     private var hostKey: HostKey
     /// The Extend/Mirror choice, applied to each new display.
@@ -85,6 +89,15 @@ final class HostController: ObservableObject {
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshMirroring() }
         })
+        // The phone's desktop strip: a look every half second finds a desktop added, moved or
+        // removed, and macOS's own notice of a new active desktop is passed on at once.
+        timers.append(Timer.scheduledTimer(withTimeInterval: DesktopSendRule.checkEvery, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendDesktopsIfChanged() }
+        })
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendDesktopsIfChanged() }
+        }
 
         startListening()
         phones.start()
@@ -269,6 +282,7 @@ final class HostController: ObservableObject {
         client?.cancel()
         client = channel
         clientTransport = transport
+        desktopRule = DesktopSendRule()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
             failure = nil
             status = "Connecting over \(transport.rawValue)…"
@@ -434,6 +448,18 @@ final class HostController: ObservableObject {
         isStreaming = true
         status = "Streaming to \(screen.deviceName) over \(clientTransport?.rawValue ?? "?")"
         detail = "\(width / 2)×\(height / 2) pt (\(width)×\(height) px) · \(fps) fps"
+        sendDesktopsIfChanged()
+    }
+
+    /// Sends the phone the desktops of its screen when they differ from the list it has
+    /// (`DesktopSendRule`): once its display is ready, then after each change. With a private
+    /// function missing, or nothing to read, nothing is sent and the session goes on as it is.
+    /// UNVERIFIED on a real Mac; see `DesktopReader`.
+    private func sendDesktopsIfChanged() {
+        guard isStreaming, let pipeline, let client, pipeline.client === client else { return }
+        if let list = desktopRule.check(DesktopReader.source(for: pipeline.displayID)) {
+            client.send(.desktops(list))
+        }
     }
 
     private func tearDown() {
