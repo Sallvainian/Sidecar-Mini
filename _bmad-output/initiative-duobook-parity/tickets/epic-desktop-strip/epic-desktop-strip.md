@@ -7,9 +7,11 @@ okrs: []
 invariants: ["INV-1", "INV-2", "INV-3"]
 sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
-companions: []
-after: ["epic-laptop-deck"]
-refined: false
+companions:
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md
+after: []
+refined: true
 risk: high
 ---
 
@@ -33,24 +35,72 @@ None: personal project; done is judged by the `Done when` checks.
 - **INV-2 — Version gate:** inherited from the initiative.
 - **INV-3 — Private API:** inherited from the initiative.
 
+## Requirements
+
+Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](../epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#desktop-strip) and [DESIGN.md](../epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md); these lines say what must hold.
+
+- **E02-REQ-01 — Desktops reported:** WHILE a phone is connected, the Mac shall send it the desktops of the screen the phone shows, in order, with the current one marked.
+- **E02-REQ-02 — Changes reported:** WHEN a desktop on that screen is added, removed, moved or made current, the Mac shall send the phone the new list within 1 s.
+- **E02-REQ-03 — Mirrored screen:** WHILE the phone mirrors another display, the Mac shall report the desktops of the display it mirrors.
+- **E02-REQ-04 — Shared desktops:** WHILE "Displays have separate Spaces" is off, the Mac shall report the one desktop list that all screens share.
+- **E02-REQ-05 — Full-screen apps left out:** The strip shall show no tile for a full-screen app space.
+- **E02-REQ-06 — Tiles:** WHEN the phone receives the desktops, the deck shall show one tile per desktop in the desktop strip, in the Mac's order.
+- **E02-REQ-07 — Current desktop:** The strip shall show the current desktop as a blue tile with "Desktop N" in a pill.
+- **E02-REQ-08 — Other desktops:** The strip shall show every other desktop as a grey tile with no number.
+- **E02-REQ-09 — Full-screen app current:** WHILE a full-screen app is current on the phone's screen, the strip shall show every desktop as a grey tile with no pill.
+- **E02-REQ-10 — One desktop:** WHILE the screen has one desktop and it is current, the strip shall show the current pill alone.
+- **E02-REQ-11 — Overflow:** WHILE the tiles do not fit, the strip shall scroll sideways and fade its hidden side.
+- **E02-REQ-12 — Current kept in view:** WHEN the current desktop changes, the strip shall scroll to keep the current desktop in view.
+- **E02-REQ-13 — Strip slide:** WHEN a finger that started on the strip slides sideways, the phone app shall scroll the strip without moving the Mac's pointer.
+- **E02-REQ-14 — Missing private function:** IF a private Apple function the strip needs is missing at runtime, THEN the Mac shall send no desktops and keep the connection.
+- **E02-REQ-15 — Switch:** WHEN the user taps a grey tile, the Mac shall show that desktop on the phone's screen within 1 s.
+- **E02-REQ-16 — Current pill:** WHEN the user taps the current pill, the phone app shall send nothing to the Mac.
+- **E02-REQ-17 — Failed switch:** IF the Mac does not reach the tapped desktop, THEN the strip shall keep marking the desktop the Mac reports as current.
+- **E02-REQ-18 — Accessibility:** Each tile shall carry the VoiceOver label and test identifier that EXPERIENCE.md, Accessibility Floor, lists.
+- **E02-REQ-19 — Simulator check:** The GitHub simulator check shall cover the strip showing the stand-in Mac's desktops and a tile tap.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** | See the phone screen's desktops in the strip: the Mac reads and reports them, the phone draws the tiles in layout A's slot and on the trackpad; the user checks it on the real Mac | E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-18, E02-REQ-19 | INV-1, INV-2, INV-3 | — |
+| **S2** | Tap a tile to switch desktop, with the failed-switch rule and the tap in the simulator check | E02-REQ-15, E02-REQ-16, E02-REQ-17, E02-REQ-19 | INV-1, INV-2 | — |
+
 ## Done when
 
 - The strip shows as many tiles as the phone screen has desktops, styled as mockups/desktop-styles.png option 3, with the current one labelled.
+- With a full-screen app showing on the phone's screen, every tile is grey and none is labelled.
 - Tapping a tile shows that desktop on the phone within a second.
 - Adding, removing or switching desktops on the Mac updates the strip.
 - Private Apple functions used are confirmed present at runtime (INV-3).
-
-## Notes
-
-- Assumption: In All Displays, the strip shows the desktops of the screen the pointer is on.
+- The GitHub simulator check covers the strip and a tile tap.
 
 ## Boundaries
 
-- Touch point: the desktop strip slot in every layout comes from epic-laptop-deck, which draws it and leaves this epic to wire its action.
+- Touch point: the desktop strip slot in every layout comes from epic-laptop-deck: layout A's from stories 1.1 and 1.2, B's and C's from 1.3 and 1.4. Each space works with or without tiles, so no ordering link joins them; owner: epic-laptop-deck.
 - Non-goal: full-screen app spaces, which the user did not ask for.
+- Touch point: All Displays, which changes which screen "the phone's screen" is; owner: epic-display-choice.
 
 ## References
 
 - design — _bmad-output/initiative-duobook-parity/mockups/desktop-styles.png (option 3)
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, sections Desktop strip, State Patterns, Key Flows (Flow 5), Accessibility Floor
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png (1, 4, 9 and 16 desktops, and not reported)
 - parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Capabilities (CAP-3) and Notes
 - research — _bmad-output/initiative-duobook-parity/local/duobook-findings.md
+
+## Notes
+
+- Decision (2026-12-05): No epic PRD and no new UX run: the initiative's Decisions and the laptop deck's EXPERIENCE.md settle the strip, at personal-project stakes.
+- Decision (2026-12-05): When a full-screen app is current on the phone's screen, every tile is grey with no pill; the strip never shows a desktop as current when none is (user).
+- Decision (2026-12-05): A tile tap may move the Mac's pointer onto the phone's screen, the screen the user works on (user).
+- Decision (2026-12-05): Two stories: S1 see the phone screen's desktops in the strip; S2 tap a tile to switch (user approved). One story was offered and declined.
+- Decision (2026-12-05): S1 starts once layout A's stories 1.1 and 1.2 of epic-laptop-deck are done, not the whole epic; layouts B and C then place the existing strip (user approved).
+- Decision (2026-12-05): No `Wire.protocolVersion` raise (INV-2): both apps skip message codes they do not know, so a new Mac with an old phone, or the reverse, connects with an empty strip.
+- Decision (2026-12-05): New message codes take the next free number when built (initiative Decision on codes in build order).
+- Assumption: UNVERIFIED that in All Displays the strip should show the desktops of the screen the pointer is on.
+- Assumption: With "Displays have separate Spaces" off, all screens share one desktop list and the strip shows it (user confirmed 2026-12-05).
+- Assumption: The Control-Left and Control-Right desktop shortcuts are on, as macOS ships them (user confirmed 2026-12-05).
+- Assumption: UNVERIFIED that 1 s is the right figure for the strip to follow a change on the Mac; it is the product owner's number, not from a source.
+- Assumption: UNVERIFIED that Control-Left and Control-Right switch the desktop of the screen the pointer is on.

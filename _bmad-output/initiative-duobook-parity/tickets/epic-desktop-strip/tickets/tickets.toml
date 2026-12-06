@@ -1,0 +1,31 @@
+# Stories of epic-desktop-strip, in build order. Table order is build order; ids are permanent.
+
+[[entry]]
+id = 1
+type = "story"
+title = "See the phone screen's desktops in the strip"
+description = "The Mac reports the desktops of the screen the phone shows, and the strip draws them in the slot from laptop deck stories 1.1 and 1.2, marks the current one and follows every change. The user checks it against the real Mac's desktops."
+verify = "On the real Mac with 4 desktops on the phone's screen, the strip shows 4 tiles with the right one blue; adding a desktop adds a tile, and switching on the Mac moves the pill."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-18", "E02-REQ-19"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png", "_bmad-output/initiative-duobook-parity/mockups/desktop-styles.png"]
+after = ["1.1", "1.2"]
+hitl = true
+risk = "high"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#desktop-strip", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#state-patterns", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#accessibility-floor", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png", "design — _bmad-output/initiative-duobook-parity/mockups/desktop-styles.png (option 3)"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Tap a tile to switch desktop"
+description = "Tapping a grey tile makes the Mac show that desktop on the phone's screen, using story 1's list, and a switch that fails leaves the strip telling the truth. The user checks it on the real Mac."
+verify = "With 9 desktops, the user taps desktop 9 in the strip; within a second the phone shows desktop 9 and the pill reads \"Desktop 9\"."
+covers = ["E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-19"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png"]
+after = [1]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#desktop-strip", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#key-flows", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png"]
+refine = true

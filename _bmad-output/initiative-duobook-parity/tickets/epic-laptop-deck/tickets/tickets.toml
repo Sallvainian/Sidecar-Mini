@@ -1,0 +1,61 @@
+# Stories of epic-laptop-deck. Table order is build order; ids are permanent.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Type and point on layout A"
+description = "On the bent iPhone Duo, layout A gives the four-row keyboard, its button row, the Keyboard button's big trackpad, esc, tab, Emoji and the More panel with the layout picker; Extra keys and Zoom stay \"off\" until story 2. The user then types on it on the real phone to judge the key size."
+verify = "On the real iPhone Duo bent like a laptop, the user types a sentence, taps esc and tab, swaps to the big trackpad and back, and opens the More panel's Connection and screen row."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-26", "E01-REQ-27", "E01-REQ-29", "E01-REQ-30", "E01-REQ-31", "E01-REQ-35", "E01-REQ-36"]
+invariants = ["INV-1"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layout-a.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/fold-states.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/keyboard-hidden.png", "_bmad-output/initiative-duobook-parity/mockups/final-layouts.png", "_bmad-output/initiative-duobook-parity/mockups/previews/layout-a.png", "_bmad-output/initiative-duobook-parity/mockups/previews/layout-b.png", "_bmad-output/initiative-duobook-parity/mockups/previews/layout-c.png"]
+after = []
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#sizes-on-the-iphone-duo", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#every-deck-button", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#keyboard", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#keyboard-button", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#state-patterns", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layout-a.png", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png", "design — _bmad-output/initiative-duobook-parity/mockups/final-layouts.png", "design — _bmad-output/initiative-duobook-parity/mockups/previews/layout-a.png", "design — _bmad-output/initiative-duobook-parity/mockups/previews/layout-b.png", "design — _bmad-output/initiative-duobook-parity/mockups/previews/layout-c.png"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Extra keys, the Zoom pop-out and the three-finger swipe on layout A"
+description = "On story 1's layout A, the Extra keys send Undo, Redo, Copy, Paste and the volume keys to the Mac, the Zoom button opens and closes its pair, and the optional three-finger swipe sends Undo and Redo, with its switch added to story 1's More panel. The user confirms the extra keys on the real Mac."
+verify = "With the swipe setting on, the user copies and pastes text on the Mac with the extra keys, changes the Mac's volume, and undoes with a three-finger swipe left."
+covers = ["E01-REQ-14", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-19", "E01-REQ-20", "E01-REQ-21", "E01-REQ-22", "E01-REQ-23", "E01-REQ-24", "E01-REQ-25", "E01-REQ-32", "E01-REQ-33", "E01-REQ-34", "E01-REQ-35", "E01-REQ-36"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/popouts.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png"]
+after = [1]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#extra-keys", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#zoom-pop-out", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#three-finger-swipe", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#every-deck-button", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/popouts.png"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Layout B: buttons beside the trackpad"
+description = "Layout B becomes selectable in the More panel, with the buttons in columns beside a narrower trackpad and the desktops, Extra keys and Zoom pop-out placed for it; layout C reuses that placement. Detailed after the user types on layout A."
+verify = "The user picks B in the More panel; the deck matches mockups/final-layouts.png on the iPhone Duo and B is still chosen after the app restarts."
+covers = ["E01-REQ-06", "E01-REQ-10", "E01-REQ-18", "E01-REQ-19", "E01-REQ-21", "E01-REQ-23", "E01-REQ-25", "E01-REQ-27", "E01-REQ-28", "E01-REQ-29", "E01-REQ-35", "E01-REQ-36"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layouts-b-c.png", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/popouts.png", "_bmad-output/initiative-duobook-parity/mockups/final-layouts.png"]
+after = [1, 2]
+hitl = true
+risk = "low"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#sizes-on-the-iphone-duo", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layouts-b-c.png", "design — _bmad-output/initiative-duobook-parity/mockups/final-layouts.png"]
+notes = ["Waits for the user's typing verdict on layout A (Decision 2026-12-05)."]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Layout C: icons on the trackpad"
+description = "Layout C becomes selectable in the More panel, with plain icons along the trackpad's edges that answer only a touch that starts on them, reusing layout B's placement on the trackpad. Detailed after the user types on layout A."
+verify = "The user picks C; tapping an icon works, and a finger already moving on the trackpad slides over an icon without pressing it."
+covers = ["E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-18", "E01-REQ-19", "E01-REQ-23", "E01-REQ-35", "E01-REQ-36"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layouts-b-c.png", "_bmad-output/initiative-duobook-parity/mockups/layout-c-options.png", "_bmad-output/initiative-duobook-parity/mockups/final-layouts.png"]
+after = [3]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#trackpad", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#sizes-on-the-iphone-duo", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layouts-b-c.png", "design — _bmad-output/initiative-duobook-parity/mockups/layout-c-options.png", "design — _bmad-output/initiative-duobook-parity/mockups/final-layouts.png"]
+notes = ["Waits for the user's typing verdict on layout A (Decision 2026-12-05)."]
+refine = true

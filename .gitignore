@@ -40,6 +40,7 @@ _bmad-output/test-artifacts/**/*.png
 # planning log that mentions them.
 _bmad-output/initiative-duobook-parity/local/
 _bmad-output/initiative-duobook-parity/.memlog.md
+_bmad-output/initiative-duobook-parity/**/.memlog.md
 
 # Personal per-machine settings and secrets. Never saved.
 mise.local.toml

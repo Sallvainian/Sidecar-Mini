@@ -1,0 +1,93 @@
+---
+id: 1
+type: story
+title: "Switch between Built-in and External Display from the phone"
+parent: epic-display-choice
+covers: [E04-REQ-01, E04-REQ-02, E04-REQ-03, E04-REQ-04, E04-REQ-05, E04-REQ-06, E04-REQ-07, E04-REQ-08, E04-REQ-14, E04-REQ-15, E04-REQ-16, E04-REQ-17, E04-REQ-18]
+okrs: []
+invariants: [INV-1, INV-2, INV-3]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-display-choice/epic-display-choice.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/local/inputs/IMG_0192.jpg, Host/HostController.swift, Host/HostApp.swift, Host/Pipeline.swift, Host/ScreenCapture.swift, SidecarKit/Sources/SidecarKit/Wire.swift, Phone/PhoneApp.swift, Phone/InputDeck.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift]
+after: ['1.1']
+refined: true
+hitl: true
+risk: medium
+---
+
+# Switch between Built-in and External Display from the phone
+
+## Description
+
+The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live pictures where Built-in Display mirrors the Mac's main screen and External Display makes it an extra screen again, with All Displays "off" for now. The sheet and the Mac menu always show the same choice, and the user checks it on the real Mac and iPhone Duo.
+
+## Requirements
+
+- **E04-REQ-01 — Sheet opens:** WHEN the user taps the Displays button, the phone app shall open the Displays sheet.
+- **E04-REQ-01 — Button on:** WHILE the Displays sheet is open, the phone app shall show the Displays button "on" in system blue.
+- **E04-REQ-02 — Three choices:** The Displays sheet shall show All Displays, Built-in Display and External Display, in that order, each with its name under a picture.
+- **E04-REQ-02 — All Displays off:** The Displays sheet shall show All Displays "off".
+- **E04-REQ-02 — All Displays ignored:** WHEN the user taps the "off" All Displays choice, the phone app shall take no action.
+- **E04-REQ-03 — Live pictures:** WHILE the sheet is open, the Mac app shall send fresh pictures of the main display and the phone's screen every two seconds or faster.
+- **E04-REQ-03 — Pictures stop:** WHEN the Displays sheet closes, the Mac app shall stop sending pictures.
+- **E04-REQ-04 — Current choice marked:** The Displays sheet shall outline in system blue the choice the Mac currently applies.
+- **E04-REQ-04 — Unknown choice:** IF the Mac has not reported a choice, THEN the Displays sheet shall mark no choice.
+- **E04-REQ-05 — Pick a choice:** WHEN the user taps Built-in Display or External Display, the Mac app shall apply that choice within two seconds.
+- **E04-REQ-05 — Sheet stays open:** WHEN the user taps a choice, the phone app shall keep the Displays sheet open.
+- **E04-REQ-06 — Close:** WHEN the user taps Done or swipes the sheet down, the phone app shall close the Displays sheet.
+- **E04-REQ-06 — Close changes nothing:** WHEN the Displays sheet closes, the Mac app shall keep the current choice.
+- **E04-REQ-07 — Built-in Display:** WHILE Built-in Display is chosen, the Mac app shall make the phone's screen a mirror of the Mac's main display.
+- **E04-REQ-08 — External Display:** WHILE External Display is chosen, the Mac app shall use the phone's screen as a separate extended desktop.
+- **E04-REQ-14 — Choice on connect:** WHEN the phone connects, the Mac app shall tell the phone the current choice.
+- **E04-REQ-14 — Change from the Mac menu:** WHEN the user changes "Use As" in the Mac menu, the Displays sheet shall mark the matching choice within two seconds.
+- **E04-REQ-14 — Change from System Settings:** WHEN mirroring of the phone's screen changes in System Settings, the Displays sheet shall mark the matching choice within two seconds.
+- **E04-REQ-14 — Sheet to Mac menu:** WHEN the user picks a choice in the Displays sheet, the Mac menu's "Use As" shall show the matching item.
+- **E04-REQ-15 — Choice kept:** The Mac app shall apply the last choice on each new connection and after a Mac app restart.
+- **E04-REQ-16 — Choice fails on the Mac:** IF the Mac cannot apply a picked choice, THEN the Mac app shall keep the previous choice.
+- **E04-REQ-16 — Choice fails on the phone:** IF the Mac cannot apply a picked choice, THEN the Displays sheet shall keep marking the previous choice.
+- **E04-REQ-17 — VoiceOver names:** Each sheet choice shall carry a VoiceOver label with its name.
+- **E04-REQ-17 — VoiceOver selected:** The marked choice shall report itself selected to VoiceOver.
+- **E04-REQ-17 — Displays button selected:** WHILE the Displays sheet is open, the Displays button shall report itself selected to VoiceOver.
+- **E04-REQ-17 — Test identifiers:** The sheet choices shall carry the test identifiers `displays-all`, `displays-builtin` and `displays-external`.
+- **E04-REQ-18 — Simulator check, sheet:** The simulator check shall open the sheet with the Displays button and find all three choices.
+- **E04-REQ-18 — Simulator check, Built-in:** The simulator check shall tap Built-in Display and confirm the stand-in Mac received that choice.
+- **E04-REQ-18 — Simulator check, External:** The simulator check shall tap External Display and confirm the stand-in Mac received that choice.
+- **E04-REQ-18 — Simulator check, mark:** The simulator check shall confirm the sheet marks the choice the stand-in Mac reports.
+
+## Invariants & Boundaries
+
+- Binding invariants: `INV-1` (wire compatibility), `INV-2` (version gate; no raise, per the epic's Decision), `INV-3` (private API)
+- Must not change: the Arrange Displays window, the existing message codes, or how the phone's screen is sized.
+
+## Verification
+
+| Case / ID | Input / Condition | Expected Observable Output | Check Method |
+| --- | --- | --- | --- |
+| E04-REQ-01, 02, 17, 18 | Simulator: tap the Displays button | Sheet opens; three choices with their identifiers; All Displays "off"; Displays button reports selected | Simulator check |
+| E04-REQ-05, 18 | Simulator: tap Built-in Display, then External Display | Stand-in Mac records each choice; sheet stays open | Simulator check |
+| E04-REQ-06 | Simulator: tap Done, then swipe the reopened sheet down | Sheet closes; stand-in Mac receives no new choice | Simulator check |
+| E04-REQ-14 | Simulator: phone connects to a stand-in Mac that reports Built-in Display | Built-in Display outlined when the sheet opens | Simulator check |
+| E04-REQ-04, 14, 18 | Simulator: stand-in Mac reports External Display | External Display outlined in blue | Simulator check |
+| E04-REQ-04 | Simulator: stand-in Mac reports nothing | No choice outlined | Simulator check |
+| E04-REQ-03, 07, 08 | Real Mac: open the sheet, tap Built-in, then External | Pictures show the Mac screen and the phone's screen; the phone shows the main screen, then its own desktop, each within two seconds | Person, real Mac and iPhone Duo |
+| E04-REQ-14 | Real Mac: pick Mirror of Main Display in the Mac menu with the sheet open | Built-in Display outlined within two seconds | Person |
+| E04-REQ-14 | Real Mac: in System Settings, Displays, set the phone's screen to mirror, with the sheet open | Built-in Display outlined within two seconds | Person |
+| E04-REQ-15 | Real Mac: pick Built-in, quit and reopen the Mac app, reconnect | Phone shows the main screen; Built-in Display outlined | Person |
+| E04-REQ-16 | Choice cannot be applied | Previous choice stays applied and outlined | Unit test of the choice rule in SidecarKit |
+
+Verify: On the real Mac and iPhone Duo bent like a laptop, the user taps Displays, picks Built-in Display, then External Display, and each shows within two seconds while the Mac menu's "Use As" follows; then picking Mirror of Main Display in the Mac menu moves the sheet's blue outline.
+
+## References
+
+- parent — _bmad-output/initiative-duobook-parity/tickets/epic-display-choice/epic-display-choice.md
+- input — _bmad-output/initiative-duobook-parity/local/inputs/IMG_0192.jpg (DuoBook's Displays sheet)
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#every-deck-button
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#button-states
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#accessibility-floor
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md
+
+## Notes
+
+- Decision (2026-12-05): Story approved as written (user).
+
+- Assumption: UNVERIFIED how often the sheet's pictures should refresh; this story uses every two seconds or faster to keep E04-REQ-05's limit.
+- Decision (2026-12-05): Risk medium (user agreed): a wrong build changes the Mac's screen setup, which the Mac menu can undo.
+- Decision (2026-12-05): The person's step is the real Mac and iPhone Duo check in Verification; screen capture and mirroring cannot run in the simulator.

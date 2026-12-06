@@ -9,7 +9,7 @@ sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
 companions: []
 after: ["epic-desktop-strip"]
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -33,20 +33,73 @@ None: personal project; done is judged by the `Done when` checks.
 - **INV-2 — Version gate:** inherited from the initiative.
 - **INV-3 — Private API:** inherited from the initiative.
 
+## Requirements
+
+How the sound is captured, encoded and sent is the plan's choice; DuoBook's way is in the research reference. These lines say what must hold.
+
+- **E03-REQ-01 — Sound plays:** WHILE Share sound is on and a phone is connected, the phone app shall play the sound the Mac is playing.
+- **E03-REQ-02 — Mac keeps playing:** WHILE the phone plays the Mac's sound, the Mac shall keep playing that sound through its own output.
+- **E03-REQ-03 — Both connections:** The phone app shall play the Mac's sound over USB and over Wi-Fi.
+- **E03-REQ-04 — In step:** The phone app shall play each sound at most 90 ms before or 185 ms after the picture captured with it.
+- **E03-REQ-05 — Catch up:** IF the phone's sound falls more than 185 ms behind the picture, THEN the phone app shall skip queued sound until it is in step.
+- **E03-REQ-06 — Share sound switch:** The Mac app's menu shall show a Share sound switch.
+- **E03-REQ-07 — Switch off:** WHEN the user turns Share sound off, the phone shall stop playing the Mac's sound within 1 s.
+- **E03-REQ-08 — Switch on:** WHEN the user turns Share sound on during a session, the phone shall start playing the Mac's sound within 1 s.
+- **E03-REQ-09 — Switch kept:** The Mac app shall keep the Share sound setting when it restarts.
+- **E03-REQ-10 — Capture fails:** IF the Mac cannot capture its sound, THEN the Mac app shall stream the picture alone and report the lost sound on its status line.
+- **E03-REQ-11 — Older builds:** WHEN a build without sound connects to a build with sound, both apps shall keep the picture and input working without sound.
+- **E03-REQ-12 — Background connection:** WHILE the phone app is in the background, the phone app shall keep the session connected as it does today.
+- **E03-REQ-13 — Back to the foreground:** WHEN the phone app returns to the foreground during a session, the phone app shall keep playing the Mac's sound.
+- **E03-REQ-14 — Tests:** The SidecarKit tests shall cover the sound messages' format and the catch-up rule of E03-REQ-05.
+- **E03-REQ-15 — Background sound:** WHILE the phone app is in the background during a session, the phone app shall keep playing the Mac's sound.
+- **E03-REQ-16 — Silent switch:** WHILE the phone's ring/silent switch is set to silent, the phone app shall still play the Mac's sound.
+- **E03-REQ-17 — Starts on:** The Mac app shall show Share sound on until the user first turns it off.
+- **E03-REQ-18 — Other apps' audio:** The phone app shall play the Mac's sound mixed with other apps' audio on the phone.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** | Hear the Mac's sound on the phone, with the Share sound switch: Mac sends its sound, phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on; the user listens on the real devices | E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18 | INV-1, INV-2, INV-3 | — |
+
 ## Done when
 
-- A video playing on the Mac is heard from the phone in step with the picture, over USB and Wi-Fi.
+- A video playing on the Mac is heard from the phone in step with the picture (E03-REQ-04), over USB and Wi-Fi.
 - The Mac keeps playing its sound.
-- Turning Share sound off stops the phone's sound within a second.
-- The phone stays connected in the background with the existing background audio intact.
+- With the phone's silent switch on and another app open on the phone, the Mac's sound still plays from the phone.
+- Turning Share sound off stops the phone's sound within a second, and turning it back on starts it within a second.
+- The phone stays connected in the background with the existing background audio intact, and the sound carries on after the app comes back to the foreground.
+- `cd SidecarKit && swift test` covers the sound messages and the catch-up rule, and passes.
 
 ## Boundaries
 
 - Non-goal: silencing the Mac while the phone plays (user decision 2026-12-05).
+- Non-goal: the Viewer plays no sound; it runs on the Mac, which already plays it (2026-12-05).
 - Touch point: this epic changes the incoming-message handling in PhoneApp.swift and HostController.swift after epic-desktop-strip does.
 - Touch point: the Share sound switch starts in the Mac menu; epic-mac-window moves it into Screen & Privacy.
+- Touch point: the phone's audio session settings, shared with epic-dictation; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
+- Touch point: the Mac's screen recording and menu, shared with epic-display-choice; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
+- Touch point: Phone/BackgroundAudio.swift and its start and stop calls in Phone/PhoneApp.swift share the phone's audio session with Mac sound; `appBecameActive` deactivates that session today, and AGENTS.md forbids removing any of them.
 
 ## References
 
 - parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Capabilities (CAP-2) and Notes
-- research — _bmad-output/initiative-duobook-parity/local/duobook-findings.md
+- research — _bmad-output/initiative-duobook-parity/local/duobook-findings.md, row "Mac sound" (ScreenCaptureKit system sound without its own, AAC-ELD 96 kbit/s 48 kHz stereo)
+- code — SidecarKit/Sources/SidecarKit/Wire.swift (`Message.decode` returns nil for unknown message types)
+- code — Phone/BackgroundAudio.swift, Phone/PhoneApp.swift (`appBecameActive`, `appEnteredBackground`)
+- code — Host/ScreenCapture.swift (captures the picture only today)
+
+## Notes
+
+- Decision (2026-12-05): The phone keeps playing the Mac's sound while the phone app is in the background, as a music app does (user).
+- Decision (2026-12-05): The phone plays the Mac's sound with its ring/silent switch on silent, as video apps do (user).
+- Decision (2026-12-05): Share sound is on the first time the Mac app opens (user).
+- Decision (2026-12-05): "In step" means sound at most 90 ms ahead of or 185 ms behind its picture, the acceptability limits of ITU-R BT.1359 (user).
+- Decision (2026-12-05): No `Wire.protocolVersion` raise: an older phone ignores message types it does not know (Wire.swift) (user).
+- Decision (2026-12-05): The phone mixes the Mac's sound with other apps' audio, as the background silence already does (user).
+- Decision (2026-12-05): No epic PRD, UX design or architecture design: personal stakes, the initiative settles the behaviour, and the only screen change is one Mac menu switch (approved with the split).
+- Decision (2026-12-05): The story waits on epic-desktop-strip, per the initiative's build order (laptop deck, then desktop strip, then Mac sound) and their shared message handling.
+- Decision (2026-12-05): No new wait on epic-dictation or epic-display-choice; each shares code with this epic and carries a matching warning instead (user).
+- Decision (2026-12-05): One story, "Hear the Mac's sound on the phone, with the Share sound switch": one video checks it all in one sitting, and the switch is too small to stand alone (user).
+- Assumption: UNVERIFIED that capturing the Mac's sound needs no permission beyond Screen Recording.
+- Assumption: UNVERIFIED that the captured sound is taken before the Mac's volume and mute apply; if so, the phone's volume buttons set its loudness and the Extra keys' volume keys change only the Mac.

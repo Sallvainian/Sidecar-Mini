@@ -1,0 +1,33 @@
+# Stories of epic-app-launcher. Table order is build order; ids are permanent.
+# Both stay thin until the epic's UX design pass finishes (Decision 2026-12-05).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Open a Mac app from the phone"
+description = "The deck's Apps button opens a sheet with the starting My Apps and every Mac app, searchable, and a tap opens that app on the screen the phone shows. The user confirms on the real Mac that apps open, and come forward, on the phone's screen."
+verify = "On the real iPhone Duo bent like a laptop, the user opens the sheet, searches for an app, taps it, and it opens on the phone's screen; a tap on an already open app brings it forward there."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-03", "E06-REQ-04", "E06-REQ-05", "E06-REQ-06", "E06-REQ-07", "E06-REQ-08", "E06-REQ-09", "E06-REQ-10", "E06-REQ-11", "E06-REQ-13", "E06-REQ-14", "E06-REQ-15", "E06-REQ-16", "E06-REQ-22", "E06-REQ-23", "E06-REQ-24", "E06-REQ-25"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/epic-app-launcher.md", "_bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "SidecarKit/Sources/SidecarKit/Wire.swift", "Host/HostController.swift", "Host/InputInjector.swift", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "Phone/PhoneApp.swift", "Phone/InputDeck.swift", "PhoneSimTests/StandInMac.swift", "PhoneSimTests/SimulatorCheckUITests.swift"]
+after = ["1.1"]
+hitl = true
+risk = "medium"
+references = ["input — _bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg (DuoBook's launcher sheet)", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#state-patterns", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md"]
+notes = ["Waits for the epic's UX design pass before it is detailed (Decision 2026-12-05).", "Window placement on the phone's screen is UNVERIFIED; if it needs private API, INV-3 applies.", "While the phone shows All Displays, the app opens on the screen the Mac pointer is on (Decision 2026-12-05)."]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Keep favourites in My Apps"
+description = "In the launcher sheet's Edit mode the user removes apps from My Apps, adds apps from All Apps and drags them into order, and the edits survive an app restart."
+verify = "The user removes Notes, adds a new app, drags it first, taps Done, restarts the phone app, and My Apps shows the same apps in the same order."
+covers = ["E06-REQ-02", "E06-REQ-03", "E06-REQ-07", "E06-REQ-11", "E06-REQ-12", "E06-REQ-15", "E06-REQ-16", "E06-REQ-17", "E06-REQ-18", "E06-REQ-19", "E06-REQ-20", "E06-REQ-21"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/epic-app-launcher.md", "_bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "Phone/PhoneApp.swift", "PhoneSimTests/StandInMac.swift", "PhoneSimTests/SimulatorCheckUITests.swift"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["input — _bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg (DuoBook's launcher sheet)", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#state-patterns", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md"]
+notes = ["Waits for the epic's UX design pass before it is detailed (Decision 2026-12-05).", "Whether an app already in My Apps shows a plus badge is left to the UX pass."]
+refine = true

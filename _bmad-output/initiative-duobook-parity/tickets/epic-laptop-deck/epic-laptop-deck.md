@@ -7,9 +7,12 @@ okrs: []
 invariants: ["INV-1", "INV-2", "INV-3"]
 sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
-companions: []
+companions:
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/ux-epic-laptop-deck.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md
 after: []
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -33,6 +36,56 @@ None: personal project; done is judged by the `Done when` checks.
 - **INV-2 — Version gate:** inherited from the initiative.
 - **INV-3 — Private API:** inherited from the initiative.
 
+## Requirements
+
+Sizes, colours, timings and every state live in the companion [EXPERIENCE.md](ux-epic-laptop-deck/EXPERIENCE.md) and [DESIGN.md](ux-epic-laptop-deck/DESIGN.md); these lines say what must hold.
+
+- **E01-REQ-01 — Deck appears:** WHILE the phone is bent like a laptop or Laptop layout is "On", the phone app shall show the deck below the fold.
+- **E01-REQ-02 — Floating … hides:** WHILE the deck shows, the phone app shall hide the floating … button on the Mac picture.
+- **E01-REQ-03 — Default layout:** The phone app shall show layout A until the user picks another layout.
+- **E01-REQ-04 — Four-row keyboard:** The keyboard shall show four rows in every layer, with the arrow keys in the bottom row and no "Trackpad" key.
+- **E01-REQ-05 — Layout A:** In layout A, the deck shall show the button row, the keyboard and the trackpad as EXPERIENCE.md, Sizes on the iPhone Duo, gives them.
+- **E01-REQ-06 — Layout B:** In layout B, the deck shall show the keyboard above a trackpad with a column of five key-shaped buttons on each side.
+- **E01-REQ-07 — Layout C:** In layout C, the deck shall show the keyboard above a trackpad with five plain icons along each side edge.
+- **E01-REQ-08 — Icon touch:** WHEN a touch starts on a layout C icon, the phone app shall treat that touch as a press of the icon.
+- **E01-REQ-09 — Trackpad touch over icons:** IF a touch starts on the layout C trackpad outside an icon, THEN the phone app shall keep it a trackpad touch until it lifts.
+- **E01-REQ-10 — Keyboard button:** WHEN the user taps the Keyboard button, the deck shall swap between the keyboard and the big trackpad with Click and Right-click.
+- **E01-REQ-11 — Keyboard choice kept:** The phone app shall keep the keyboard-hidden choice when the deck goes away and when the app restarts.
+- **E01-REQ-12 — esc and tab:** WHEN a finger touches esc or tab, the phone app shall send that key to the Mac with any latched or held modifier.
+- **E01-REQ-13 — Emoji:** WHEN a finger lifts from the Emoji button, the phone app shall open the emoji picker on the Mac.
+- **E01-REQ-14 — Key repeat:** WHILE a finger stays on esc, tab, Undo, Redo, volume down or volume up, the phone app shall repeat that key after 0.45 s.
+- **E01-REQ-15 — Slide off:** IF a finger slides off a button that acts on lift before lifting, THEN the phone app shall take no action.
+- **E01-REQ-16 — Unwired buttons:** WHILE its owning epic has not wired it, a deck button shall show "off" and ignore touches.
+- **E01-REQ-17 — On state:** WHILE a button's panel, pop-out or mode is active, the phone app shall show that button in system blue.
+- **E01-REQ-18 — Desktop strip space:** The deck shall keep the desktop strip's space empty in each layout until the Mac reports its desktops.
+- **E01-REQ-19 — Extra keys open:** WHEN the user taps Extra keys, the deck shall show Undo, Redo, Copy, Paste, volume down and volume up until the next tap on it.
+- **E01-REQ-20 — Extra keys act:** WHEN a finger touches an extra key, the Mac shall perform that key's action without any latched modifier.
+- **E01-REQ-21 — Extra keys kept:** The phone app shall keep Extra keys open through a layout change, a keyboard hide and the deck going away.
+- **E01-REQ-22 — Extra keys at launch:** WHEN the app opens, the phone app shall show Extra keys closed.
+- **E01-REQ-23 — Zoom pop-out:** WHEN the user taps Zoom, the phone app shall open or close the zoom out and zoom in pair beside it.
+- **E01-REQ-24 — Zoom closes on touch:** WHEN a finger touches anything outside the open Zoom pop-out, the phone app shall close the pop-out and deliver that touch.
+- **E01-REQ-25 — Zoom closes on change:** WHEN Extra keys opens, the keyboard hides or shows, the layout changes or the deck goes away, the phone app shall close the Zoom pop-out.
+- **E01-REQ-26 — More panel:** WHEN the user taps More, the phone app shall show the More panel over the deck.
+- **E01-REQ-27 — Layout picker:** The More panel shall show the three layout preview pictures and mark the current layout.
+- **E01-REQ-28 — Pick a layout:** WHEN the user taps a layout picture, the phone app shall switch the deck to that layout and close the panel.
+- **E01-REQ-29 — Layout kept:** The phone app shall keep the picked layout when the app restarts.
+- **E01-REQ-30 — Close without change:** WHEN the user taps Done, taps the Mac picture or swipes down, the phone app shall close the More panel without clicking the Mac.
+- **E01-REQ-31 — Connection and screen:** WHEN the user taps "Connection and screen", the phone app shall open today's controls panel.
+- **E01-REQ-32 — Swipe on:** WHILE the swipe setting is on, the phone app shall send Undo for a three-finger slide left and Redo for one right.
+- **E01-REQ-33 — Swipe feedback:** WHEN a three-finger swipe sends Undo or Redo, the trackpad shall show that word for 0.6 s.
+- **E01-REQ-34 — Swipe off:** WHILE the swipe setting is off, the phone app shall ignore three-finger slides on the trackpad.
+- **E01-REQ-35 — Accessibility:** Each deck button shall carry the VoiceOver label and test identifier that EXPERIENCE.md, Accessibility Floor, lists.
+- **E01-REQ-36 — Simulator check:** The GitHub simulator check shall cover each layout, the layout picker and the Extra keys.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** | Type and point on layout A: four-row keyboard, A's button row, Keyboard button, esc, tab, Emoji, More panel with the picker, floating … hidden, checks updated; the user types on it on the real phone | E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-13, E01-REQ-14, E01-REQ-15, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-26, E01-REQ-27, E01-REQ-29, E01-REQ-30, E01-REQ-31, E01-REQ-35, E01-REQ-36 | INV-1 | — |
+| **S2** | Extra keys, the Zoom pop-out and the three-finger swipe on layout A | E01-REQ-14, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-19, E01-REQ-20, E01-REQ-21, E01-REQ-22, E01-REQ-23, E01-REQ-24, E01-REQ-25, E01-REQ-32, E01-REQ-33, E01-REQ-34, E01-REQ-35, E01-REQ-36 | INV-1, INV-2, INV-3 | — |
+| **S3** | Layout B in the picker, with the desktops, Extra keys and Zoom pop-out placed for it | E01-REQ-06, E01-REQ-10, E01-REQ-18, E01-REQ-19, E01-REQ-21, E01-REQ-23, E01-REQ-25, E01-REQ-27, E01-REQ-28, E01-REQ-29, E01-REQ-35, E01-REQ-36 | — | — |
+| **S4** | Layout C in the picker, with icons on the trackpad and the touch rule | E01-REQ-07, E01-REQ-08, E01-REQ-09, E01-REQ-10, E01-REQ-18, E01-REQ-19, E01-REQ-23, E01-REQ-35, E01-REQ-36 | — | — |
+
 ## Done when
 
 - Each of layouts A, B and C matches mockups/final-layouts.png on the iPhone Duo, and the "…" menu switches between them showing mockups/previews/.
@@ -41,6 +94,7 @@ None: personal project; done is judged by the `Done when` checks.
 - Undo, Redo, Copy, Paste, volume down and volume up from the Extra keys button act on the Mac.
 - With the setting on, a three-finger swipe left undoes and right redoes on the Mac; with it off, nothing happens.
 - The simulator check on GitHub covers each layout, the layout picker and the Extra keys.
+- The user has typed on layout A on the real iPhone Duo before layouts B and C are detailed.
 
 ## Boundaries
 
@@ -53,3 +107,22 @@ None: personal project; done is judged by the `Done when` checks.
 - design — _bmad-output/initiative-duobook-parity/mockups/final-layouts.png
 - design — _bmad-output/initiative-duobook-parity/mockups/previews/
 - design — _bmad-output/initiative-duobook-parity/mockups/desktop-styles.png (option 3)
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/ux-epic-laptop-deck.md (epic UX summary and slicing notes)
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md (every size, state and behaviour rule)
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md (colours and sizes)
+
+## Notes
+
+- Decision (2026-12-05): No epic PRD and no architecture design: the initiative's Decisions and the final UX design settle the behaviour, at personal-project stakes.
+- Decision (2026-12-05): Four stories in build order: S1 type and point on layout A; S2 Extra keys, Zoom pop-out and three-finger swipe on A; S3 layout B; S4 layout C (user approved).
+- Decision (2026-12-05): Extra keys and the Zoom pop-out move from S1 to S2, so the typing check on A comes sooner; they show "off" until S2. The UX slicing note's single story 1 was declined (user).
+- Decision (2026-12-05): The three-finger swipe goes in S2, beside the extra keys' Undo and Redo.
+- Decision (2026-12-05): Layouts B and C are separate stories; C's touch rule fails in its own ways.
+- Decision (2026-12-05): S3 and S4 stay thin until the user has typed on layout A on the real iPhone Duo.
+- Decision (2026-12-05): IF ⌃⌘Space sent from the phone does not open the Mac's emoji picker, THEN Emoji stays "off" and moves to a later fix; S1 is not held up (user).
+- Decision (2026-12-05): Both automated checks open today's controls with the floating … ("Show controls") to reach Laptop layout and Disconnect; E01-REQ-02 hides it in laptop mode, so S1 moves those steps to More, then "Connection and screen" (found by the plan check).
+- Assumption: The three-finger swipe setting starts off (EXPERIENCE.md).
+- Assumption: Extra keys start closed when the app opens (EXPERIENCE.md).
+- Assumption: Copy and Paste do not repeat when held (EXPERIENCE.md).
+- Assumption: UNVERIFIED that the Mac changes its volume from the existing key message; if not, S2 changes the Mac app under INV-1 and INV-2.
+- Assumption: UNVERIFIED that the iPhone Duo's bottom safe area is at most 16 pt; if more, only the trackpad shrinks (EXPERIENCE.md).

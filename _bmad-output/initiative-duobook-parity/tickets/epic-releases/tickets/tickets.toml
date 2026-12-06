@@ -1,0 +1,29 @@
+# Stories of epic-releases. Table order is build order; ids are permanent.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A release the user merges puts a signed, notarized Mac app on GitHub"
+description = "release-please gathers feat: and fix: commits on main into one release pull request; when the user merges it, a release build attaches a signed, notarized universal DMG and ZIP to the new GitHub Release, starting at 0.1.0, and story 2 later adds the update feed to this build. A person adds the signing secrets, merges the first release pull request, and opens the DMG on the Mac."
+verify = "After the release pull request merges, the user downloads the DMG from GitHub Releases on the Apple silicon Mac, opens the app with no security warning, the phone shows the extra display, moves the pointer and types over Wi-Fi and the USB cable, and lipo -archs lists arm64 and x86_64."
+covers = ["E12-REQ-01", "E12-REQ-02", "E12-REQ-03", "E12-REQ-04", "E12-REQ-05", "E12-REQ-06", "E12-REQ-07", "E12-REQ-08", "E12-REQ-09", "E12-REQ-10", "E12-REQ-11", "E12-REQ-12", "E12-REQ-21"]
+context = ["project.yml", ".github/workflows/tests.yml", "AGENTS.md"]
+after = []
+hitl = true
+risk = "high"
+references = ["reference — github.com/Sallvainian/Pack-Manager, .github/workflows/release-please.yml", "reference — github.com/Sallvainian/Pack-Manager, .github/workflows/release.yml", "reference — github.com/Sallvainian/Pack-Manager, release-please-config.json and .release-please-manifest.json"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Check for Updates installs the next release"
+description = "Story 1's release build also publishes a signed update feed, and Check for Updates on epic-mac-window's General page, plus a daily check that never asks first, finds, checks and installs a newer release. A person creates the update-signing key and runs the update on the Mac."
+verify = "With release N installed and Screen Recording allowed, the user merges a fix: release N+1, clicks Check for Updates, installs it, and the app reopens at N+1 still sharing its screen and moving the pointer from the phone; clicking again says it is up to date."
+covers = ["E12-REQ-13", "E12-REQ-14", "E12-REQ-15", "E12-REQ-16", "E12-REQ-17", "E12-REQ-18", "E12-REQ-19", "E12-REQ-20", "E12-REQ-22", "E12-REQ-23", "E12-REQ-24"]
+context = ["project.yml", "Host/HostApp.swift", "_bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md"]
+after = [1, "epic-mac-window"]
+hitl = true
+risk = "medium"
+references = ["reference — sparkle-project.org/documentation/", "reference — github.com/Sallvainian/Pack-Manager, .github/workflows/release.yml (Verify published updater endpoint)"]
+refine = true

@@ -7,8 +7,10 @@ okrs: []
 invariants: ["INV-1", "INV-2", "INV-3"]
 sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
-companions: []
-after: ["epic-laptop-deck", "epic-display-choice", "epic-app-launcher", "epic-dictation"]
+  - _bmad-output/initiative-duobook-parity/local/duobook-findings.md
+companions:
+  - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md
+after: ["epic-laptop-deck"]
 refined: false
 risk: medium
 ---
@@ -33,19 +35,84 @@ None: personal project; done is judged by the `Done when` checks.
 - **INV-2 — Version gate:** inherited from the initiative.
 - **INV-3 — Private API:** inherited from the initiative.
 
+## Requirements
+
+The More panel these items join, and its layout picker, are described in [EXPERIENCE.md, More panel and layout picker](../epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker).
+
+- **E08-REQ-01 — Menu items:** The More panel shall list Apps, Dictate, Type, Copy, Paste, Dictation History, Send Photos & Videos or Files, Display, Quality and Ask Siri.
+- **E08-REQ-02 — Deck items kept:** The More panel shall keep the layout picker, the three-finger swipe setting and the "Connection and screen" row from epic-laptop-deck.
+- **E08-REQ-03 — Apps:** WHEN the user taps Apps, the phone app shall open the app launcher that epic-app-launcher adds.
+- **E08-REQ-04 — Dictate:** WHEN the user taps Dictate, the phone app shall start dictation as the Microphone button does.
+- **E08-REQ-05 — Dictation History:** WHEN the user taps Dictation History, the phone app shall open the dictation history that epic-dictation adds.
+- **E08-REQ-06 — Display:** WHEN the user taps Display, the phone app shall open the Displays sheet that epic-display-choice adds.
+- **E08-REQ-07 — Unbuilt items:** WHILE an item's owning epic is not built, the More panel shall show that item "off" and ignore taps.
+- **E08-REQ-08 — Type:** WHEN the user taps Type, the phone app shall open a text box with the iPhone's own keyboard.
+- **E08-REQ-09 — Copy:** WHEN the user taps Copy, the phone app shall put the text selected on the Mac on the phone's clipboard.
+- **E08-REQ-10 — Nothing copied:** IF no text comes back from the Mac for Copy, THEN the phone app shall keep its clipboard and say nothing was copied.
+- **E08-REQ-11 — Secrets stay on the Mac:** IF the Mac's copied text is marked as a password manager secret, THEN the Mac shall send no text to the phone.
+- **E08-REQ-12 — Paste:** WHEN the user taps Paste, the Mac shall type the phone's clipboard text where its cursor is.
+- **E08-REQ-13 — Nothing to paste:** IF the phone's clipboard holds no text, THEN the phone app shall send nothing for Paste and say the clipboard is empty.
+- **E08-REQ-14 — Send to Downloads:** WHEN the user picks photos, videos or files to send, the Mac shall save each one in its Downloads folder.
+- **E08-REQ-15 — Send progress:** WHILE items are sending, the phone app shall show how much has arrived on the Mac.
+- **E08-REQ-16 — Send result:** WHEN a send ends, the phone app shall say which items the Mac saved and which failed.
+- **E08-REQ-17 — Downloads refused:** IF macOS refuses the Mac app access to Downloads, THEN the phone app shall say the Mac must allow it.
+- **E08-REQ-18 — Send cut short:** IF the connection ends during a send, THEN the phone app shall report every unfinished item as failed.
+- **E08-REQ-19 — Quality:** WHEN the user picks Automatic, High, Balanced or Data saver under Quality, the Mac shall stream the picture at that quality.
+- **E08-REQ-20 — Quality kept:** The phone app shall keep the Quality choice when the app restarts and apply it on every connection.
+- **E08-REQ-21 — Ask Siri:** WHEN the user taps Ask Siri, the Mac shall start Siri.
+- **E08-REQ-22 — USB and Wi-Fi:** Each menu item shall work over the USB cable and over Wi-Fi.
+- **E08-REQ-23 — Simulator check:** The GitHub simulator check shall cover the phone side of each menu item.
+- **E08-REQ-24 — Type sends on Done:** WHEN the user taps Done in Type, the phone app shall send the whole typed text to the Mac at once.
+- **E08-REQ-25 — Send asks which kind:** WHEN the user taps Send Photos & Videos or Files, the phone app shall ask whether to send photos and videos or files.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **S1** | Copy, Paste and Type between phone and Mac, with the menu's item list and unbuilt items shown "off" | E08-REQ-01, E08-REQ-02, E08-REQ-07, E08-REQ-08, E08-REQ-09, E08-REQ-10, E08-REQ-11, E08-REQ-12, E08-REQ-13, E08-REQ-22, E08-REQ-23, E08-REQ-24 | INV-1, INV-2 | — |
+| **S2** | Send photos, videos and files to the Mac's Downloads | E08-REQ-14, E08-REQ-15, E08-REQ-16, E08-REQ-17, E08-REQ-18, E08-REQ-22, E08-REQ-23, E08-REQ-25 | INV-1, INV-2 | — |
+| **S3** | Quality and Ask Siri | E08-REQ-19, E08-REQ-20, E08-REQ-21, E08-REQ-22, E08-REQ-23 | INV-1, INV-2, INV-3 | — |
+| **S4** | Shortcuts to Apps, Dictate, Dictation History and Display | E08-REQ-03, E08-REQ-04, E08-REQ-05, E08-REQ-06, E08-REQ-07, E08-REQ-23 | — | — |
+
 ## Done when
 
 - Every item in the menu does what DuoBook's does, confirmed by the user side by side.
 - A photo or file sent from the phone appears in the Mac's Downloads folder.
 - Copy brings the Mac's selected text to the phone; Paste types the phone's clipboard on the Mac.
 - The layout picker still works from the menu.
+- The GitHub simulator check covers the phone side of each menu item and passes.
 
 ## Boundaries
 
 - Touch point: Apps, Dictate, Dictation History and Display open the sheets of epic-app-launcher, epic-dictation and epic-display-choice.
 - Touch point: this epic owns the clipboard message that epic-screen-privacy's Share clipboard reuses.
+- Touch point: Type and Paste send text from the phone to the Mac with the same message dictation uses. Whichever of this epic's S1 and epic-dictation's first story is built first creates that message (next free MessageType code, INV-1); the other reuses it. No wait between them.
+- Touch point: the More panel, its layout picker and its "Connection and screen" row; owner: epic-laptop-deck.
+- Non-goal: copying automatically whenever either clipboard changes; epic-screen-privacy's Share clipboard does that.
+- Non-goal: sending files from the Mac to the phone; CAP-8 names only the phone-to-Downloads direction.
 
 ## References
 
 - parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Capabilities (CAP-8) and Notes
 - research — _bmad-output/initiative-duobook-parity/local/duobook-findings.md
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, section More panel and layout picker
+
+## Notes
+- Decision (2026-12-05): No epic PRD: personal stakes; the remaining product gaps are questions the user answers by tapping DuoBook's items, not discovery for John.
+- Decision (2026-12-05): Ask Siri starts Siri on the Mac (user). UNVERIFIED that this matches DuoBook; the user may check DuoBook later.
+- Decision (2026-12-05): Send Photos & Videos or Files is one menu item that asks which kind (user).
+- Decision (2026-12-05): Type opens the iPhone's own keyboard and sends the whole text when the user taps Done, so autocorrect and emoji work first (user).
+- Decision (2026-12-05): Quality starts at Automatic (user).
+- Decision (2026-12-05): After Copy the Mac waits up to 1.5 s for its clipboard to change, and sends no text over 1 MB (user).
+- Decision (2026-12-05): The menu's Copy and Paste move text between phone and Mac; the Extra keys' Copy and Paste stay ⌘C and ⌘V on the Mac (epic-laptop-deck) (user).
+- Decision (2026-12-05): A file whose name already exists in Downloads is saved under a new name, and the old file is kept (user).
+- Decision (2026-12-05): A send cut short leaves no partial file in Downloads (user).
+- Decision (2026-12-05): Line breaks in typed or pasted text arrive on the Mac as Return presses (user).
+- Decision (2026-12-05): New messages alone need no `protocolVersion` raise, because older builds ignore message codes they do not know (`MessageType` decode in Wire.swift returns nil); a change that breaks an older build still raises it (INV-2).
+- Decision (2026-12-05): Four stories in build order: S1 Copy, Paste and Type with the menu's item list; S2 sending to Downloads; S3 Quality and Ask Siri; S4 shortcuts to Apps, Dictate, Dictation History and Display (user approved).
+- Decision (2026-12-05): The epic waits only on epic-laptop-deck; S4 alone waits on epic-app-launcher, epic-dictation and epic-display-choice, so S1 to S3 can be built before those epics (user approved).
+- Decision (2026-12-05): S1 to S4 form one ordered lane: each changes the More panel, and S1 to S3 take new message codes in build order (initiative Decision on message codes).
+- Decision (2026-12-05): Story files wait for the UX design pass; the four entries stay thin until it is done (user).
+- Assumption: UNVERIFIED how often iOS 17 asks "Allow Paste" when Paste reads the phone's clipboard.
+- Open question: Can the menu's items be reached when the phone is folded or flat, where the deck and its More button do not show? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.
+- Open question: How does the More panel fit the menu's items beside the layout picker on the deck, and how do Type, send progress, and the Copy and Paste results look? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.

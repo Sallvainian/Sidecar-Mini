@@ -47,7 +47,7 @@ None: personal project. Done is judged by the `Done when` checks.
 | CAP-6 | App launcher sheet: search, editable My Apps, All Apps; tapping an app opens it on the Mac | epic-app-launcher | — |
 | CAP-7 | Dictation: the mic button turns speech into text typed on the Mac, with a dictation history | epic-dictation | — |
 | CAP-8 | "…" menu: Apps, Dictate, Type, Copy, Paste, Dictation History, Send Photos & Videos or Files to the Mac's Downloads, Display, Quality, Ask Siri | epic-more-menu | — |
-| CAP-9 | Mac app window with a sidebar: Overview, iPhones (paired list with Remove), General (Keep Mac awake, Open at login, Show in menu bar, Show in Dock, Permissions, About with Copy Diagnostics, Quit) | epic-mac-window | — |
+| CAP-9 | Mac app window with a sidebar: Overview, iPhones (iPhones that have connected, with Remove taking one off the list), General (Keep Mac awake, Open at login, Show in menu bar, Show in Dock, Permissions, About with Copy Diagnostics, Quit) | epic-mac-window | — |
 | CAP-10 | Screen & Privacy: Cover this Mac's screen, Show the lock screen on iPhone, Share clipboard | epic-screen-privacy | — |
 | CAP-11 | Away from Home: the phone reaches the Mac over the user's Tailscale network | epic-away-from-home | — |
 | CAP-12 | Mac app releases on GitHub through release-please, set up like Pack-Manager, with Check for Updates in the app | epic-releases | — |

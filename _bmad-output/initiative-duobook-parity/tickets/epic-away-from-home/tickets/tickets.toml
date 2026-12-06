@@ -1,0 +1,30 @@
+# Stories of epic-away-from-home. Table order is build order; ids are permanent.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The phone connects to the Mac over Tailscale and keeps its address"
+description = "From another network, the user enters the Mac's Tailscale name or address on the phone once and connects; after that the phone reconnects with one tap or by itself, both apps say \"Tailscale\", and an unreachable address says why. The user confirms it on mobile data with Tailscale on both devices; story 2 reuses its rule for telling a Tailscale address apart."
+verify = "With the phone on mobile data and Tailscale on both devices, the user enters the Mac's Tailscale address and streams; after quitting and reopening the app it connects by itself within about 5 s, and both apps say Tailscale; with Tailscale off on the Mac, the phone says the Mac can't be reached and names Tailscale on both devices."
+covers = ["E11-REQ-01", "E11-REQ-02", "E11-REQ-03", "E11-REQ-04", "E11-REQ-05", "E11-REQ-06", "E11-REQ-09", "E11-REQ-11", "E11-REQ-12", "E11-REQ-13"]
+invariants = ["INV-1", "INV-2"]
+context = ["Phone/PhoneApp.swift", "SidecarKit/Sources/SidecarKit/ClientSession.swift", "SidecarKit/Sources/SidecarKit/SessionRules.swift", "SidecarKit/Sources/SidecarKit/Pairing.swift", "Host/HostController.swift", "PhoneSimTests/SimulatorCheckUITests.swift", "PhoneSimTests/StandInMac.swift"]
+after = []
+hitl = true
+risk = "low"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The Mac's Away from Home page shows its Tailscale address"
+description = "The Away from Home page that epic-mac-window's story 1 adds shows the Mac's Tailscale address, or says Tailscale is not connected on this Mac, and Overview gains the Away from Home tile, using story 1's rule for telling a Tailscale address apart. The user checks it on the real Mac with Tailscale on, then with Tailscale quit."
+verify = "With Tailscale on, the page shows the same address as the Tailscale app on the Mac and the Overview tile says connected; with Tailscale quit, both say Tailscale is not connected."
+covers = ["E11-REQ-07", "E11-REQ-08", "E11-REQ-10"]
+invariants = ["INV-3"]
+context = ["Host/HostController.swift", "Host/HostApp.swift", "_bmad-output/initiative-duobook-parity/duobook-mac-window.md"]
+after = ["9.1", 1]
+hitl = true
+risk = "low"
+references = ["input — _bmad-output/initiative-duobook-parity/duobook-mac-window.md (Away from Home row)"]
+refine = true

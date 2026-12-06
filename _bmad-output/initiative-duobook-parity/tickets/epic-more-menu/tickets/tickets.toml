@@ -1,0 +1,64 @@
+# Stories of epic-more-menu, in build order. Table order is build order; ids are permanent.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Copy, Paste and Type between phone and Mac"
+description = "The More panel lists every menu item, with items whose epic is not built shown off, and Copy, Paste and Type move text between the phone and the Mac. It adds the clipboard message that epic-screen-privacy's Share clipboard later reuses."
+verify = "On the real phone and Mac, the user selects text on the Mac and taps Copy, then pastes it in a phone app; copies text on the phone and taps Paste into a Mac document; types a sentence with autocorrect in Type and taps Done."
+covers = ["E08-REQ-01", "E08-REQ-02", "E08-REQ-07", "E08-REQ-08", "E08-REQ-09", "E08-REQ-10", "E08-REQ-11", "E08-REQ-12", "E08-REQ-13", "E08-REQ-22", "E08-REQ-23", "E08-REQ-24"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+after = ["1.1"]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+unknown = "How the More panel fits the menu items beside the layout picker, how this story's screens look, and whether the items are reachable folded or flat: waits for the UX design pass (Sally)."
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Send photos, videos and files to the Mac's Downloads"
+description = "Send Photos & Videos or Files asks which kind, sends the picked items with progress, and the Mac saves each one in Downloads. A person allows the Mac app to use Downloads the first time."
+verify = "The user sends two photos and one file from the phone; all three appear in the Mac's Downloads, and a send cut off by unplugging and turning off Wi-Fi reports failure and leaves no partial file."
+covers = ["E08-REQ-14", "E08-REQ-15", "E08-REQ-16", "E08-REQ-17", "E08-REQ-18", "E08-REQ-22", "E08-REQ-23", "E08-REQ-25"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+after = [1]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+unknown = "How the More panel fits the menu items beside the layout picker, how this story's screens look, and whether the items are reachable folded or flat: waits for the UX design pass (Sally)."
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Quality and Ask Siri"
+description = "Quality picks Automatic, High, Balanced or Data saver and the Mac streams at that quality, kept across restarts; Ask Siri starts Siri on the Mac."
+verify = "The user picks Data saver and sees the picture soften, restarts the phone app and finds Data saver still chosen, then taps Ask Siri and Siri opens on the Mac."
+covers = ["E08-REQ-19", "E08-REQ-20", "E08-REQ-21", "E08-REQ-22", "E08-REQ-23"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+after = [2]
+hitl = true
+risk = "medium"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+unknown = "How the More panel fits the menu items beside the layout picker, how this story's screens look, and whether the items are reachable folded or flat: waits for the UX design pass (Sally)."
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Shortcuts to Apps, Dictate, Dictation History and Display"
+description = "The menu's Apps, Dictate, Dictation History and Display items open the app launcher, dictation, its history and the Displays sheet that their own epics add."
+verify = "The user taps each of the four items in the More panel and the matching sheet opens, or dictation starts."
+covers = ["E08-REQ-03", "E08-REQ-04", "E08-REQ-05", "E08-REQ-06", "E08-REQ-07", "E08-REQ-23"]
+context = ["_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+after = [3, "epic-app-launcher", "epic-dictation", "epic-display-choice"]
+hitl = false
+risk = "low"
+references = ["design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md", "design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png"]
+unknown = "How the More panel fits the menu items beside the layout picker, how this story's screens look, and whether the items are reachable folded or flat: waits for the UX design pass (Sally)."
+refine = true

@@ -13,7 +13,7 @@ slug = "epic-desktop-strip"
 title = "The desktop strip shows and switches the phone screen's desktops"
 description = "The user sees and changes the Mac desktop shown on the phone with one tap."
 covers = ["CAP-3"]
-after = [{ epic = 1, needs = "the desktop strip slot in every layout" }]
+after = [{ epic = 1, needs = "layout A's desktop strip slot (stories 1.1 and 1.2)" }]
 
 [[epic]]
 id = 3
@@ -37,7 +37,7 @@ slug = "epic-picture-zoom"
 title = "Zoom in and zoom out magnify the picture on the phone"
 description = "The user enlarges small Mac text on the phone without changing the Mac."
 covers = ["CAP-5"]
-after = [{ epic = 1, needs = "the Zoom magnifier and its pop-out" }, { epic = 4, needs = "the tap-to-screen mapping that All Displays changes" }]
+after = [{ epic = 1, needs = "the Zoom magnifier and its pop-out from its story 2" }, { epic = 4, needs = "the display choice from its story 1" }]
 
 [[epic]]
 id = 6
@@ -85,7 +85,7 @@ slug = "epic-away-from-home"
 title = "The phone reaches the Mac over Tailscale"
 description = "The user uses the Mac from the iPhone Duo away from home."
 covers = ["CAP-11"]
-after = [{ epic = 9, needs = "the window's Away from Home page" }]
+after = [{ epic = 9, needs = "the window's empty Away from Home page from story 9.1, which only story 11.2 needs; story 11.1 waits on nothing" }]
 
 [[epic]]
 id = 12
@@ -93,4 +93,4 @@ slug = "epic-releases"
 title = "Mac app releases ship from GitHub with Check for Updates"
 description = "The user installs and updates the Mac app from GitHub without macOS warnings."
 covers = ["CAP-12"]
-after = [{ epic = 9, needs = "the General page for Check for Updates" }]
+after = [{ epic = 9, needs = "the General page, for story 12.2 only; story 12.1 needs nothing from it" }]
