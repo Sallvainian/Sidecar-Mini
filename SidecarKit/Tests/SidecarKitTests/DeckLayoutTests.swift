@@ -206,7 +206,7 @@ final class DeckLayoutTests: XCTestCase {
     }
 
     /// E01-REQ-19: a room narrower than six 36-pt places shrinks the six evenly, and a deck with
-    /// no room at all gives no negative size.
+    /// no room for them shows none and gives no negative size.
     func testANarrowerDeckShrinksTheSixKeysEvenly() {
         let narrow = DeckLayoutA.frames(deck: CGSize(width: 600, height: 459.5), keyboardHidden: false, extraKeysOpen: true)
         XCTAssertEqual(narrow.desktopSlot, CGRect(x: 220, y: 6, width: 180, height: 40))
@@ -222,11 +222,34 @@ final class DeckLayoutTests: XCTestCase {
 
         for hidden in [false, true] {
             let tiny = DeckLayoutA.frames(deck: CGSize(width: 300, height: 100), keyboardHidden: hidden, extraKeysOpen: true)
-            XCTAssertEqual(tiny.extraKeys.count, 6)
-            XCTAssertTrue(tiny.extraKeys.values.allSatisfy { $0.width == 0 })
+            XCTAssertTrue(tiny.extraKeys.isEmpty)
             XCTAssertGreaterThanOrEqual(tiny.desktops.width, 0)
             XCTAssertGreaterThanOrEqual(tiny.desktops.height, 0)
         }
+    }
+
+    /// E01-REQ-19, PR #2 review of 250d7f4: the folded front screen is 466 pt wide, so with Laptop
+    /// layout "On" and its 16-pt margins the deck is 434 pt wide. That leaves 14 pt for six keys,
+    /// 2 pt each: Extra keys stays off there, and the deck is as with the keys closed.
+    func testADeckWithNoRoomForTheSixKeysShowsNone() {
+        let folded = CGSize(width: 434, height: 323)
+        XCTAssertFalse(DeckLayoutA.hasRoomForExtraKeys(deckWidth: folded.width))
+        for hidden in [false, true] {
+            let open = DeckLayoutA.frames(deck: folded, keyboardHidden: hidden, extraKeysOpen: true)
+            XCTAssertEqual(open.desktopSlot.width, 14)
+            XCTAssertTrue(open.extraKeys.isEmpty, "keys 2 pt wide can be neither drawn nor touched")
+            XCTAssertEqual(open, DeckLayoutA.frames(deck: folded, keyboardHidden: hidden, extraKeysOpen: false))
+            XCTAssertEqual(open.desktops, open.desktopSlot, "the desktops stay in the row")
+        }
+
+        // The unfolded iPhone Duo and the 600-pt deck of the test above have room.
+        XCTAssertTrue(DeckLayoutA.hasRoomForExtraKeys(deckWidth: duo.width))
+        XCTAssertTrue(DeckLayoutA.hasRoomForExtraKeys(deckWidth: 600))
+        // The edge: six places of 18 pt, half the designed 36, beside the row's 420 pt of buttons.
+        XCTAssertTrue(DeckLayoutA.hasRoomForExtraKeys(deckWidth: 528))
+        XCTAssertFalse(DeckLayoutA.hasRoomForExtraKeys(deckWidth: 527.5))
+        XCTAssertEqual(DeckLayoutA.frames(deck: CGSize(width: 528, height: 459.5), keyboardHidden: false, extraKeysOpen: true)
+            .extraKeys[.undo]?.width, 18)
     }
 
     /// E01-REQ-23: an 88 × 38-pt capsule whose right edge is on the Zoom button's left edge, so

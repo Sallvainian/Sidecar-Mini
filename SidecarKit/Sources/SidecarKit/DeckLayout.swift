@@ -90,6 +90,10 @@ public enum ExtraKey: String, CaseIterable, Sendable {
     /// Width of one key's place in layout A's row, in points. Six fit the desktops' 217-pt room.
     public static let slotWidth: CGFloat = 36
 
+    /// The narrowest a key's place in layout A's row may shrink to, half its designed width. A
+    /// row with less room than six of these shows no extra keys: `DeckLayoutA.hasRoomForExtraKeys`.
+    public static let smallestSlotWidth: CGFloat = 18
+
     /// The identifier the simulator check finds the key by.
     public var identifier: String {
         switch self {
@@ -276,10 +280,22 @@ public enum DeckLayoutA {
         return (CGFloat(index) * (rowHeight + keyGap), rowHeight)
     }
 
+    /// Whether a deck this wide has room in the row for the six extra keys, each at least
+    /// `ExtraKey.smallestSlotWidth` wide. The iPhone Duo's folded front screen has not: with
+    /// Laptop layout "On" its deck is at most 434 pt wide, which leaves 14 pt for all six. There
+    /// the Extra keys button stays off, instead of turning blue over keys too thin to draw or
+    /// touch. The design shows no deck on that screen; only "On" puts one there.
+    public static func hasRoomForExtraKeys(deckWidth: CGFloat) -> Bool {
+        let fixed = (buttonsBeforeDesktops + buttonsAfterDesktops).reduce(0) { $0 + $1.slotWidth }
+        return deckWidth - fixed >= ExtraKey.smallestSlotWidth * CGFloat(ExtraKey.allCases.count)
+    }
+
     /// A deck narrower or wider than 637 pt changes only the desktops' room; a shorter one
     /// changes only the trackpad. With `extraKeysOpen` the six extra keys take the desktops' room
-    /// (each narrower if the room is under 216 pt) and the desktops move onto the trackpad.
+    /// (each narrower if the room is under 216 pt) and the desktops move onto the trackpad. On a
+    /// deck without room for the keys (`hasRoomForExtraKeys`) `extraKeysOpen` changes nothing.
     public static func frames(deck: CGSize, keyboardHidden: Bool, extraKeysOpen: Bool = false) -> Frames {
+        let extraKeysOpen = extraKeysOpen && hasRoomForExtraKeys(deckWidth: deck.width)
         let row = CGRect(x: 0, y: topGap, width: deck.width, height: buttonRowHeight)
         var slots: [DeckButton: CGRect] = [:]
         var x: CGFloat = 0

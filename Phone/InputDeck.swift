@@ -60,7 +60,8 @@ struct InputDeck: View {
                 // One UIKit view for the whole deck, placed from `DeckLayoutB.frames` or
                 // `DeckLayoutC.frames`. B and C each get a view of their own.
                 SideButtonDeck(session: session, modifiers: modifiers.state, layout: layout, keysHidden: keysHidden,
-                               swipeEnabled: swipeEnabled, onButtons: onButtons(keysHidden: keysHidden),
+                               swipeEnabled: swipeEnabled,
+                               onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysOpen),
                                extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen,
                                act: act, closeZoomPair: { zoomPairOpen = false })
                     .id(layout)
@@ -83,13 +84,22 @@ struct InputDeck: View {
     /// Layout A: three views placed from `DeckLayoutA.frames`.
     private func rowLayout(deck: CGSize, keysHidden: Bool) -> some View {
         // One source for every size: the rectangles the tests compare with the design.
-        let frames = DeckLayoutA.frames(deck: deck, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
+        // On a deck with no room for the six keys, such as the folded front screen with Laptop
+        // layout "On", Extra keys stays off: no keys, not blue, and a tap on it does nothing. It
+        // is open again, if it was, once the deck is wide enough.
+        let extraKeysFit = DeckLayoutA.hasRoomForExtraKeys(deckWidth: deck.width)
+        let extraKeysShow = extraKeysOpen && extraKeysFit
+        let frames = DeckLayoutA.frames(deck: deck, keyboardHidden: keysHidden, extraKeysOpen: extraKeysShow)
         let row = frames.buttonRow.insetBy(dx: 0, dy: -DeckButtonRowView.touchMargin)
         return ZStack(alignment: .topLeading) {
             DeckButtonRowRepresentable(session: session, modifiers: modifiers.state,
-                                       onButtons: onButtons(keysHidden: keysHidden),
-                                       extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen,
-                                       act: act, closeZoomPair: { zoomPairOpen = false })
+                                       onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysShow),
+                                       extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen,
+                                       act: { button in
+                                           if button == .extraKeys, !extraKeysFit { return }
+                                           act(button)
+                                       },
+                                       closeZoomPair: { zoomPairOpen = false })
                 .frame(width: row.width, height: row.height)
                 .offset(x: row.minX, y: row.minY)
                 // Above the keyboard, so the open Zoom pair's shadow falls on the keys.
@@ -111,11 +121,12 @@ struct InputDeck: View {
         .frame(width: deck.width, height: deck.height, alignment: .topLeading)
     }
 
-    private func onButtons(keysHidden: Bool) -> Set<DeckButton> {
+    /// `extraKeys`: whether the extra keys show, which in layout A also takes room for them.
+    private func onButtons(keysHidden: Bool, extraKeys: Bool) -> Set<DeckButton> {
         var on: Set<DeckButton> = []
         if keysHidden { on.insert(.keyboard) }
         if zoomPairOpen { on.insert(.zoom) }
-        if extraKeysOpen { on.insert(.extraKeys) }
+        if extraKeys { on.insert(.extraKeys) }
         if showsMore { on.insert(.more) }
         return on
     }
