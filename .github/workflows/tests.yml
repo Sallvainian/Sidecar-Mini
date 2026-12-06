@@ -62,9 +62,10 @@ jobs:
     name: Phone app in the iPhone Duo simulator
     # The phone app's side of the device checklist, against a stand-in Mac: connecting, tap and
     # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the buttons not
-    # built yet, the More panel), Disconnect, the background, a stranger without the key, the
-    # "update this device" message, and folding (PhoneSimTests/). The Mac's side and the USB
-    # cable still need the real devices.
+    # built yet, the More panel; layout B's side keys, sizes, touch areas, extra keys and Zoom
+    # pair, and switching between A and B), Disconnect, the background, a stranger without the
+    # key, the "update this device" message, and folding (PhoneSimTests/). The Mac's side and
+    # the USB cable still need the real devices.
     runs-on: xcode-27
     timeout-minutes: 40
     permissions:
@@ -81,7 +82,8 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      # AXe moves the simulator's hinge and turns it for the fold test.
+      # AXe moves the simulator's hinge and turns it for the fold tests, taps its screen at
+      # exact points for layout B's touch areas, and takes the pictures of the deck.
       - name: Install AXe
         run: brew install cameroncooke/axe/axe
 
@@ -116,7 +118,8 @@ jobs:
       #
       # The fold helper is started first, in this same step so it lives as long as the tests:
       # a test runs inside the simulator and cannot start AXe on the Mac, so it asks the helper
-      # to (PhoneSimTests/FoldHelper.swift). Without it the fold test fails.
+      # to (PhoneSimTests/FoldHelper.swift). Without it the tests that fold the simulator or
+      # tap it at exact points fail.
       - name: Run the simulator check
         run: |
           python3 PhoneSimTests/fold-helper.py --udid "$SIM_UDID" --screenshots build/screenshots > build/fold-helper.log 2>&1 &

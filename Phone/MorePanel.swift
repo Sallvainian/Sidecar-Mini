@@ -13,12 +13,9 @@ struct MorePanel: View {
     /// Off on a fresh install; kept when the app restarts.
     @AppStorage(PhoneModel.threeFingerSwipeKey) private var swipeEnabled = false
 
-    /// A value this build doesn't know, or a layout it cannot show yet, counts as layout A:
-    /// that is what the deck draws.
-    private var current: DeckLayoutChoice {
-        let saved = DeckLayoutChoice.saved(savedLayout)
-        return saved.isAvailable ? saved : .a
-    }
+    /// The layout the deck draws: the saved one, or A for a value this build doesn't know or a
+    /// layout it cannot show yet (C).
+    private var current: DeckLayoutChoice { DeckLayoutChoice.shown(savedLayout) }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -77,8 +74,9 @@ struct MorePanel: View {
 
     private var rowColor: Color { Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255) }
 
-    /// One layout's picture with its name. The current one has a blue outline and a tick; a
-    /// layout that is not built yet is drawn faint and ignores taps.
+    /// One layout's picture with its name. The current one has a blue outline and a tick. A tap
+    /// on A or B saves it, which switches the deck at once, and closes the panel; C is not built
+    /// yet, so it is drawn faint and ignores taps.
     private func picture(_ choice: DeckLayoutChoice) -> some View {
         let isCurrent = choice == current
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)

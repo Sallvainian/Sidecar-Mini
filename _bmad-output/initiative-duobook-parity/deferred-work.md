@@ -29,3 +29,11 @@ source_spec: `tickets/epic-laptop-deck/tickets/story-type-and-point-on-layout-a-
 severity: low
 reason: Seen in the simulator screenshot layout-a.png taken on 2026-12-05. The code asks for the symbol "face.smiling"; why iOS 27.2 draws it filled was not found in the time left, so no fix was guessed.
 status: open
+
+### DW-5: Layout B's six simulator tests have been compiled and never run, so everything they alone prove about layout B is unverified until GitHub runs the simulator check.
+origin: spec-deferred 2df6b0e227d1
+location: PhoneSimTests/SimulatorCheckUITests.swift:730
+source_spec: `tickets/epic-laptop-deck/tickets/story-layout-b-buttons-beside-the-trackpad-plan.md`
+severity: medium
+reason: By the ticket's Decision of 2026-12-05 no simulator test runs on this Mac. Unproven until then: E01-REQ-10, -12, -13, -16, -17, -21, -24, -25, -27, -28, -29, -35 and the on-screen half of -06, -18, -19, -20, -23; that is all of Phone/SideButtonDeck.swift, the layout B path of Phone/DeckButtonRow.swift and the layout switch in Phone/InputDeck.swift. Three things the new tests rest on that reading cannot settle: whether AXe's tap points match the test's points once the simulator is turned (the test checks this first with a tap on key h); whether the test can read the picture AXe saves on the Mac's disk; whether that picture covers exactly the app's window. Settled by the first run of the job "Phone app in the iPhone Duo simulator" that includes this change: the six tests named testLayoutB… pass, and the older tests still do. (declared severity: medium (unverified))
+status: open

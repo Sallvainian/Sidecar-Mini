@@ -14,6 +14,11 @@ import UIKit.UIGestureRecognizerSubclass
 /// act as keys that send only their own shortcut. The Zoom pair is a capsule over Emoji and
 /// Displays: it takes every touch that lands on it, and a touch anywhere else closes it without
 /// losing that touch.
+///
+/// The same view also draws layout B, where it lies over the whole deck: the ten buttons are
+/// keys in a column on each side of the trackpad, and the six extra keys and the Zoom pair are on
+/// the trackpad. There it takes only the touches that land on one of those and lets every other
+/// touch through to the keyboard or trackpad beneath. The touch rules are the same in both.
 final class DeckButtonRowView: UIView {
     var onKey: ((KeyEvent) -> Void)?
     /// A button that acts on lift was tapped: Keyboard, Emoji, Zoom, Extra keys or More.
@@ -42,20 +47,25 @@ final class DeckButtonRowView: UIView {
     var zoomPairOpen = false {
         didSet { zoomPair.isHidden = !zoomPairOpen }
     }
+    /// Layout B only: whether the keys are hidden, which puts the six extra keys at the top of
+    /// the big trackpad.
+    var keysHidden = false {
+        didSet {
+            guard keysHidden != oldValue else { return }
+            setNeedsLayout()
+        }
+    }
     let modifiers: ModifierState
+    /// Layout A's row, or layout B's columns over the whole deck.
+    let layout: DeckLayoutChoice
 
     /// The row is drawn this far inside the view at the top and bottom, so a touch in the gap
     /// above or below a button still belongs to it.
     static let touchMargin: CGFloat = 3
 
-    /// What a finger landed on.
-    private enum Target: Equatable {
-        case button(DeckButton)
-        case extraKey(ExtraKey)
-        /// The open Zoom pair. Zoom out and zoom in are "off", so the touch does nothing; it
-        /// belongs to the pair so that Emoji and Displays under it get nothing either.
-        case zoomPair
-    }
+    /// What a finger landed on. The open Zoom pair's buttons are "off", so a touch on it does
+    /// nothing; it belongs to the pair so that Emoji and Displays under it get nothing either.
+    private typealias Target = DeckTarget
 
     private struct TouchState {
         let target: Target
@@ -71,18 +81,21 @@ final class DeckButtonRowView: UIView {
     private let haptics = UIImpactFeedbackGenerator(style: .light)
     private let touchDowns = TouchDownObserver()
 
-    init(modifiers: ModifierState) {
+    init(modifiers: ModifierState, layout: DeckLayoutChoice = .a) {
         self.modifiers = modifiers
+        self.layout = layout
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
+        // In layout B a button or extra key is drawn as a key that fills its frame.
+        let asKeys = layout == .b
         for button in DeckButton.allCases {
-            let view = DeckButtonView(button: button)
+            let view = DeckButtonView(button: button, fillsFrame: asKeys)
             views[button] = view
             addSubview(view)
         }
         for key in ExtraKey.allCases {
-            let view = ExtraKeyView(key: key)
+            let view = ExtraKeyView(key: key, fillsFrame: asKeys)
             view.isHidden = true
             extraViews[key] = view
             addSubview(view)
@@ -96,8 +109,26 @@ final class DeckButtonRowView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Layout B's rectangles for the deck this view covers.
+    private var sideFrames: DeckLayoutB.Frames {
+        DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        if layout == .b {
+            // The view covers the whole deck, so the design's rectangles are used as they are.
+            let frames = sideFrames
+            for (button, view) in views { view.frame = frames.buttons[button] ?? .zero }
+            for (key, view) in extraViews {
+                guard let frame = frames.extraKeys[key] else { continue }
+                view.frame = frame
+            }
+            let pair = frames.zoomPair
+            zoomPair.frame = pair.capsule
+            zoomPair.layout(pair.buttons.mapValues { $0.offsetBy(dx: -pair.capsule.minX, dy: -pair.capsule.minY) })
+            return
+        }
         // The same rectangles the tests compare with the design; only the row's own top differs.
         let frames = DeckLayoutA.frames(deck: CGSize(width: bounds.width, height: 0), keyboardHidden: false,
                                         extraKeysOpen: extraKeysOpen)
@@ -130,7 +161,10 @@ final class DeckButtonRowView: UIView {
     /// What the point is on, counting the gap above and below each place. The open Zoom pair
     /// comes first: it lies over Emoji and Displays, and the whole height of the row at the
     /// capsule belongs to it, so no strip above or below it reaches the buttons underneath.
+    ///
+    /// In layout B the rule is `DeckLayoutB.Frames.target`, which the package's tests prove.
     private func target(at point: CGPoint) -> Target? {
+        if layout == .b { return sideFrames.target(at: point, zoomPairOpen: zoomPairOpen) }
         func holds(_ view: UIView) -> Bool {
             !view.isHidden && view.frame.insetBy(dx: 0, dy: -Self.touchMargin).contains(point)
         }
@@ -138,6 +172,14 @@ final class DeckButtonRowView: UIView {
         if let key = extraViews.first(where: { holds($0.value) })?.key { return .extraKey(key) }
         if let button = views.first(where: { holds($0.value) })?.key { return .button(button) }
         return nil
+    }
+
+    /// In layout B the view lies over the keyboard and the trackpad, so it takes a touch only
+    /// where a button, an extra key or the open Zoom pair is; any other touch goes to the view
+    /// beneath. Layout A's row takes every touch inside it, as before.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard layout == .b else { return super.point(inside: point, with: event) }
+        return target(at: point) != nil
     }
 
     /// Every touch-down in the window passes here before its own view gets it. While the Zoom
@@ -291,9 +333,11 @@ private final class TouchDownObserver: UIGestureRecognizer {
 }
 
 /// One button of the row. Its frame is its whole place in the row (40 or 50 pt wide); the shape
-/// drawn inside is a 36-pt circle, or a 46 × 34-pt key for esc and tab.
+/// drawn inside is a 36-pt circle, or a 46 × 34-pt key for esc and tab. With `fillsFrame`
+/// (layout B) the button is a key that fills its frame, 44 × 40 pt on the iPhone Duo.
 private final class DeckButtonView: UIView {
     let button: DeckButton
+    let fillsFrame: Bool
     var isPressed = false { didSet { updateAppearance() } }
     var isOn = false { didSet { updateAppearance() } }
 
@@ -306,8 +350,9 @@ private final class DeckButtonView: UIView {
         return false
     }
 
-    init(button: DeckButton) {
+    init(button: DeckButton, fillsFrame: Bool = false) {
         self.button = button
+        self.fillsFrame = fillsFrame
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isAccessibilityElement = true
@@ -351,6 +396,13 @@ private final class DeckButtonView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if fillsFrame {
+            shape.frame = bounds
+            shape.layer.cornerRadius = 8
+            icon.frame = shape.bounds
+            label.frame = shape.bounds
+            return
+        }
         let size = isKey ? CGSize(width: 46, height: 34) : CGSize(width: 36, height: 36)
         shape.frame = CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
                              width: size.width, height: size.height)
@@ -376,16 +428,19 @@ private final class DeckButtonView: UIView {
 }
 
 /// One of the six extra keys. Its frame is its whole place in the row (36 pt wide on the iPhone
-/// Duo); the key drawn inside is 32 × 34 pt.
+/// Duo); the key drawn inside is 32 × 34 pt. With `fillsFrame` (layout B, on the trackpad) the
+/// key fills its frame, 44 × 36 pt on the iPhone Duo.
 private final class ExtraKeyView: UIView {
     let key: ExtraKey
+    let fillsFrame: Bool
     var isPressed = false { didSet { updateAppearance() } }
 
     private let shape = UIView()
     private let icon = UIImageView()
 
-    init(key: ExtraKey) {
+    init(key: ExtraKey, fillsFrame: Bool = false) {
         self.key = key
+        self.fillsFrame = fillsFrame
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isAccessibilityElement = true
@@ -420,6 +475,11 @@ private final class ExtraKeyView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if fillsFrame {
+            shape.frame = bounds
+            icon.frame = shape.bounds
+            return
+        }
         // 2 pt free on each side of the key; a narrower place gives a narrower key.
         let size = CGSize(width: max(0, min(32, bounds.width - 4)), height: min(34, bounds.height))
         shape.frame = CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
@@ -432,8 +492,9 @@ private final class ExtraKeyView: UIView {
     }
 }
 
-/// The capsule the Zoom button opens over Emoji and Displays, with zoom out on its left half and
-/// zoom in on its right. Both are drawn "off" until a later change gives them something to do.
+/// The capsule the Zoom button opens over Emoji and Displays (layout A) or over the trackpad's
+/// right edge (layout B), with zoom out on its left half and zoom in on its right. Both are
+/// drawn "off" until a later change gives them something to do.
 private final class ZoomPairView: UIView {
     private var buttons: [ZoomButton: UIImageView] = [:]
 

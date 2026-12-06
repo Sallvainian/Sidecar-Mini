@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Folds and turns the iPhone Duo simulator from a test, through AXe.
+/// Folds, turns and taps the iPhone Duo simulator from a test, through AXe.
 ///
 /// AXe runs on the Mac and a test runs inside the simulator, so the test cannot start it. The two
 /// take turns through `PhoneSimTests/fold-helper.py`, which must be running on the Mac: the test
@@ -38,6 +38,13 @@ enum FoldHelper {
     @discardableResult
     static func screenshot(_ name: String) throws -> String {
         try ask("screenshot \(name)")
+    }
+
+    /// Has AXe tap the simulator's screen at one exact point, in points. A tap by the test itself
+    /// goes to an element; this one goes to a place, such as the gap beside a key.
+    static func tap(_ point: CGPoint) throws {
+        try ask(String(format: "tap %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(point.x), Double(point.y)))
     }
 
     /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).

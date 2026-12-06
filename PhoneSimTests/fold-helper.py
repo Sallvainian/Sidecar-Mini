@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Folds and turns the iPhone Duo simulator for the simulator check.
+"""Folds, turns and taps the iPhone Duo simulator for the simulator check.
 
 The check (PhoneSimTests/SimulatorCheckUITests.swift) runs inside the simulator and cannot run a
-program on the Mac. AXe, the tool that moves the simulator's hinge, runs on the Mac. This helper
-sits between them: it listens on the Mac's own loopback address, which the simulator shares, and
-runs one AXe command for each line the test sends (PhoneSimTests/FoldHelper.swift).
+program on the Mac. AXe, the tool that moves the simulator's hinge and taps its screen at an exact
+point, runs on the Mac. This helper sits between them: it listens on the Mac's own loopback
+address, which the simulator shares, and runs one AXe command for each line the test sends
+(PhoneSimTests/FoldHelper.swift).
 
     python3 PhoneSimTests/fold-helper.py --udid <the simulator's UDID>
 
@@ -14,6 +15,7 @@ Lines it understands, and what it runs:
     hinge <closed|open|0-180>    axe hinge set <angle> --udid <UDID> --verbose
     rotate <left|right>          axe rotate <direction> --udid <UDID> --verbose
     displays                     axe displays --udid <UDID> --verbose
+    tap <x> <y>                  axe tap -x <x> -y <y> --udid <UDID> --verbose
     screenshot <name>            axe screenshot --udid <UDID> --output <folder>/<name>.png
 
 It answers each with one line: "ok", then what AXe printed (JSON, on one line), or "error" and
@@ -50,6 +52,9 @@ def axe_arguments(words):
         return ["rotate", words[1]]
     if words == ["displays"]:
         return ["displays"]
+    # A point on the screen, in points: digits with an optional decimal part, nothing else.
+    if len(words) == 3 and words[0] == "tap" and all(re.fullmatch(r"\d{1,4}(\.\d{1,3})?", word) for word in words[1:]):
+        return ["tap", "-x", words[1], "-y", words[2]]
     return None
 
 
