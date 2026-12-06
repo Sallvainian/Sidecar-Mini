@@ -17,7 +17,7 @@ risk: high
 
 ## Description
 
-The Mac reports the desktops of the screen the phone shows, and the strip draws them in the slot laptop deck stories 1.1 and 1.2 leave, marks the current one and follows every change. Story 2 switches desktops from this list. No person checks it: the simulator check proves the phone's drawing against a stand-in Mac, and the Mac-connected simulator check (the iPhone Duo simulator on this Mac, connected to the real Mac app) proves the Mac's reading against desktops a script sets up, because the stand-in Mac has no real desktops.
+The Mac reports the desktops of the screen the phone shows, and the strip draws them in the slot laptop deck stories 1.1 and 1.2 leave, marks the current one and follows every change. Story 2 switches desktops from this list. No person checks it and no check uses the user's Mac: SidecarKit tests prove the Mac's rules for picking and sending the list, and the GitHub simulator check proves the phone's drawing against a stand-in Mac. Reading real desktops from macOS is untested; the user tries it himself.
 
 ## Requirements
 
@@ -49,33 +49,35 @@ The Mac reports the desktops of the screen the phone shows, and the strip draws 
 - Must not change: the strip's space stays empty, and nothing else moves, until the Mac reports its desktops (E01-REQ-18).
 - Must not change: every existing message code and layout.
 - Must not change: a touch that starts on the trackpad outside the strip stays a trackpad touch.
-- Must not change: the Mac-connected simulator check leaves the Mac's desktops and wallpapers as it found them.
 
 ## Verification
 
-Every check runs without a person, and none uses the real iPhone. "Mac-connected simulator check" means the iPhone Duo simulator on this Mac, connected over Wi-Fi to the real Mac app on the same Mac: the simulator test runner and AXe tap and read the phone app and take screenshots, while a script sets up the Mac and reads the Mac app's log. It runs on this Mac, not on GitHub, because it needs the real Mac app and its Screen Recording permission. "Simulator check" means `PhoneSimTests` against the stand-in Mac, run by GitHub on every change.
+Only logic tests run: SidecarKit `swift test` and the GitHub simulator check (`PhoneSimTests` against the stand-in Mac, run on GitHub, never on this Mac). No check uses the real Mac app or the user's Mac. The Mac's decisions move into SidecarKit so `swift test` can run them: the rule that turns macOS's description of its desktops into the list for the phone, the rule that decides when to send a new list, and the check for missing private functions. The Mac app only reads macOS and calls them.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E02-REQ-01, 06, 07, 08 | The script makes 4 desktops on the phone's screen (Mission Control, through System Events), gives each its own plain-colour wallpaper, and makes desktop 2 current (Control-arrow presses with the pointer on the phone's screen) | The simulator test finds exactly `desktop-1` to `desktop-4` in A's row, in order; `desktop-2` is labelled "Desktop 2, current", the others "Desktop N"; the count matches macOS's own Spaces record for that display | Mac-connected simulator check |
+| E02-REQ-01 | Recorded description of a Mac's desktops: the phone's screen has 4 desktops, desktop 2 current; the built-in screen has 3, on a different one | The list rule returns the phone screen's 4 desktops, in order, desktop 2 marked current; nothing from the built-in screen | `swift test` |
+| E02-REQ-02 | The list rule's last list and a new one: a desktop added, one moved, one removed, the current one changed, and one unchanged | The send rule sends a new list for each of the four changes and nothing for the unchanged one; against a test clock it sends no later than 1 s after macOS signals a change | `swift test` |
+| E02-REQ-03, 04, 05, 09 | Recorded descriptions: the phone mirroring the main display; one shared list ("Displays have separate Spaces" off); a list holding a full-screen app; a full-screen app current | The mirrored display's list; the shared list; no entry for the full-screen app; no desktop marked current | `swift test` |
+| E02-REQ-01, 06, 07, 08, 19 | Stand-in Mac sends 4 desktops, desktop 2 current | `desktop-1` to `desktop-4` in A's row, in order; desktop 2 labelled "Desktop 2, current", the others "Desktop N" | Simulator check |
 | E02-REQ-07, 08 (colours) | Stand-in Mac sends 4 desktops, desktop 2 current | Pixels sampled from a screenshot inside each tile: desktop 2 is iOS system blue with a pill, the others the dark grey DESIGN.md gives, with no text. Stand-in for "looks right": it checks colour and place, not taste | Simulator check |
-| E02-REQ-02 | The script adds a desktop, moves it to another place (scripted mouse drag in Mission Control), removes it, then presses Control-Right | The Mac app's log shows a new desktop list sent within 1 s of each scripted change (time stamps compared); the simulator test sees 5 tiles, the new order, 4 tiles, then the current label move | Mac-connected simulator check |
-| E02-REQ-03 | A small Swift script on the Mac mirrors the phone's display onto the main display; the Mac app follows it as it follows the same change made in System Settings | The tiles the simulator test reads match the main display's desktops in macOS's Spaces record | Mac-connected simulator check |
-| E02-REQ-03, 04, 05 (rule) | Recorded descriptions of a Mac's desktops: one list per screen; a mirrored display; one shared list ("Displays have separate Spaces" off); a list holding a full-screen app | The rule that picks the list, kept in SidecarKit, returns the phone screen's list, the mirrored display's list, the shared list, and leaves the full-screen app out | `swift test` |
-| E02-REQ-04 (real Mac) | Stand-in only: turning "Displays have separate Spaces" off takes logging out, which would end the run | The SidecarKit test of the rule above stands in; the real Mac with the setting off is not checked | `swift test` (stand-in) |
-| E02-REQ-05, 09 | The script moves a TextEdit window onto the phone's screen and makes it full screen (System Events) | The simulator test finds the same tiles as before, and none labelled current | Mac-connected simulator check |
+| E02-REQ-02 (phone) | Stand-in Mac sends 5 desktops, then a new order, then 4, then a new current one | The strip shows 5 tiles, the new order, 4 tiles, then the current label on the new one | Simulator check |
+| E02-REQ-09 (phone) | Stand-in Mac sends 4 desktops with none current | Every tile grey; no pill | Simulator check |
 | E02-REQ-06 | Extra keys opened in layout A | Tiles move to the top of the trackpad | Simulator check |
 | E02-REQ-10 | Stand-in Mac sends one desktop, current | Only the "Desktop 1" pill shows | Simulator check |
 | E02-REQ-11, 12 | Stand-in Mac sends 16 desktops, desktop 14 current, then makes desktop 3 current | `desktop-14`, then `desktop-3`, lies inside the strip's frame; a swipe scrolls the strip; screenshot pixels at the hidden edge are darker than the same tile colour mid-strip (the fade) | Simulator check |
 | E02-REQ-13 | The test slides a finger that starts on the strip | The strip's visible tiles change; the stand-in Mac records no pointer movement during the slide | Simulator check |
-| E02-REQ-14 | Private function reported missing | No tiles; the phone stays connected | `swift test` of the Mac's check, kept in SidecarKit, with the function reported missing |
+| E02-REQ-14 | Private function reported missing | No list is sent; the session stays connected | `swift test` of the missing-function check |
 | E02-REQ-18 | Stand-in Mac sends 4 desktops, desktop 2 current | Labels "Desktop 3" and "Desktop 2, current"; identifiers `desktop-1` to `desktop-4` | Simulator check |
-| E02-REQ-19 | Stand-in Mac sends 4 desktops, desktop 2 current | Check finds `desktop-1` to `desktop-4` with desktop 2 current | Simulator check on GitHub |
 | INV-1 | New desktop-list message | SidecarKit tests encode and decode it; existing codes unchanged | `swift test` |
-| INV-3 | The Mac app starts | Its log names each private function the strip uses as found at runtime; the step fails if one is missing | Mac-connected simulator check |
-| Beyond the criteria (high risk) | The script puts the Mac's built-in screen on a different desktop from the phone's screen | The tiles match the phone's screen in macOS's Spaces record, and a screenshot of the Mac picture in the simulator shows the current tile's wallpaper colour | Mac-connected simulator check |
 
-Verify: The Mac-connected simulator check makes 4 desktops on the phone's screen by script and finds 4 tiles with "Desktop 2, current"; a desktop added by script adds a tile, and a scripted Control-Right moves the current label, each sent within 1 s by the Mac's log.
+Untested: the user tries this himself (only the real Mac shows it):
+- The Mac app reads the real desktops of the phone's screen, and the private Apple functions it needs are present on this macOS (INV-3).
+- Adding, moving, removing or switching a desktop on the Mac updates the strip within 1 s.
+- Mirroring, "Displays have separate Spaces" off, and a full-screen app on the phone's screen give the right tiles on the real Mac.
+- With the built-in screen on a different desktop, the strip shows the phone screen's desktops.
+
+Verify: `swift test` turns recorded Mac desktop descriptions into the phone screen's list, in order, current marked, full-screen apps left out, and sends a new list for each change; the GitHub simulator check shows 4 tiles with "Desktop 2, current" for the stand-in Mac's list and follows its changes. Reading real Mac desktops is untested.
 
 ## References
 
@@ -91,12 +93,8 @@ Verify: The Mac-connected simulator check makes 4 desktops on the phone's screen
 
 ## Notes
 
-- Check beyond the criteria (high risk): with the Mac's built-in screen on a different desktop from the phone's screen, the strip shows the phone screen's desktops, not the built-in screen's.
+- Check beyond the criteria (high risk): with the Mac's built-in screen on a different desktop from the phone's screen, the strip shows the phone screen's desktops, not the built-in screen's; the list rule's `swift test` covers the logic, the real Mac is in Untested.
 - Decision (2026-12-05): Until story 2, the tiles show "off" and ignore taps, as EXPERIENCE.md (Every deck button, State Patterns) gives for unwired tiles; the strip still scrolls (E02-REQ-13) (user).
 - Decision (2026-12-05): Laptop deck stories 1.3 and 1.4 place the strip's space in layouts B and C; it works with or without tiles, so no ordering link (user; epic Boundaries).
 - Decision (2026-12-05): No person checks this story; hitl is false and every check above is automated (initiative Notes, Decision 2026-12-05 "No story needs a person"). Colours are checked by sampled pixels as a stand-in for how the strip looks, and "Displays have separate Spaces" off by a SidecarKit test as a stand-in, because changing it needs logging out.
-- Assumption: The terminal running the check already has the Accessibility permission the existing typing steps need; the scripted Mission Control, Control-arrow and full-screen steps need it too.
-- Assumption: UNVERIFIED that System Events can add, move and remove desktops in Mission Control and set a wallpaper per desktop on this macOS; if not, the build uses another scripted route and says which.
-- Assumption: UNVERIFIED that macOS's Spaces record (the com.apple.spaces settings) updates within the run's waits; the wallpaper colour seen in the simulator is the second witness.
-- Decision (2026-12-05): No check uses the real iPhone: every check that ran on it now runs as the Mac-connected simulator check; the Mac-side scripts stay, and no check here needs the USB cable (initiative Notes, Decision 2026-12-05 "no check uses the real iPhone"). Nothing in this story needs a part only a real phone has.
-- Assumption: UNVERIFIED that the simulator app can pair with and connect to the real Mac app on the same Mac; the first story that needs it proves it (initiative Notes).
+- Decision (2026-12-05): No test uses the user's Mac: every scripted Mac check and simulator-to-real-Mac check is gone; the Mac's list, send and missing-function rules move into SidecarKit for `swift test`, the phone side stays in the GitHub simulator check, and what only the real Mac shows is listed under Untested for the user to try (initiative Notes, Decision 2026-12-05 "no test uses the user's Mac"). This replaces the earlier Decision that moved the checks to a simulator connected to the real Mac app.

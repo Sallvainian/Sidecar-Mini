@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live pictures where Built-in Display mirrors the Mac's main screen and External Display makes it an extra screen again, with All Displays "off" for now. The sheet and the Mac menu always show the same choice, and the local simulator check proves it with the iPhone Duo simulator and the real Mac app on this Mac.
+The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live pictures where Built-in Display mirrors the Mac's main screen and External Display makes it an extra screen again, with All Displays "off" for now. The sheet and the Mac menu always show the same choice, and logic tests plus the GitHub simulator check prove it; what only the real Mac shows is left for the user to try.
 
 ## Requirements
 
@@ -61,22 +61,32 @@ The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E04-REQ-01, 02, 17, 18 | Simulator: tap the Displays button | Sheet opens; three choices with their identifiers; All Displays "off"; Displays button reports selected | Simulator check |
+| E04-REQ-01, 02, 17, 18 | Simulator: tap the Displays button | Sheet opens; three choices with their identifiers and VoiceOver names; All Displays "off"; Displays button reports selected | Simulator check |
+| E04-REQ-02 | Simulator: tap the "off" All Displays choice | Stand-in Mac receives no choice | Simulator check |
 | E04-REQ-05, 18 | Simulator: tap Built-in Display, then External Display | Stand-in Mac records each choice; sheet stays open | Simulator check |
 | E04-REQ-06 | Simulator: tap Done, then swipe the reopened sheet down | Sheet closes; stand-in Mac receives no new choice | Simulator check |
+| E04-REQ-03 | Simulator: open the sheet, then tap Done | Stand-in Mac records a request to start sheet pictures, then one to stop them | Simulator check |
+| E04-REQ-03 | Simulator: stand-in Mac sends a picture for each choice while the sheet is open | Each choice shows a picture | Simulator check |
 | E04-REQ-14 | Simulator: phone connects to a stand-in Mac that reports Built-in Display | Built-in Display outlined when the sheet opens | Simulator check |
-| E04-REQ-04, 14, 18 | Simulator: stand-in Mac reports External Display | External Display outlined in blue | Simulator check |
+| E04-REQ-04, 14, 18 | Simulator: with the sheet open, stand-in Mac reports External Display | External Display outlined in blue and reported selected within 2 s | Simulator check |
 | E04-REQ-04 | Simulator: stand-in Mac reports nothing | No choice outlined | Simulator check |
-| E04-REQ-03 | Local simulator check, the simulator folded into the laptop pose with AXe: open the sheet for 10 s, then tap Done | The Mac app's log shows a picture of the main display and of the phone's screen sent at least every 2 s while the sheet is open, and none from 3 s after Done | Local simulator check (a script reads the Mac log) |
-| E04-REQ-05, 07 | Local simulator check: the recording window draws a coloured marker on the main display; the simulator test taps Built-in Display | Within 2 s of the tap, a script on the Mac finds the phone's display mirroring the main display (macOS's display mirroring query), and the simulator's screenshot shows the marker at the matching place | Local simulator check with a scripted Mac check |
-| E04-REQ-05, 08 | Local simulator check: the simulator test taps External Display | Within 2 s, the phone's display is a separate screen again, the recording window lands on it, and the simulator's screenshot shows the recording window's colour | Local simulator check with a scripted Mac check |
-| E04-REQ-14 | Local simulator check: a Mac UI test picks Use As › Mirror of Main Display in the Mac menu while the sheet is open | The simulator test finds Built-in Display reported selected within 2 s | Local simulator check with a Mac UI test |
-| E04-REQ-14 | Local simulator check: the simulator test picks External Display | The Mac UI test reads Use As › Extended Display as the checked item | Local simulator check with a Mac UI test |
-| E04-REQ-14 | Stand-in for System Settings: with the sheet open, a script on the Mac sets the phone's display to mirror the main display through macOS's display-configuration call, the setting System Settings changes, outside the Mac app | The simulator test finds Built-in Display reported selected within 2 s | Scripted Mac check inside the local simulator check; clicking in System Settings itself is not tested |
-| E04-REQ-15 | Local simulator check: pick Built-in Display; a script ends the Mac app and opens it again; the simulator test reconnects | The script finds the phone's display mirroring the main display, and the simulator test finds Built-in Display reported selected | Local simulator check with a scripted Mac check |
-| E04-REQ-16 | Choice cannot be applied | Previous choice stays applied and outlined | Unit test of the choice rule in SidecarKit |
+| E04-REQ-16 | Simulator: tap Built-in Display; stand-in Mac reports External Display is still applied | External Display stays outlined | Simulator check |
+| INV-1, E04-REQ-03, 14 | Each new message (pick a choice, current choice, start and stop sheet pictures, sheet picture) | Encodes and decodes back unchanged; an older build skips the new codes | Unit test of Wire in SidecarKit |
+| E04-REQ-05, 07, 08, 16 | Current choice, a pick, and whether the Mac could apply it | New current choice: the pick on success, the previous choice on failure | Unit test of the choice rule in SidecarKit |
+| E04-REQ-14 | The phone's display found mirroring the main display, or not, after a change from outside the app | Choice reads Built-in Display, or External Display | Unit test of the choice rule in SidecarKit |
+| E04-REQ-14 | Each choice | The matching Mac menu "Use As" item (Built-in → Mirror of Main Display, External → Extended Display), and back | Unit test of the choice rule in SidecarKit |
+| E04-REQ-15 | A saved choice (Built-in, External, or none) on a new connection or app start | The choice to apply; none falls back to today's saved Mirror setting | Unit test of the choice rule in SidecarKit |
+| E04-REQ-03 | Sheet open or closed, and the time since the last picture, on a fake clock | Pictures due at least every 2 s while open; none once closed | Unit test of the picture timing rule in SidecarKit |
 
-Verify: The local simulator check on this Mac, with the iPhone Duo simulator folded into the laptop pose by AXe and connected to the real Mac app, taps Displays, picks Built-in Display, then External Display: a script on the Mac measures each change of mirroring within two seconds, the simulator's screenshot shows the main display's marker then the recording window, and a Mac UI test reads "Use As" following; then the Mac UI test picks Mirror of Main Display in the Mac menu and the simulator test finds Built-in Display selected within two seconds.
+**Untested: the user tries this himself** (only the real Mac shows these):
+
+- E04-REQ-05, 07, 08: the Mac really switches the phone's screen to a mirror of the main display, and back to an extra screen, within 2 s.
+- E04-REQ-03: the sheet pictures really show the Mac's main display and the phone's screen, and keep up while the sheet is open.
+- E04-REQ-14: the Mac menu's "Use As" follows a pick in the sheet, and a change in the Mac menu or in System Settings moves the sheet's outline within 2 s.
+- E04-REQ-15: the choice is applied again after a reconnect and after the Mac app restarts.
+- The sheet and Displays button in laptop pose on the real iPhone Duo hinge.
+
+Verify: `swift test` passes the Wire, choice-rule and picture-timing tests in SidecarKit, both compile checks pass, and the GitHub simulator check opens the sheet with the Displays button, picks Built-in Display then External Display with the stand-in Mac recording each, and moves the outline when the stand-in Mac reports a choice.
 
 ## References
 
@@ -93,7 +103,5 @@ Verify: The local simulator check on this Mac, with the iPhone Duo simulator fol
 
 - Assumption: UNVERIFIED how often the sheet's pictures should refresh; this story uses every two seconds or faster to keep E04-REQ-05's limit.
 - Decision (2026-12-05): Risk medium (user agreed): a wrong build changes the Mac's screen setup, which the Mac menu can undo.
-- Decision (2026-12-05): No step needs a person, per the initiative's Decision of 2026-12-05 ("No story needs a person"): hitl = false, and every check is a SidecarKit test, the GitHub simulator check, the device check on the real Mac and iPhone Duo (DeviceCheck/run.py with PhoneUITests and the recording window DeviceCheck/probe.swift), a Mac UI test or a scripted Mac check (user; the real-iPhone part is replaced by the next Decision). Screen capture and mirroring cannot run in the simulator against a stand-in Mac, so they are proven on the real Mac app (see the next Decision). Stand-ins, said plainly: the simulator folded by AXe instead of a bent phone; a script changes mirroring the way System Settings does instead of clicking System Settings; the simulator's screenshot showing a marker drawn on the Mac stands in for "the phone shows the main screen".
-- Assumption: The Mac menu is clicked by a Mac UI test (XCUITest on macOS) that drives the already running, signed Mac app by its bundle identifier, never rebuilding it unsigned; its one-time setup, letting UI tests run without a password prompt (`sudo automationmodetool enable-automationmode-without-authentication`), is done by the build agent. UNVERIFIED that this needs no person on this Mac; if it does, the build reports the menu rows as not run.
-- Decision (2026-12-05): No check uses the real iPhone, per the initiative's Decision of 2026-12-05 ("no check uses the real iPhone"): every check that used the real iPhone through DeviceCheck/run.py now runs as the local simulator check: the iPhone Duo simulator on this Mac, connected to the real Mac app on the same Mac over Wi-Fi, driven by the simulator test runner and AXe, while scripts on the Mac read the Mac app's log, the recording window (DeviceCheck/probe.swift) and the Mac's display state as before. It runs on this Mac, not on GitHub, because it needs the real Mac app and its Screen Recording permission. No check here needs the USB cable, and none ever added the "ignore the cable" setting. Phone screenshots come from the simulator. The laptop pose comes from folding the simulator with AXe (`axe hinge set`), so the real hinge sensor is not tested here. Hitl stays false (user).
-- Assumption: UNVERIFIED that the simulator app can pair with and connect to the real Mac app (initiative Decision); if no earlier story has proven it, this story proves it first, before its other local simulator checks.
+- Decision (2026-12-05): No step needs a person; hitl = false (initiative Decision of 2026-12-05, "No story needs a person").
+- Decision (2026-12-05): No test uses the user's Mac, per the initiative's Decision of 2026-12-05 ("no test uses the user's Mac"; it replaces the device check, local simulator check, Mac UI test and scripted Mac checks named in earlier Decisions): every check row that drove the real Mac app, read its log or display state, or connected the simulator to it is deleted. What remains is SidecarKit `swift test`, the compile checks and the GitHub simulator check against the stand-in Mac. The choice decisions (what a pick, a failure, an outside mirroring change or a saved setting makes the current choice, which Mac menu item matches a choice, when sheet pictures are due) move into SidecarKit so they can be unit tested; behaviour only the real Mac shows is listed under "Untested: the user tries this himself". hitl stays false and refined stays true (user).

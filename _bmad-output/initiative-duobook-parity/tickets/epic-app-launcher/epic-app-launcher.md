@@ -9,7 +9,10 @@ sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
   - _bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg
   - _bmad-output/initiative-duobook-parity/local/duobook-findings.md
-companions: []
+companions:
+  - _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/ux-epic-app-launcher.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/EXPERIENCE.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/DESIGN.md
 after: []
 refined: true
 risk: medium
@@ -69,7 +72,7 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Open a Mac app from the phone: Apps button, the sheet with the starting My Apps and All Apps from the Mac, search, a tap that opens the app on the phone's screen, the no-answer and couldn't-open messages, checks updated; a local check opens apps on the real Mac from the iPhone Duo simulator and measures where their windows land | E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-06, E06-REQ-07, E06-REQ-08, E06-REQ-09, E06-REQ-10, E06-REQ-11, E06-REQ-13, E06-REQ-14, E06-REQ-15, E06-REQ-16, E06-REQ-22, E06-REQ-23, E06-REQ-24, E06-REQ-25 | INV-1, INV-2, INV-3 | — |
+| **S1** | Open a Mac app from the phone: Apps button, the sheet with the starting My Apps and All Apps from the Mac, search, a tap that opens the app on the phone's screen, the no-answer and couldn't-open messages, checks updated; the Mac-side rules (which apps, target screen, window placement, open result) moved into SidecarKit and tested there; real opening on the Mac left for the user to try | E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-06, E06-REQ-07, E06-REQ-08, E06-REQ-09, E06-REQ-10, E06-REQ-11, E06-REQ-13, E06-REQ-14, E06-REQ-15, E06-REQ-16, E06-REQ-22, E06-REQ-23, E06-REQ-24, E06-REQ-25 | INV-1, INV-2, INV-3 | — |
 | **S2** | Keep favourites in My Apps: Edit mode with minus and plus badges, dragging to reorder, Done ends editing, edits kept after a restart | E06-REQ-02, E06-REQ-03, E06-REQ-07, E06-REQ-11, E06-REQ-12, E06-REQ-15, E06-REQ-16, E06-REQ-17, E06-REQ-18, E06-REQ-19, E06-REQ-20, E06-REQ-21 | — | — |
 
 ## Done when
@@ -77,7 +80,7 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 - The sheet lists every app in the Mac's Applications folders with its icon.
 - Search narrows the list as the user types.
 - My Apps keeps the user's edits after the app restarts.
-- A tapped app opens, or comes forward, on the screen the phone shows, as a local check on this Mac measures with the phone app in the iPhone Duo simulator connected to the real Mac app.
+- A tapped app opens, or comes forward, on the screen the phone shows; SidecarKit tests prove the target screen and window placement, and the user tries the real opening himself.
 - The GitHub simulator check covers the sheet, search, My Apps and a tap that reaches the stand-in Mac, and passes.
 
 ## Boundaries
@@ -91,6 +94,7 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 - parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Capabilities (CAP-6) and Notes
 - input — _bmad-output/initiative-duobook-parity/local/inputs/IMG_0191.jpg (DuoBook's launcher sheet on the iPhone Duo; kept off GitHub)
 - research — _bmad-output/initiative-duobook-parity/local/duobook-findings.md, row Apps
+- design — _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/EXPERIENCE.md (wins on conflict), DESIGN.md and mockups/
 - design — _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, section State Patterns (the deck's Apps button, its "on" state and when panels close)
 
 ## Notes
@@ -107,11 +111,12 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 - Decision (2026-12-05): No `Wire.protocolVersion` raise under INV-2: an older Mac ignores the new messages (`Message.decode` returns nil for unknown types), and E06-REQ-13 tells the user (user confirmed).
 - Decision (2026-12-05): Two stories in build order: S1 open a Mac app from the phone; S2 keep favourites in My Apps (user approved). S1 goes first because window placement is the riskiest part; S2 has its own failure modes and is phone-only.
 - Decision (2026-12-05): S1 starts once the laptop deck's story 1.1 is done, not the whole deck epic: story 1.1 draws the Apps button greyed out for this epic to wire (user).
-- Parked: Whether an All Apps app already in My Apps shows a plus badge; the UX design pass settles it.
 - Decision (2026-12-05): While the phone shows All Displays (epic-display-choice), an app opened from the launcher opens on the screen the Mac pointer is on; in today's Mirror mode it opens on the Mac's main screen, which the phone shows (user).
 - Assumption: Icons travel as 180-pixel pictures, as DuoBook's do, after the names, so the Mac picture keeps moving while they load.
-- Assumption: Done in Edit mode leaves the sheet open, and a tap on an app in Edit mode does not open it; the UX pass confirms.
 - Decision (2026-12-05): No story needs a person, applying the initiative's Decision of 2026-12-05 ("No story needs a person; every story is hitl = false and is proven by automated checks only"): story 1 is now hitl = false like story 2, and both are proven only by SidecarKit tests, the GitHub simulator check and the device check on the real Mac and iPhone. Measurable stand-ins: Laptop layout On replaces bending the real phone; the app being the front app with its front window inside the phone's display replaces "the user sees it open"; a placeholder app with no program inside replaces an app that fails to open.
 - Decision (2026-12-05): The simulator check folds the iPhone Duo simulator with AXe (axe hinge set <angle> --udid <UDID>) instead of PhoneSimTests/SimulatorHinge.swift, following the initiative's Decision of 2026-12-05; story 1's fold check names AXe and inherits the switch from laptop deck story 1.1; story 2 does not fold.
 - Decision (2026-12-05): No check uses the real iPhone, applying the initiative's Decision of 2026-12-05 that replaces the real-iPhone part of the no-person Decision and the cable Decision: story 1's real-Mac checks run on this Mac, not GitHub, with the phone app in the iPhone Duo simulator connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, and measured by the same Mac-side scripts (window position, app count, placeholder app). AXe bending the simulator replaces the real hinge sensor; no step uses the cable, microphone or speaker. UNVERIFIED that the simulator app can pair with the real Mac app; story 1 proves it. hitl stays false.
+- Decision (2026-12-05): The epic's UX design (ux-epic-app-launcher) is final and adopted; its EXPERIENCE.md wins on conflict. It settles the parked plus-badge question (an All Apps app already in My Apps shows a grey tick) and confirms that Done in Edit mode leaves the sheet open and a tap in Edit mode does not open the app.
+- Decision (2026-12-05): Both stories are Refined Stories (story files in tickets/), hitl = false.
+- Decision (2026-12-05): No test uses the user's Mac, applying the initiative's Decision of 2026-12-05 that replaces every local check: story 1's local check rows are deleted; the Mac-side decisions (which apps, sending order, target screen, window placement, open result) move into SidecarKit and are proven by swift tests; the app really opening, coming forward or failing on the Mac is listed in story 1 as untested for the user to try. Story 2 had no local check. The only checks are SidecarKit tests, the compile checks and the GitHub simulator check. hitl stays false.
 - Assumption: UNVERIFIED that the Mac app can place a newly opened app on the phone's screen and move an open app's front window there with its Accessibility permission; if it needs private API, INV-3 applies.

@@ -6,7 +6,7 @@ parent: epic-releases
 covers: [E12-REQ-13, E12-REQ-14, E12-REQ-15, E12-REQ-16, E12-REQ-17, E12-REQ-18, E12-REQ-19, E12-REQ-20, E12-REQ-22, E12-REQ-23, E12-REQ-24]
 okrs: []
 invariants: []
-context: [project.yml, Host/HostApp.swift, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md]
+context: [project.yml, Host/HostApp.swift, SidecarKit/Package.swift, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md]
 after: [1, epic-mac-window]
 refined: true
 hitl: false
@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-Story 1's release build also publishes a signed update feed, and the Mac app finds, checks and installs a newer release from the Check for Updates button on epic-mac-window's General page and from a daily check that never asks first. The build agent creates the update-signing key with fnox and gh, and a script on the Mac installs one release, updates it to the next and checks with the iPhone Duo simulator that the phone side still works.
+Story 1's release build also publishes a signed update feed, and the Mac app finds, checks and installs a newer release from the Check for Updates button on epic-mac-window's General page and from a daily check that never asks first. The build agent creates the update-signing key with fnox and gh, and the release's GitHub job checks the feed it publishes.
 
 ## Requirements
 
@@ -42,21 +42,28 @@ Story 1's release build also publishes a signed update feed, and the Mac app fin
 
 - Binding invariants: none; this story changes no message between the Mac and the phone.
 - Must not change: the General page's other items, owned by epic-mac-window; story 1's DMG, signing and Gatekeeper gate.
+- Also changes: what the app shows after each check (button or daily; newer, none newer, unreachable) is a small rule in SidecarKit, UpdateRules, so swift test covers it; the Mac app calls it from Sparkle's results (initiative Notes, Decision "no test uses the user's Mac").
 
 ## Verification
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E12-REQ-13, E12-REQ-14 | A release is published | The feed at its fixed address names the version gh release view reports and a ZIP that downloads; the release build run passed | Scripted check: curl the feed and the ZIP; gh run view |
-| E12-REQ-14 | The release build's feed check, run on the Mac against a feed naming the wrong version | It exits failed | Scripted check on the Mac. Stand-in: it runs the check's own logic; no real release is broken |
-| E12-REQ-15, E12-REQ-18 | Release N copied from its DMG into Applications by the logged-in user, N+1 published; the script clicks Check for Updates on the General page, then the install button | The app offers N+1, installs it and reopens; the installed app's CFBundleShortVersionString reads N+1 and a new process of it is running | Scripted check on the Mac: clicks and reads the app's windows through macOS accessibility (osascript), PlistBuddy, pgrep |
-| E12-REQ-16 | Newest release installed; the script clicks the button | The window's text says the app is up to date | Scripted check on the Mac: osascript reads the window |
-| E12-REQ-17 | A copy of the app whose feed address points at a port on the Mac where nothing answers; the iPhone Duo simulator connected to it; the script clicks the button | The window's text says the check failed; the simulator phone check's still-streaming step then passes | Scripted check plus simulator phone check on this Mac. Stand-in for turning Wi-Fi off, which would also cut the build agent's own connection |
-| E12-REQ-19 | A copy of the app whose feed is served from the Mac itself and names N+1's ZIP with a signature that does not match it; the script clicks the button and accepts | The app shows an install error and the installed version still reads N | Scripted check on the Mac: local web server, osascript, PlistBuddy |
-| E12-REQ-20 | Right after the update to N+1, with no click anywhere; the iPhone Duo simulator on this Mac | The simulator phone check passes connect, tap, drag, typing, trackpad and a stranger's connection, with no step skipped | Simulator phone check on this Mac (simulator UI tests with AXe, Mac log, recording window). Stand-in for "macOS asks for nothing": capture and pointer movement only work unattended when both permissions carried over |
-| E12-REQ-22, E12-REQ-23, E12-REQ-24 | Fresh install of N (its saved settings deleted with defaults delete), opened, quit and opened again; then, with N+1 published, the saved last-check time set 25 hours back with defaults write and the app opened a third time | No window about automatic checks after the first or second launch; the built Info.plist turns automatic checks on every 86400 seconds; within five minutes of the third launch N+1 is offered with no click | Scripted check on the Mac: osascript lists the app's windows; PlistBuddy. Stand-in: moving the last-check time back stands in for a day passing |
+| E12-REQ-13, E12-REQ-14 | A release is published | The job fetches the feed from its fixed address and fails unless it names the new version and its ZIP downloads | GitHub release job step (the feed check itself) |
+| E12-REQ-13 | The published feed's entry | The ZIP's update signature verifies against the public key the app carries, or the job fails | GitHub release job step (signing) |
+| E12-REQ-14 | In a manual run with no tag, the feed check pointed at a saved feed that names the wrong version | The feed check rejects it | GitHub release job step. Stand-in: a known-bad feed instead of a real broken release |
+| E12-REQ-22, E12-REQ-23 | The built app's Info.plist | Automatic checks on, an interval of 86400 seconds, the feed address and the public key are set, or the job fails | GitHub release job step |
+| E12-REQ-15, E12-REQ-16, E12-REQ-17 | The update rule in SidecarKit, given a check started by the button with each outcome: newer release, none newer, feed unreachable | Offer that version; say up to date; say the check failed | swift test (UpdateRules) |
+| E12-REQ-24, E12-REQ-17 | The same rule given a daily check with each outcome | Offer the newer release as the button does; show nothing when none is newer or the feed is unreachable | swift test (UpdateRules) |
+| Sparkle added | The Mac app with Sparkle and the General page's Check for Updates | The Mac compile check passes | Compile check |
 
-Verify: With release N installed and its Screen Recording allowed, the build agent merges release N+1 with gh; a script clicks Check for Updates through macOS accessibility, accepts the offer, and finds N+1 installed and running; the simulator phone check on this Mac then passes with none skipped; clicking the button again shows the app is up to date.
+Verify: swift test passes the UpdateRules cases (button: offer, up to date, failed; daily: offer or nothing); when the build agent merges release N+1 with gh, the release's GitHub job passes only if the feed at its fixed address names N+1, its ZIP downloads and its signature verifies with the app's public key, and the built app's Info.plist turns on a check every 86400 seconds; the Mac compile check passes.
+
+Untested: the user tries this himself:
+- E12-REQ-15, E12-REQ-18: with release N installed, clicking Check for Updates offers N+1, installs it and reopens at N+1; clicking again says it is up to date.
+- E12-REQ-17: with the Mac offline, the button says the check failed and a connected phone keeps its picture.
+- E12-REQ-19: an update whose signature does not match is refused (Sparkle's own check; not something to try by hand without a doctored feed).
+- E12-REQ-20: after the update, the phone still shows the screen and moves the pointer with no new macOS permission request.
+- E12-REQ-22, E12-REQ-23, E12-REQ-24: the app never asks whether to check automatically, and offers a newer release within a day without a click.
 
 ## References
 
@@ -69,9 +76,7 @@ Verify: With release N installed and its Screen Recording allowed, the build age
 
 - Decision (2026-12-05): No step needs a person; hitl false, checks automated as above (initiative Notes, Decision "No story needs a person").
 - Build agent's one-time setup: create the update-signing key pair, keep the private half in fnox and set it as a repo secret with gh secret set; the app carries the public half. The agent merges release N+1's pull request with gh and publishes it as a real public release; nothing waits on the user (initiative Notes, user).
-- Script preconditions: the terminal that runs the scripted checks and the simulator phone check has the Accessibility permission (clicking the button and the typing steps both need it); the iPhone Duo simulator (iOS 27.2) is installed on this Mac.
-- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision "no check uses the real iPhone", user; it replaces the cable Decision). The phone side runs as the simulator phone check (the iPhone Duo simulator on this Mac runs the phone app's UI tests through the simulator test runner, with AXe for taps and typing, connected over the network to the real Sidecar Mini app on the same Mac; a script reads the Mac app's log and a recording window on the phone's display, as DeviceCheck/run.py does); these checks run on this Mac, not GitHub. The cable checks and the "ignore the cable" setting are dropped.
-- Assumption: Release N is installed by the logged-in user, so installing N+1 asks for no administrator password.
+- Decision (2026-12-05): No test uses the user's Mac (initiative Notes, Decision "no test uses the user's Mac", user; it replaces the simulator-on-this-Mac and scripted-Mac checks). Every check here is a SidecarKit swift test, a compile check, or a step in the release's GitHub job (signing, notarization and the release files); nothing drives the Mac app or connects the simulator to it. The rest is listed under "Untested: the user tries this himself".
 - Assumption: A daily check that finds nothing newer or cannot reach the feed shows the user nothing (epic Notes).
 - Assumption: An update found by the daily check is offered, not installed without the user (epic Notes).
 - Assumption: UNVERIFIED that macOS asks for Screen Recording once more when moving from a copy built in Xcode to a released copy; this story's check goes from one release to the next (epic Notes).

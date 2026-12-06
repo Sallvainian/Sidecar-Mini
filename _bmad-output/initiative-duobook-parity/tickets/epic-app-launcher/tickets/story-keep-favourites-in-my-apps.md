@@ -72,6 +72,13 @@ In the launcher sheet's Edit mode the user removes apps from My Apps, adds apps 
 
 Verify: The GitHub simulator check, against the stand-in Mac, taps Edit, removes Notes, adds Books, drags Photos to the first place, taps Done, relaunches the phone app and passes only when My Apps shows the same apps in the same order; SidecarKit tests pass for the My Apps list and its saved form. No step needs a person or the real iPhone.
 
+## Untested: the user tries this himself
+
+No test may use the user's Mac (initiative Notes, Decision of 2026-12-05):
+
+- Whether dragging an app feels smooth on the real iPhone Duo; the simulator check measures only where the app lands.
+- That My Apps edits made on the real phone against the real Mac's app list survive a restart; the simulator check proves it against the stand-in Mac.
+
 ## References
 
 - parent — _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/epic-app-launcher.md, section Requirements
@@ -87,7 +94,7 @@ Verify: The GitHub simulator check, against the stand-in Mac, taps Edit, removes
 ## Notes
 
 - Decision (2026-12-05): hitl = false; proven by SidecarKit tests and the GitHub simulator check only; exact-point taps use AXe (initiative Notes, Decisions of 2026-12-05).
+- Decision (2026-12-05): No test uses the user's Mac; this story already had no local or Mac-side check, so only the Untested list is added (initiative Notes, Decision of 2026-12-05 that replaces every local check).
 - Decision (2026-12-05): An All Apps app already in My Apps shows a grey tick, not a plus (UX design, settles the epic's parked question).
 - Defaults taken by the product owner (low stakes): Books, Notes, Photos, Mail and Safari are the test apps, as in EXPERIENCE.md's flow; the drag uses `press(forDuration:thenDragTo:)` as EXPERIENCE.md, Checks, says, with `axe drag` as the builder's fallback.
 - Files to touch (expected): the launcher sheet file story 1 adds on the phone, the SidecarKit launcher rules file and its tests, `Phone/PhoneApp.swift` for saving, and `PhoneSimTests/SimulatorCheckUITests.swift` plus `PhoneSimTests/StandInMac.swift`. Run `xcodegen generate` if a file is added.
-- Not tested: whether the drag feels smooth; the check measures where the app lands.

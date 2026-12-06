@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-Using the Microphone button that laptop-deck story 1.1 draws, a tap listens through the phone, shows the words in a bubble above the deck, and types each finished phrase exactly on the Mac through a new text message until a second tap or 3 s of silence stops it. A local check on this Mac then proves it against the real Mac app from the iPhone Duo simulator: the Mac speaks a fixed sentence into its own microphone, which the simulator uses as the phone's, standing in for the user's voice, and records what the Mac types.
+Using the Microphone button that laptop-deck story 1.1 draws, a tap listens through the phone, shows the words in a bubble above the deck, and types each finished phrase exactly on the Mac through a new text message until a second tap or 3 s of silence stops it. Logic tests and the GitHub simulator check prove the phone's side; the real microphone and the Mac's typing are left for the user to try.
 
 ## Requirements
 
@@ -60,10 +60,10 @@ Using the Microphone button that laptop-deck story 1.1 draws, a tap listens thro
 | E07-REQ-05 | Next phrase starts with any of `. , ! ? ; : ) ] ’ ”` | No space added | Swift test |
 | E07-REQ-05 | Previous phrase ends with any of `( [ { “ ‘`, or either side has a space or line break | No space added | Swift test |
 | E07-REQ-05 | First phrase "  hi" of a session | "hi", leading spaces dropped | Swift test |
-| E07-REQ-04 | Text "Ça va? Ünïcödé, 東京." fed through the stand-in recogniser in the iPhone Duo simulator (a launch argument only the tests pass), connected over Wi-Fi to the real Mac app; a Mac script switches the Mac to the French keyboard layout, then back | The recording window on the Mac (probe.swift) receives exactly that text, character for character | Local check on this Mac (simulator test runner and AXe; Mac script) |
-| E07-REQ-06 | Text "one\ntwo" through the stand-in recogniser in the simulator, connected to the real Mac app | The recording window receives "one", a Return key press, "two" | Local check on this Mac |
-| E07-REQ-01, -03, -18 (stand-in voice) | The simulator test taps Microphone with Apple's recogniser, microphone permission granted with `xcrun simctl privacy` and the speech prompt allowed by the test; a Mac script sets the Mac's volume and plays "Hello there, how are you today" with `say`, which the Mac's microphone, the simulator's microphone, hears | Recording window receives at least 5 of the 6 words (case and punctuation ignored); the button stops reporting selected 3 to 5 s after the words bubble last changed | Local check on this Mac. Stand-in: the Mac's synthetic voice and microphone replace a person's voice and the phone's microphone. UNVERIFIED that the simulator hands the Mac's microphone to the app and runs Apple's recogniser; if not, SKIP, and the microphone path stays untested |
-| E07-REQ-06 | Text "one\ntwo" | Mac gets "one", a Return press, "two" | Swift test and simulator check |
+| E07-REQ-04 | The new text message given "Ça va? Ünïcödé, 東京." | Encodes and decodes to exactly that text | Swift test |
+| E07-REQ-04 | Stand-in recogniser hears "Ça va? Ünïcödé, 東京." | Stand-in Mac receives exactly that text | Simulator check |
+| E07-REQ-04, -06 | Typing plan given "東京😀 ok" and a text longer than one typing piece | Pieces join back to the exact text; no character, emoji included, is split | Swift test |
+| E07-REQ-06 | Text "one\ntwo" | Typing plan: "one", a Return press, "two"; the stand-in Mac receives "one\ntwo" in the text message | Swift test and simulator check |
 | E07-REQ-16, -17, -20, -02 | Tap Microphone again mid-phrase | Unsent words arrive; button not "on"; bubble gone | Simulator check |
 | E07-REQ-18 | No new words for 3 s | Listening stops | Simulator check |
 | E07-REQ-12 | Microphone or speech permission denied | The matching message with the Settings step | Simulator check |
@@ -71,10 +71,17 @@ Using the Microphone button that laptop-deck story 1.1 draws, a tap listens thro
 | E07-REQ-13, -17 | Stand-in recogniser fails after hearing "half a" | Listening stops; stand-in Mac receives "half a" | Simulator check |
 | E07-REQ-14, -28 | VoiceOver reads the button, idle and listening | "Dictate"; selected only while listening | Simulator check (accessibility values) |
 | E07-REQ-25, -26, -27 | Language rule given a language and whether the phone recognises it on the phone | That language; on the phone when it can, else Apple's servers | Swift test |
-| E07-REQ-25, -26, -27 | The simulator test launches the app in French (`-AppleLanguages (fr)`), then in a language Apple reports it cannot recognise on the device, picked from Apple's list at run time | A readout shown only under the tests' launch argument names the recogniser's language and "on phone" or "server", matching what Apple reports; SKIP if every language is on the device | Local check on this Mac. Stand-in: checks the setting the app gives Apple's recogniser, not where Apple processed the speech; UNVERIFIED that the simulator reports the same on-device languages as a real iPhone Duo |
+| E07-REQ-25, -26, -27 | App launched in French (`-AppleLanguages (fr)`); the stand-in recogniser says French can, then cannot, be recognised on the phone | A readout shown only under the tests' launch argument reads "fr-FR, on phone", then "fr-FR, server" | Simulator check |
 | INV-1 | Swift tests for the new message | Encodes and decodes; older codes unchanged | `swift test` |
 
-Verify: Local check on this Mac, not GitHub: the iPhone Duo simulator connects over Wi-Fi to the real Mac app and is driven by the simulator test runner and AXe, while a Mac script reads what the Mac received. Fixed text “Ça va? Ünïcödé, 東京.” fed through the stand-in recogniser arrives character for character in the recording window on the Mac (probe.swift), with the Mac switched by script to the French keyboard layout. Spoken path: the Mac speaks “Hello there, how are you today” with the say command while the simulator app listens through the simulator's microphone, which is the Mac's own microphone; the recording window receives at least 5 of its 6 words, and the Microphone button stops reporting selected 3 to 5 s after the words bubble last changed. UNVERIFIED that the simulator hands the Mac's microphone to the app and runs Apple's recogniser; if it does not, the spoken part reports SKIP and the microphone and recogniser stay untested. Stand-in: the Mac's synthetic voice replaces the user's; recognition of a real voice, and the punctuation Apple hears in speech, is not tested.
+Verify: swift test covers the joining rule, the new text message carrying “Ça va? Ünïcödé, 東京.” unchanged, the SidecarKit plan that turns received text into typing steps (“one” line break “two” becomes “one”, a Return press, “two”, never splitting a character) and the language rule. The GitHub simulator check, with the stand-in recogniser and the stand-in Mac, shows the button “on” and the words bubble while listening; the stand-in Mac receiving each phrase exactly, with the joining space; listening stopping on a second tap, after 3 s of silence or on a failure, with the rest sent; both denied-permission messages; the VoiceOver label and selected state; and the chosen language and on-phone or server choice. Untested, the user tries it himself: speaking into the real iPhone and the real Mac typing the text.
+
+## Untested: the user tries this himself
+
+- Speaking into the real iPhone's microphone and Apple's recogniser turning it into words, including which punctuation it hears (E07-REQ-01, -03).
+- The real Mac typing received text where its cursor is, character for character with a non-US keyboard layout, and pressing Return for a line break (E07-REQ-03, -04, -06; the Mac-side code in `Host/`).
+- Whether Apple's recogniser really works on the phone without its servers for the phone's language (E07-REQ-26, -27); the tests check only what the app asks for.
+- Dictation over the USB cable and over Wi-Fi with the real Mac app.
 
 ## References
 
@@ -90,13 +97,11 @@ Verify: Local check on this Mac, not GitHub: the iPhone Duo simulator connects o
 
 - Decision (2026-12-05): The words bubble has no mockup; it follows DESIGN.md's colours and sits above the deck without covering the keyboard (confirmed).
 - Decision (2026-12-05): If the "…" menu's story 1 has not already added the phone-to-Mac text message, this story adds it with the next free `MessageType` code; otherwise it reuses that message (epic Notes).
-- Assumption: The joining and line-break rules live in SidecarKit, so `swift test` covers them.
+- Decision (2026-12-05): The joining rule, the language rule and the typing plan (received text into text pieces and Return presses, never splitting a character) live in SidecarKit so `swift test` covers them; the Mac only carries out the plan (initiative Notes, Decision "no test uses the user's Mac").
 - Assumption: The phone asks for microphone and speech-recognition permission on the first tap; their explanation texts go in `project.yml`, followed by `xcodegen generate`.
 - Assumption: Listening needs the phone's audio set up for recording as well as playback; the silent background audio that keeps the connection alive must keep working (AGENTS.md lists its three parts).
 - Decision (2026-12-05): This story waits only on laptop-deck story 1.1 (layout A's greyed-out Microphone button); layouts B and C place the same button when their deck stories land (epic Notes).
 - Assumption: The stand-in recogniser also plays the permission states (granted, microphone denied, speech denied), since it is UNVERIFIED that the simulator can deny speech-recognition permission.
-- Decision (2026-12-05): No step of this story needs a person (initiative Notes, Decision "No story needs a person"): the spoken check uses the Mac's voice as a stand-in, exact characters run through the stand-in recogniser, and the language rule is checked by what the app asks Apple's recogniser for.
-- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision "no check uses the real iPhone", which replaces the cable Decision): the checks that ran on the real iPhone now run in the local check (the iPhone Duo simulator on this Mac, connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe; a Mac script reads what the Mac received; runs on this Mac, not GitHub). The cable check and the "ignore the cable" setting are dropped; the simulator has no cable, so dictation over USB is not checked, and Wi-Fi carries the same messages. This story adds its local dictation steps and the Mac script that reads the result.
-- Assumption: The recording window (probe.swift) stands in for a Mac text field: it records the characters the Mac types as keyboard events, which macOS hands to the front app's cursor. It needs the Accessibility permission for the program running the check, and reports SKIP without it.
-- Assumption: The Mac's microphone hears its own speaker playing `say`; the check prints the words received, so a weak result shows.
+- Decision (2026-12-05): No step of this story needs a person (initiative Notes, Decision "No story needs a person"); what the tests cannot reach is listed under Untested for the user to try.
+- Decision (2026-12-05): No test uses the user's Mac (initiative Notes, Decision "no test uses the user's Mac", which replaces the local check on this Mac). The local checks against the real Mac app (exact characters on a French layout, the spoken sentence, the language readout) are deleted; their logic moves to `swift test` and the GitHub simulator check, and the rest is listed under Untested.
 - Warning: Listening shares the phone's audio settings with Mac sound (epic-mac-sound) and the background-connection silence; see the epic's Notes.

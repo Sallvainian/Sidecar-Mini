@@ -65,7 +65,7 @@ Verify: The GitHub simulator check opens the More panel and, from each of the fo
 
 ## Notes
 
-- Decision (2026-12-05): hitl = false; no check uses the real iPhone. Checks against the real Mac app run on this Mac with the phone app in the iPhone Duo simulator, connected over Wi-Fi and given the real Mac app's key through `SIDECAR_TEST_MAC_KEY`; how the check gets the key from the Mac app is the builder's call, for example a test-only export (initiative Notes, Decision of 2026-12-05 "no check uses the real iPhone").
+- Decision (2026-12-05): hitl = false; no test uses the user's Mac (initiative Notes, Decision of 2026-12-05 that replaces every local check on this Mac). The only checks are SidecarKit `swift test`, the compile checks and the GitHub simulator check against the stand-in Mac; nothing drives the real Mac app, its pointer, keys, windows, clipboard or settings, and the simulator never connects to the real Mac app. What only the real Mac shows is listed under "Untested: the user tries this himself".
 - Decision (2026-12-05): The simulator check folds with AXe (`axe hinge set <angle> --udid <UDID>`) and makes exact-point taps with AXe (`axe tap -x <x> -y <y> --udid <UDID>`); laptop deck story 1.1 makes the switch away from `PhoneSimTests/SimulatorHinge.swift` (initiative Notes).
 - Dictate uses epic-dictation's stand-in recogniser in the simulator check, so no microphone is needed; the real microphone is not used by this story.
 - Defaults taken by the product owner (low stakes): the history sheet's identifier is whatever epic-dictation gives it; if it has none, this story adds one.

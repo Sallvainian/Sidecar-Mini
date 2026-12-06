@@ -53,17 +53,15 @@ None: personal project; done is judged by the `Done when` checks.
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | The phone connects over Tailscale from another network, keeps the address, reconnects with one tap or by itself, explains an unreachable address, and both apps say "Tailscale"; the local simulator check on this Mac proves it with the iPhone Duo simulator reaching the real Mac app only by its Tailscale address | E11-REQ-01, E11-REQ-02, E11-REQ-03, E11-REQ-04, E11-REQ-05, E11-REQ-06, E11-REQ-09, E11-REQ-11, E11-REQ-12, E11-REQ-13 | INV-1, INV-2 | — |
+| **S1** | The phone connects over Tailscale from another network, keeps the address, reconnects with one tap or by itself, explains an unreachable address, and both apps say "Tailscale"; SidecarKit tests and the GitHub simulator check prove its rules and the phone app's side; a real Tailscale connection is left for the user to try | E11-REQ-01, E11-REQ-02, E11-REQ-03, E11-REQ-04, E11-REQ-05, E11-REQ-06, E11-REQ-09, E11-REQ-11, E11-REQ-12, E11-REQ-13 | INV-1, INV-2 | — |
 | **S2** | The Mac window's Away from Home page shows the Mac's Tailscale address, or says Tailscale is off; Overview's Away from Home tile shows whether Tailscale is connected | E11-REQ-07, E11-REQ-08, E11-REQ-10 | INV-3 | — |
 
 ## Done when
 
-- With Tailscale on the Mac, the phone app connects to the Mac by its Tailscale address and streams. Checked with the iPhone Duo simulator on the same Mac and the Mac hidden from same-network search, a stand-in: the route through Tailscale from another network, mobile data and a real iPhone are not tested.
-- After one successful connection, the phone reconnects with one tap after the app restarts, and by itself when no Mac is on USB or the same Wi-Fi.
-- Both apps say the session runs over Tailscale.
-- The Away from Home page shows the Mac's Tailscale address.
-- Without the security key the connection is refused, as on Wi-Fi.
-- The GitHub simulator check covers a kept address connecting by tap and by itself, and passes.
+- `swift test` passes the rules this epic moves into SidecarKit: telling a Tailscale address apart, the Mac noticing a Tailscale session, both apps' status wording, keeping an address, connecting by itself, and the Away from Home page's address and wording; the existing key check still passes.
+- The GitHub simulator check passes against the stand-in Mac: an entered address connects, the kept address connects with one tap after a restart and by itself when no Mac announces itself, a nearby Mac and Disconnect stop the automatic connect, and an unreachable address gives one try and the message naming Tailscale.
+- The Mac compile check builds.
+- Untested, the user tries it himself: from a different network, with Tailscale on both devices, the phone connects to the Mac and streams; both apps say Tailscale; the Away from Home page shows the Mac's Tailscale address; a device without the key is refused.
 
 ## Boundaries
 
@@ -94,3 +92,4 @@ None: personal project; done is judged by the `Done when` checks.
 - Decision (2026-12-05): No story needs a person: both stories are hitl = false and every check is automated: `swift test`, the GitHub simulator check, the device check on the real Mac and iPhone (`DeviceCheck/run.py` with `PhoneUITests/`), or a scripted check on the Mac. Stand-ins are named in each story: the Mac hidden from the phone's same-Wi-Fi search instead of mobile data, a blocked Tailscale port or `tailscale down` instead of quitting Tailscale, a made-up key from a tool on the Mac instead of a second device, and a rule test for the USB wording (initiative Notes, Decision "No story needs a person", user). Its real-iPhone part is replaced by the last Decision.
 - Decision (2026-12-05): The USB cable stays plugged in for every device check; S1's Wi-Fi and Tailscale steps turn on the Mac app's test-only ignore-the-cable setting and turn it off afterwards, and its USB steps use the cable, so the USB wording and a Mac on the cable coming first are checked on the real devices. S1 adds the setting if no earlier story has; S2 uses no phone and is unchanged (initiative Notes, Decision "The USB cable ... stays plugged in for every device check"). Replaced by the next Decision.
 - Decision (2026-12-05): No check uses the real iPhone. S1's device-check rows run in a local simulator check on this Mac: the iPhone Duo simulator, driven by the simulator test runner and AXe, talks to the real Mac app on the same Mac; Mac-side scripted checks stay. The cable rows and the ignore-the-cable setting are dropped; the USB wording and "a Mac on the cable comes first" are rule tests only; quitting the Mac app replaces the pf block. S2 already used only the Mac (initiative Notes, Decision "no check uses the real iPhone", 2026-12-05).
+- Decision (2026-12-05): No test uses the user's Mac. The local simulator check and every scripted Mac check are deleted from both stories; the decision rules move into SidecarKit for `swift test`, the phone app's side stays in the GitHub simulator check against the stand-in Mac, and what only the real Mac and iPhone show is listed in each story under "Untested: the user tries this himself". Both stories stay hitl = false and refined (initiative Notes, Decision "no test uses the user's Mac", 2026-12-05; replaces the Decision above on the real iPhone).

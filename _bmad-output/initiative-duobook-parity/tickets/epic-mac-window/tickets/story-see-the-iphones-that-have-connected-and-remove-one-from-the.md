@@ -6,7 +6,7 @@ parent: epic-mac-window
 covers: [E09-REQ-07, E09-REQ-08, E09-REQ-09, E09-REQ-10, E09-REQ-27]
 okrs: []
 invariants: [INV-1, INV-2]
-context: [_bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/iphones.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/overview.png, _bmad-output/initiative-duobook-parity/duobook-mac-window.md, Host/HostApp.swift, Host/HostController.swift, SidecarKit/Sources/SidecarKit/Wire.swift, Phone/PhoneApp.swift, PhoneSimTests/StandInMac.swift, DeviceCheck/run.py, project.yml]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/iphones.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/overview.png, _bmad-output/initiative-duobook-parity/duobook-mac-window.md, Host/HostApp.swift, Host/HostController.swift, SidecarKit/Sources/SidecarKit/Wire.swift, SidecarKit/Package.swift, Phone/PhoneApp.swift, PhoneSimTests/StandInMac.swift, PhoneSimTests/SimulatorCheckUITests.swift]
 after: [1]
 refined: true
 hitl: false
@@ -17,7 +17,7 @@ risk: low
 
 ## Description
 
-The iPhones page lists each iPhone that has connected, with its first and last connected times, and Remove takes one off the list while saying it does not stop that iPhone connecting; Overview gains the iPhones tile. Every check is automated: SidecarKit tests, the Mac UI test from story 1, and two iPhone Duo simulators on this Mac connected to the real Mac app.
+The iPhones page lists each iPhone that has connected, with its first and last connected times, and Remove takes one off the list while saying it does not stop that iPhone connecting; Overview gains the iPhones tile. The list's rules live in SidecarKit and are proven by `swift test`; nothing is tested on the user's Mac.
 
 ## Requirements
 
@@ -63,24 +63,36 @@ Layout and exact strings: [EXPERIENCE.md#iphones](../ux-epic-mac-window/EXPERIEN
 
 ## Verification
 
-"Mac UI test" and "Mac script" are the ones story 1 adds. "Local simulator check" is the phone app in iPhone Duo simulators on this Mac, connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, each holding the real Mac app's key through `SIDECAR_TEST_MAC_KEY`; it runs here, not on GitHub. Two simulators stand in for two iPhones: "iPhone Duo" and a clone named "Test iPhone". Before launch the script sets each one's phone name in the phone app's saved name setting, so the names differ whatever iOS reports. The Mac script saves the iPhones list first and restores it at the end.
+Only logic tests, compile checks and the GitHub simulator check; no test drives the Mac app or touches the user's Mac. The list, its order, dates, tile and Remove flow live in SidecarKit as plain rules the Mac app calls, taking a settings store and a clock from the caller, so tests hand in stand-ins.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E09-REQ-08 rules | New name; known name; same name twice; refused session; Remove; removed name connects again | Adds a row with both times; updates last connected only; one row; no change; row gone; row back | SidecarKit test |
-| E09-REQ-08 order, dates | Fixed clock and fixed language and region | Newest first; "Today at 14:02", "Yesterday at 09:10", full date beyond | SidecarKit test |
-| E09-REQ-08 empty | Script clears the list; open the iPhones page | `iphones-empty` text; `tile-iphones-count` reads 0 with "None yet"; notice and add section still shown | Mac UI test |
-| E09-REQ-08 live | "iPhone Duo" connects and streams, disconnects; "Test iPhone" connects and streams | Rows `iphone-row-iPhone Duo` and `iphone-row-Test iPhone`, Test iPhone first with "Connected now"; first-connected dates equal today | Local simulator check + Mac UI test |
-| E09-REQ-08 kept | Quit and relaunch the Mac app | Both rows still there with the same first-connected dates | Mac script + Mac UI test |
-| E09-REQ-07 | Two rows; click `tile-iphones` | Tile reads 2, "iPhones have connected"; `page-iphones` shows | Mac UI test |
-| E09-REQ-09 cancel | Click `iphone-remove-iPhone Duo`, then `iphones-remove-cancel` | Confirmation shows the name; both rows stay | Mac UI test |
-| E09-REQ-09 remove | Click `iphone-remove-iPhone Duo`, then `iphones-remove-confirm` | One row left; tile reads 1, "iPhone has connected" | Mac UI test |
-| E09-REQ-09 streaming | Remove "Test iPhone" while it streams | Row gone; the Mac app's log keeps reporting frames sent to it | Local simulator check + Mac script |
-| E09-REQ-09 returns | "iPhone Duo" connects again | Mac log shows it streaming; its row is back | Local simulator check + Mac UI test |
-| E09-REQ-27, E09-REQ-10 | iPhones page with rows and empty | `iphones-remove-notice` and `iphones-how-to-add` read the exact strings | Mac UI test |
-| INV-1, INV-2 | `git diff` of the change | No existing message code or layout in Wire.swift changed; Wire.protocolVersion unchanged; `swift test` message tests pass | Review of the diff + SidecarKit test |
+| E09-REQ-08 rules | New name starts streaming; known name; same name from two iPhones; refused iPhone | Row added with both times; only last connected updated; one row; list unchanged | SidecarKit test |
+| E09-REQ-08 row text | Fixed clock and fixed language and region; one row streaming | "First connected 3 Dec 2026 · Last connected Today at 14:02"; "Yesterday at 09:10"; full date beyond; "Connected now" for the streaming row | SidecarKit test |
+| E09-REQ-08 order | Three rows with different last connected times | Newest first | SidecarKit test |
+| E09-REQ-08 kept | List saved to a test store, read by a new instance | Same rows and times | SidecarKit test |
+| E09-REQ-08 empty | Empty list | Empty-list text of EXPERIENCE.md#state-patterns; notice and add section still present | SidecarKit test |
+| E09-REQ-08 name sent | GitHub simulator check: the phone app with a saved name connects to the stand-in Mac | The stand-in Mac receives that name in the phone's hello, the name the Mac lists | GitHub simulator check |
+| E09-REQ-09 flow | Ask to remove "iPhone Duo", then cancel; ask again, then confirm | Confirmation title and text for that name; list unchanged; row gone | SidecarKit test |
+| E09-REQ-09 streaming | Remove the row of the iPhone streaming now, with a stand-in session | Row gone; the stand-in session receives no call | SidecarKit test |
+| E09-REQ-09 returns | Removed name starts streaming again | Row back, first connected that session | SidecarKit test |
+| E09-REQ-07 tile | 0, 1 and 2 rows; tile chosen | "0" / "None yet", "1" / "iPhone has connected", "2" / "iPhones have connected"; the selected page becomes iPhones | SidecarKit test |
+| E09-REQ-27, E09-REQ-10 | Page text | Remove notice and "Add another iPhone" text exactly as EXPERIENCE.md#iphones | SidecarKit test |
+| INV-1, INV-2 | Message tests and the diff | WireTests pass; no existing message code or layout changed; Wire.protocolVersion unchanged | SidecarKit test + review of the diff |
+| Build | Mac compile check (signed; never with CODE_SIGNING_ALLOWED=NO) and phone compile check | Both succeed | Compile checks |
 
-Verify: `cd SidecarKit && swift test` passes, and the Mac script with the two simulators prints a pass for every row above on this Mac, then restores the saved iPhones list.
+Verify: `cd SidecarKit && swift test` passes with the tests above, both compile checks succeed, and the GitHub simulator check passes with the name-sent step.
+
+### Untested: the user tries this himself
+
+These need the real Mac app on the user's Mac, which no test may use:
+
+- After an iPhone connects, it appears on the iPhones page with its times, and "Connected now" while it streams.
+- The page looks like the mockup, including the empty list.
+- Remove… shows the confirmation; Cancel keeps the row; Remove takes it off and the tile count drops.
+- Removing the iPhone that streams now does not cut it off, and it comes back the next time it connects.
+- Clicking the iPhones tile opens the iPhones page.
+- The list is still there after the Mac app restarts.
 
 ## References
 
@@ -89,15 +101,14 @@ Verify: `cd SidecarKit && swift test` passes, and the Mac script with the two si
 - design — _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md
 - design — _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/iphones.png, overview.png
 - input — _bmad-output/initiative-duobook-parity/duobook-mac-window.md
-- parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Notes (no person; no real iPhone; `SIDECAR_TEST_MAC_KEY`)
+- parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Notes (no person; no test uses the user's Mac; GitHub simulator check)
 
 ## Notes
 
-- Decision (2026-12-05): Refined from the final UX design (ux-epic-mac-window, EXPERIENCE.md wins on conflict) and the initiative's Decisions: no person, no real iPhone, simulators hold the real Mac app's key through `SIDECAR_TEST_MAC_KEY`.
+- Decision (2026-12-05): Refined from the final UX design (ux-epic-mac-window, EXPERIENCE.md wins on conflict) and the initiative's Decisions.
 - Decision (2026-12-05, user via the UX pass): removing the iPhone that streams now is allowed; its session continues and it returns at its next session.
-- Decision (2026-12-05): two simulators with different names stand in for two iPhones (EXPERIENCE.md#checks), replacing the earlier renaming of one phone.
-- Files to touch (kept here at the coordinator's request; the build plan decides details): Host/HostController.swift (record an iPhone when its session starts streaming); a new Host file for the iPhones page and the tile; a new SidecarKit file with tests for the list rules, order, dates and tile caption; the Mac UI test folder and Mac script from story 1; the local-only simulator test from story 1.
+- Decision (2026-12-05): No test uses the user's Mac, per the initiative's Notes line "no test uses the user's Mac" (user; replaces the local simulator check and every scripted check on the Mac). Every Mac UI test, Mac script and simulator-to-real-Mac row is deleted. The list's decision logic moves into SidecarKit so `swift test` proves it; the Mac compile check proves the app builds; what only the real Mac shows is listed under "Untested: the user tries this himself". hitl stays false.
+- Files to touch (kept here at the coordinator's request; the build plan decides details): a new SidecarKit file with the list rules, row text, order, tile and Remove flow, with its tests; Host/HostController.swift (record an iPhone when its session starts streaming); a new Host file for the iPhones page and the tile; PhoneSimTests (the name-sent step); run `xcodegen generate` after adding Host files.
+- Moved into SidecarKit so it can be tested: the list and its rules, the row text, the tile, and the Remove confirm and cancel flow. Only showing them in the window stays in Host/, untested.
 - Assumption: a removed iPhone that returns comes back as a new row, its first connected time being that session.
-- Assumption: the list is saved in the Mac app's own settings, so the Mac script can save and restore it around the run.
-- Assumption: the script sets each simulator's phone name through the phone app's saved name setting before launch; UNVERIFIED that iOS in the simulator reports distinct device names on its own.
-- UNVERIFIED: that two simulators can connect in turn to the real Mac app on the same Mac; story 1 proves one simulator connects.
+- Assumption: the list is saved in the Mac app's own settings.

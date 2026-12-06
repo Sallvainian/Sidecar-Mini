@@ -63,7 +63,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | See the phone screen's desktops in the strip: the Mac reads and reports them, the phone draws the tiles in layout A's slot and on the trackpad; the Mac-connected simulator check proves it against the real Mac app | E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-18, E02-REQ-19 | INV-1, INV-2, INV-3 | — |
+| **S1** | See the phone screen's desktops in the strip: the Mac reads and reports them, the phone draws the tiles in layout A's slot and on the trackpad; SidecarKit tests and the GitHub simulator check prove it | E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-18, E02-REQ-19 | INV-1, INV-2, INV-3 | — |
 | **S2** | Tap a tile to switch desktop, with the failed-switch rule and the tap in the simulator check | E02-REQ-15, E02-REQ-16, E02-REQ-17, E02-REQ-19 | INV-1, INV-2 | — |
 
 ## Done when
@@ -74,7 +74,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 - Adding, removing or switching desktops on the Mac updates the strip.
 - Private Apple functions used are confirmed present at runtime (INV-3).
 - The GitHub simulator check covers the strip and a tile tap.
-- Every check above runs without a person: SidecarKit tests, the GitHub simulator check, or the Mac-connected simulator check on this Mac (the iPhone Duo simulator connected to the real Mac app, with scripted Mac set-up); no check uses the real iPhone.
+- Every check runs without a person and without the user's Mac: SidecarKit tests and the GitHub simulator check. What only the real Mac shows (reading and switching its desktops, the 1 s on the real Mac, the private functions being present) is listed as untested in each story, for the user to try.
 
 ## Boundaries
 
@@ -102,6 +102,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 - Decision (2026-12-05): New message codes take the next free number when built (initiative Decision on codes in build order).
 - Decision (2026-12-05): No story needs a person: stories 1 and 2 are hitl false and every check is automated (SidecarKit tests, the simulator check, the device check with scripted Mac set-up). Sampled pixel colours stand in for how the strip looks, a wallpaper colour per desktop stands in for seeing which desktop the phone shows, and a SidecarKit test stands in for "Displays have separate Spaces" off, which needs logging out (initiative Notes, Decision 2026-12-05 "No story needs a person").
 - Decision (2026-12-05): No check uses the real iPhone: the device-check rows of stories 1 and 2 now run as the Mac-connected simulator check, the iPhone Duo simulator on this Mac connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, with the same Mac-side scripts; they run on this Mac, not GitHub. No check in this epic needs the USB cable, the microphone, the speaker or the hinge sensor (initiative Notes, Decision 2026-12-05 "no check uses the real iPhone").
+- Decision (2026-12-05): No test uses the user's Mac: stories 1 and 2 drop every scripted Mac check and the simulator connected to the real Mac app; the Mac's list, send, missing-function and switch-plan rules move into SidecarKit for `swift test`, the phone side stays in the GitHub simulator check, and each story lists what is untested for the user to try. hitl stays false, refined stays true (initiative Notes, Decision 2026-12-05 "no test uses the user's Mac"; replaces the two Decisions above on how checks run, including the wallpaper-colour and device-check parts; the sampled-pixel stand-in for tile colours stays).
 - Assumption: UNVERIFIED that in All Displays the strip should show the desktops of the screen the pointer is on.
 - Assumption: With "Displays have separate Spaces" off, all screens share one desktop list and the strip shows it (user confirmed 2026-12-05).
 - Assumption: The Control-Left and Control-Right desktop shortcuts are on, as macOS ships them (user confirmed 2026-12-05).

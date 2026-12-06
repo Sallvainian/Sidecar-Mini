@@ -5,7 +5,7 @@ title: "Open a Mac app from the phone"
 parent: epic-app-launcher
 covers: [E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-06, E06-REQ-07, E06-REQ-08, E06-REQ-09, E06-REQ-10, E06-REQ-11, E06-REQ-13, E06-REQ-14, E06-REQ-15, E06-REQ-16, E06-REQ-22, E06-REQ-23, E06-REQ-24, E06-REQ-25]
 invariants: [INV-1, INV-2, INV-3]
-context: [_bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/epic-app-launcher.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/ux-epic-app-launcher.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/mockups/launcher-sheet.png, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/mockups/launcher-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, SidecarKit/Sources/SidecarKit/Wire.swift, SidecarKit/Tests/SidecarKitTests/WireTests.swift, Host/HostController.swift, Host/VirtualDisplay.swift, Phone/PhoneApp.swift, Phone/InputDeck.swift, PhoneSimTests/StandInMac.swift, PhoneSimTests/SimulatorCheckUITests.swift, DeviceCheck/run.py, DeviceCheck/probe.swift]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/epic-app-launcher.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/ux-epic-app-launcher.md, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/mockups/launcher-sheet.png, _bmad-output/initiative-duobook-parity/tickets/epic-app-launcher/ux-epic-app-launcher/mockups/launcher-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, SidecarKit/Sources/SidecarKit/Wire.swift, SidecarKit/Tests/SidecarKitTests/WireTests.swift, Host/HostController.swift, Phone/PhoneApp.swift, Phone/InputDeck.swift, PhoneSimTests/StandInMac.swift, PhoneSimTests/SimulatorCheckUITests.swift]
 after: ["1.1"]
 refined: true
 hitl: false
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-The deck's Apps button opens the launcher sheet with the starting My Apps and every Mac app, searchable, and a tap opens that app, or brings it forward, on the screen the phone shows. No step needs a person: SidecarKit tests, the GitHub simulator check and a local check on this Mac (the iPhone Duo simulator connected to the real Mac app) prove it.
+The deck's Apps button opens the launcher sheet with the starting My Apps and every Mac app, searchable, and a tap opens that app, or brings it forward, on the screen the phone shows. No step needs a person and no test uses the user's Mac: SidecarKit tests and the GitHub simulator check prove the logic, and what only the real Mac shows is listed as untested.
 
 ## Requirements
 
@@ -51,7 +51,7 @@ The deck's Apps button opens the launcher sheet with the starting My Apps and ev
 - **E06-REQ-15 — Accessibility:** Each app in the launcher sheet shall carry its app name as its VoiceOver label.
 - **E06-REQ-15 — Identifiers:** Each launcher control and message shall carry the test identifier that EXPERIENCE.md, Accessibility Floor, lists.
 - **E06-REQ-16 — Simulator check:** The GitHub simulator check shall cover the sheet, search, My Apps after a restart, and a tap reaching the stand-in Mac.
-- **E06-REQ-16 — Real Mac check:** The local check on this Mac shall measure E06-REQ-05, E06-REQ-09, E06-REQ-10 and E06-REQ-25 against the real Mac app.
+- **E06-REQ-16 — Mac rules tested:** SidecarKit tests shall cover the app-list rule, the message order, the target screen, the window placement and the open result.
 - **E06-REQ-22 — Starting apps:** The launcher sheet shall start My Apps with Finder, Safari, Google Chrome, Mail, Messages, Notes, Calendar and Photos, in that order.
 - **E06-REQ-23 — Starting app missing:** IF a starting app is not installed on the Mac, THEN the launcher sheet shall leave it out of My Apps.
 - **E06-REQ-24 — Close after tap:** WHEN the user taps an app outside Edit mode, the phone app shall close the launcher sheet.
@@ -91,12 +91,24 @@ The deck's Apps button opens the launcher sheet with the starting My Apps and ev
 | E06-REQ-15 | Every app cell | Its label equals the app name; every identifier in EXPERIENCE.md, Accessibility Floor, for this story is found | GitHub simulator check |
 | E06-REQ-25 | Stand-in answers "could not open" for Broken App | `launcher-couldnt-open` reads "Couldn't open Broken App"; present at 3 s, gone by 5.5 s; a second run: a tap on it hides it at once | GitHub simulator check |
 | E06-REQ-25 | Stand-in answers "opened, window not moved" | No `launcher-couldnt-open` within 5 s | GitHub simulator check |
-| E06-REQ-05, -16 | Local check: the phone app in the iPhone Duo simulator on this Mac, given the real Mac app's key through `SIDECAR_TEST_MAC_KEY`, connects over Wi-Fi to the real Mac app; Laptop layout "On"; the test opens the sheet | The number of `allapp-*` cells equals the number of apps a script counts on this Mac by EXPERIENCE.md, Which apps the Mac lists (Finder counted once); My Apps holds exactly the starting apps the script finds; the Mac app's log reports one icon sent per app | Local check on this Mac: simulator test runner plus a Mac script built on `DeviceCheck/run.py` |
-| E06-REQ-09 | The script quits Calculator; the test taps `allapp-Calculator` | Within 5 s Calculator is the front app and its front window's centre, read with CGWindowListCopyWindowInfo, lies inside the display the Mac app made for the simulator (found as `DeviceCheck/probe.swift` finds it) | Local check on this Mac |
-| E06-REQ-10 | The script moves Calculator's window to the Mac's main screen through System Events; the test taps it again | Same two measurements hold within 5 s | Local check on this Mac |
-| E06-REQ-25 | The script puts "Broken App.app" (an app with no program inside) in ~/Applications; the test taps it | `launcher-couldnt-open` reads "Couldn't open Broken App"; the script removes the placeholder afterwards | Local check on this Mac |
+| E06-REQ-05 | App-list rule (moved into SidecarKit) given made-up found entries: apps in the three folders and their subfolders, Finder, a link to Safari, one app reached twice, "Creative Cloud Uninstaller" in a subfolder, an app inside an app, two apps named "Tool" | Finder listed once; the link listed once as Safari; the app reached twice listed once; the uninstaller and the app inside an app skipped; both "Tool" apps kept | SidecarKit test |
+| E06-REQ-05 | Sending order (moved into SidecarKit) for a list of 3 apps | All three names come before the first icon | SidecarKit test |
+| E06-REQ-09, -10 | Target-screen choice (moved into SidecarKit): the phone shows its own display; All Displays with the pointer on screen 2; Mirror mode | The phone's display; screen 2; the main screen | SidecarKit test |
+| E06-REQ-09, -10 | Window placement (moved into SidecarKit): a window on the main screen; a window larger than the phone's display; a window already on it | The first lands with its centre inside the phone's display; the second lands with its top-left corner at the display's top-left corner; the third stays where it is | SidecarKit test |
+| E06-REQ-25 | Open-result choice (moved into SidecarKit): the open failed; it opened and the window moved; it opened but the window did not move | "could not open" answer; "opened" answer; "opened" answer, so the phone shows nothing | SidecarKit test |
 
-Verify: On this Mac, the local check starts the real Mac app, hands its key to the phone app in the iPhone Duo simulator through `SIDECAR_TEST_MAC_KEY`, and the simulator test opens the launcher, searches "calc" and taps Calculator; the script then finds Calculator as the front app with its window's centre inside the simulator's display, does the same after moving the window to the main screen, and sees "Couldn't open Broken App" for the placeholder. The GitHub simulator check passes every launcher case above against the stand-in Mac. Stand-in, said plainly: "the user sees the app open" is measured as the front app and its window's position; how it looks is not tested.
+Verify: The GitHub simulator check passes every launcher case above against the stand-in Mac: the sheet opens from `deck-apps`, search "calc" leaves only Calculator, a tap sends one open request and closes the sheet, the no-answer, empty-list and "Couldn't open" messages appear on time, and the sheet closes when AXe opens the simulator flat. SidecarKit tests pass for the starting apps, order, search, the new messages, and the Mac-side rules moved into SidecarKit (which apps, sending order, target screen, window placement, open result). Nothing runs on the user's Mac; what only the real Mac shows is listed under Untested.
+
+## Untested: the user tries this himself
+
+No test may use the user's Mac (initiative Notes, Decision of 2026-12-05), so these are tried by the user when the work is done:
+
+- The Mac app finds every app in the real Applications folders and sends its real icon (E06-REQ-05).
+- A tapped app that is not running really opens on the screen the phone shows (E06-REQ-09).
+- A tapped app that is running really brings its front window onto the phone's screen and to the front (E06-REQ-10).
+- An app that really fails to open on the Mac gives "Couldn't open" and its name on the phone (E06-REQ-25).
+- The Mac app can move another app's window with the permissions it has (INV-3); the compile check only shows the code builds.
+- How the sheet looks and feels on the real iPhone Duo with a live Mac picture.
 
 ## References
 
@@ -116,11 +128,10 @@ Verify: On this Mac, the local check starts the real Mac app, hands its key to t
 
 ## Notes
 
-- Decision (2026-12-05): hitl = false; no check uses the real iPhone. Real-Mac checks run on this Mac with the phone app in the iPhone Duo simulator, connected over Wi-Fi to the real Mac app and given its key through `SIDECAR_TEST_MAC_KEY`; how the check gets the key from the Mac app is the builder's call, for example a test-only export (initiative Notes, Decisions of 2026-12-05).
+- Decision (2026-12-05): hitl = false; no test uses the user's Mac or the real iPhone. The only checks are SidecarKit tests, the compile checks and the GitHub simulator check against the stand-in Mac; every local and Mac-side check row is deleted, and the Mac-side decisions move into SidecarKit so they can be tested (initiative Notes, Decision of 2026-12-05 that replaces every local check).
 - Decision (2026-12-05): The simulator check folds with AXe (`axe hinge set <angle> --udid <UDID>`) and makes exact-point taps with AXe (`axe tap -x <x> -y <y> --udid <UDID>`); laptop deck story 1.1 makes the switch away from `PhoneSimTests/SimulatorHinge.swift` (initiative Notes).
-- Assumption: UNVERIFIED that the simulator app connects to the real Mac app on the same Mac and that the Mac app makes a display for it. If no earlier story has proven it, this story proves it first; the window-placement rows count only after that.
 - Assumption: UNVERIFIED that the Mac app can move an open app's front window onto the phone's display with its Accessibility permission alone; if it needs private API, INV-3 applies.
-- Defaults taken by the product owner (low stakes): Calculator is the test app for opening and coming forward, because it is on every Mac and holds no work; the placeholder is named "Broken App" as in EXPERIENCE.md; the local check uses Laptop layout "On", as EXPERIENCE.md, Checks, says; timing windows are 4.5 s / 6.5 s for the 5 s message and 3 s / 5.5 s for the 4 s note; the Edit button shows "off" until story 2.
-- Files to touch (expected): `SidecarKit/Sources/SidecarKit/Wire.swift` and a new launcher rules file in SidecarKit with its tests; `Host/HostController.swift` and a new Mac file that lists apps, sends icons and opens apps; `Phone/PhoneApp.swift`, `Phone/InputDeck.swift` (wire `deck-apps`) and a new launcher sheet file; `PhoneSimTests/StandInMac.swift` and `PhoneSimTests/SimulatorCheckUITests.swift`; `DeviceCheck/run.py` for the local check. Run `xcodegen generate` after adding files.
+- Defaults taken by the product owner (low stakes): timing windows are 4.5 s / 6.5 s for the 5 s message and 3 s / 5.5 s for the 4 s note; the Edit button shows "off" until story 2; a window larger than the phone's display is placed at the display's top-left corner and keeps its size.
+- Files to touch (expected): `SidecarKit/Sources/SidecarKit/Wire.swift` and a new launcher rules file in SidecarKit with its tests, holding the app-list rule, the sending order, the target-screen choice, the window placement and the open-result choice; `Host/HostController.swift` and a new Mac file that scans the folders, sends icons and opens and moves apps by calling those rules; `Phone/PhoneApp.swift`, `Phone/InputDeck.swift` (wire `deck-apps`) and a new launcher sheet file; `PhoneSimTests/StandInMac.swift` and `PhoneSimTests/SimulatorCheckUITests.swift`. Run `xcodegen generate` after adding files.
 - The real hinge sensor is not used: AXe bending the simulator stands in for it. No step uses the USB cable, microphone or speaker.
 - Risk medium: window placement on another display is the epic's riskiest part, and the Mac app gains the power to open apps.

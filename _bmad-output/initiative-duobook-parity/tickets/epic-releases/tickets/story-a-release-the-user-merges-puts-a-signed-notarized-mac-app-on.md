@@ -17,7 +17,7 @@ risk: high
 
 ## Description
 
-release-please gathers feat: and fix: commits on main into one release pull request; when it is merged, a release build attaches a signed, notarized universal DMG and ZIP to the new GitHub Release, starting at 0.1.0, and story 2 later adds the update feed to this build. The build agent adds the signing secrets with gh and fnox, merges the first release pull request with gh, publishing the real 0.1.0, and proves the released app with scripted checks on the Mac and the simulator phone check.
+release-please gathers feat: and fix: commits on main into one release pull request; when it is merged, a release build attaches a signed, notarized universal DMG and ZIP to the new GitHub Release, starting at 0.1.0, and story 2 later adds the update feed to this build. The build agent adds the signing secrets with gh and fnox, merges the first release pull request with gh, publishing the real 0.1.0, and the release's GitHub job checks the files it publishes.
 
 ## Requirements
 
@@ -49,20 +49,24 @@ release-please gathers feat: and fix: commits on main into one release pull requ
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E12-REQ-01, E12-REQ-21 | The build agent pushes two fix: commits to main, a minute apart | One open release pull request lists both; it is still open and unmerged an hour later | Scripted check with gh: gh pr list and gh pr view --json state,commits once the release workflow run ends, and again an hour later |
-| E12-REQ-02 | The release pull request | Its diff changes the displayed version and adds both commit subjects to CHANGELOG.md | Scripted check: gh pr diff searched for the new version and both subjects |
-| E12-REQ-03 | Only a docs: commit since the last release | No release pull request is opened | Scripted check: gh pr list once the release workflow run for that commit ends |
-| E12-REQ-04, E12-REQ-07 | The build agent merges the release pull request with gh pr merge | Tag v plus the version and its GitHub Release exist, with a DMG and a ZIP named with the version | Scripted check: gh release view --json tagName,assets |
-| E12-REQ-05 | The release workflow's stall check, run on the Mac with release-please's results set to "pull request merged, no tag, no Release" | It exits failed | Scripted check on the Mac. Stand-in: it runs the check's own logic; no real GitHub release is made to stall |
-| E12-REQ-06 | Two releases in a row | The second app's build number (CFBundleVersion) is higher than the first's | Scripted check: gh release download both ZIPs; PlistBuddy reads each app's Info.plist |
-| E12-REQ-08 | The released app | lipo -archs on its program lists arm64 and x86_64 | Scripted check on the Mac |
-| E12-REQ-09, E12-REQ-10 | The DMG and the app inside it, downloaded with gh and given the quarantine flag a browser download adds | spctl accepts both with source "Notarized Developer ID"; xcrun stapler validate passes on each; codesign --verify --deep --strict passes on the app | Scripted check on the Mac. Stand-in for "opens with no security warning": these are the checks Gatekeeper runs before it decides to warn; the warning window itself is not watched |
-| E12-REQ-10 | The release build's Gatekeeper step, run on the Mac against a copy of the released app with its signature removed (codesign --remove-signature) | The step exits failed; in the release workflow file the upload step comes after it, so a failure attaches nothing | Scripted check on the Mac. Stand-in: a known-bad copy instead of a real failed release |
-| E12-REQ-11 | gh workflow run on the release build with no tag | The run's artifacts hold a DMG and a ZIP; gh release list is the same before and after | Scripted check with gh |
-| E12-REQ-12 | gh workflow run on the release build with tag v0.1.0 | 0.1.0's DMG and ZIP carry newer upload times than before the run | Scripted check: gh release view --json assets, before and after |
-| Released app still works (epic Notes: hardened runtime) | The 0.1.0 app copied from its DMG into Applications and opened; the iPhone Duo simulator on this Mac | The simulator phone check passes: connect, tap, drag, typing, trackpad, disconnect, a stranger's connection and a minute in the background, with no step skipped | Simulator phone check on this Mac, not GitHub (Mac log, recording window on the phone's display, simulator UI tests driven with AXe) |
+| E12-REQ-02, E12-REQ-07 | The build from a release's tag | The built app's displayed version (CFBundleShortVersionString) equals the tag's version, or the job fails | GitHub release job step |
+| E12-REQ-04, E12-REQ-07 | A merged release pull request | After uploading, the job reads the Release back and fails unless tag v plus the version, a DMG and a ZIP named with the version are there | GitHub release job step |
+| E12-REQ-06 | Any release after the first | The job downloads the previous release's ZIP and fails unless the new app's build number (CFBundleVersion) is higher | GitHub release job step |
+| E12-REQ-08 | The built app | lipo -archs on its program lists arm64 and x86_64, or the job fails | GitHub release job step |
+| E12-REQ-09, E12-REQ-10 | The built app and DMG, given the quarantine flag a browser download adds, on GitHub's Mac runner | codesign --verify --deep --strict passes; xcrun stapler validate passes on each; spctl accepts both with source "Notarized Developer ID"; otherwise the job fails before any upload | GitHub release job step (signing and notarization). Stand-in for "opens with no security warning": the checks Gatekeeper runs before it decides to warn |
+| E12-REQ-10 | In a manual run with no tag, a copy of the built app with its signature removed (codesign --remove-signature) | The Gatekeeper step rejects the copy; the job file runs that step before the upload step | GitHub release job step (signing). Stand-in: a known-bad copy instead of a real failed release |
+| E12-REQ-11 | The build agent starts the release build with gh workflow run and no tag | The job's last step checks the DMG and ZIP were kept as run artifacts and no Release changed | GitHub release job step |
+| E12-REQ-12 | The build agent starts the release build with gh workflow run and tag v0.1.0 | The job's last step checks 0.1.0's DMG and ZIP carry upload times later than the run's start | GitHub release job step |
+| Hardened runtime (epic Notes) | project.yml with the hardened runtime on for SidecarHost | The Mac compile check passes | Compile check |
 
-Verify: After the build agent merges the first release pull request with gh, a script downloads 0.1.0's DMG from GitHub Releases, spctl accepts the DMG and the app as notarized Developer ID, lipo -archs lists arm64 and x86_64, and with that app installed and open, the simulator phone check on this Mac passes every step (connect, tap, drag, typing, trackpad, disconnect, a stranger's connection, a minute in the background) with none skipped.
+Verify: When the build agent merges the first release pull request with gh, the release's GitHub job builds 0.1.0 from the tag and passes only if the app reads 0.1.0, lipo lists arm64 and x86_64, codesign, stapler and spctl accept the app and the DMG as notarized Developer ID, and the Release holds a DMG and a ZIP named with 0.1.0; the Mac compile check passes with the hardened runtime on.
+
+Untested: the user tries this himself:
+- E12-REQ-01, E12-REQ-21: feat: and fix: commits gather in one open release pull request that stays open until it is merged (seen on GitHub's pull requests page).
+- E12-REQ-02: the release pull request adds the release's feat: and fix: commits to CHANGELOG.md.
+- E12-REQ-03: a docs:-only change opens no release pull request.
+- E12-REQ-05: a merged release pull request with no tag ends the run as failed (shows only if GitHub misbehaves; hard to try on purpose).
+- The released app on the Mac: the DMG opens with no warning, and the phone shows the extra display, taps, types and moves the pointer over Wi-Fi and the USB cable with the hardened runtime on.
 
 ## References
 
@@ -75,14 +79,11 @@ Verify: After the build agent merges the first release pull request with gh, a s
 
 - Decision (2026-12-05): No step needs a person; hitl false, checks automated as above (initiative Notes, Decision "No story needs a person").
 - Decision (2026-12-05): Risk high: notarization needs the hardened runtime, which can stop Mac features working for every later epic.
-- Check beyond the criteria: before the first real release, the build agent starts the release build with gh workflow run and no tag, downloads that run's DMG and runs the same spctl, lipo and simulator phone checks on it.
+- Check beyond the criteria: before the first real release, the build agent starts the release build with gh workflow run and no tag, so the GitHub job runs its signing, notarization and lipo checks once before anything is published.
 - Build agent's one-time setup: export the Developer ID Application certificate, store it, its password and the App Store Connect API key, key ID and issuer in fnox, and set MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER with gh secret set. The agent merges the release pull requests with gh.
 - Decision (2026-12-05): The build merges release pull requests and publishes real public releases (0.1.0 and the next) itself; nothing waits on the user to merge (initiative Notes, user).
-- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision "no check uses the real iPhone", user; it replaces the cable Decision). The phone side runs as the simulator phone check (the iPhone Duo simulator on this Mac runs the phone app's UI tests through the simulator test runner, with AXe for taps and typing, connected over the network to the real Sidecar Mini app on the same Mac; a script reads the Mac app's log and a recording window on the phone's display, as DeviceCheck/run.py does). The simulator has no cable, so the USB check and the "ignore the cable" setting are dropped.
-- Simulator phone check preconditions: the iPhone Duo simulator (iOS 27.2) is installed on this Mac and the released Mac app is open; the terminal that runs the check has the Accessibility permission, or the typing and trackpad steps are skipped, which this story counts as a failure.
-- Assumption: UNVERIFIED that the simulator app can pair with and connect to the real Mac app; the first story that needs it proves it (initiative Notes).
-- Not covered: a session over the USB cable with the released app. The simulator has no cable, so whether the hardened runtime affects USB stays UNVERIFIED.
-- Assumption: UNVERIFIED that the first Developer ID copy keeps the Screen Recording and Accessibility permissions given to the Xcode-built copy. macOS lets only a person grant them, so if it asks, the simulator phone check fails and the run reports it instead of passing.
+- Decision (2026-12-05): No test uses the user's Mac (initiative Notes, Decision "no test uses the user's Mac", user; it replaces the simulator-on-this-Mac and scripted-Mac checks). Every check here is a SidecarKit swift test, a compile check, or a step in the release's GitHub job (signing, notarization and the release files); nothing drives the Mac app or connects the simulator to it. The rest is listed under "Untested: the user tries this himself".
+- Assumption: UNVERIFIED that the first Developer ID copy keeps the Screen Recording and Accessibility permissions given to the Xcode-built copy. macOS lets only a person grant them, so if it asks, the user grants them when he tries the released app.
 - Assumption: UNVERIFIED that screen capture, the virtual display, USB and input injection still work with the hardened runtime on (epic Notes).
 - Assumption: The first release is forced to 0.1.0 with a Release-As footer, because no commit on main uses feat: or fix: yet.
 - Assumption: UNVERIFIED that the Tests workflow runs on a release pull request opened with GitHub's built-in token; Pack-Manager adds a RELEASE_PLEASE_TOKEN secret for that.

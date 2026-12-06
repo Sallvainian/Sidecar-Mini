@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a switch that fails leaves the strip telling the truth. It uses story 1's desktop list, whose change reports move the pill. No person checks it: the simulator check proves the tap and the failed-switch rule against a stand-in Mac, and the Mac-connected simulator check (the iPhone Duo simulator on this Mac, connected to the real Mac app) proves the switch on the real Mac, because the stand-in Mac has no real desktops.
+Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a switch that fails leaves the strip telling the truth. It uses story 1's desktop list, whose change reports move the pill. No person checks it and no check uses the user's Mac: the GitHub simulator check proves the tap and the failed-switch rule against a stand-in Mac, and SidecarKit tests prove how the Mac plans the switch. The real Mac switching desktop is untested; the user tries it himself.
 
 ## Requirements
 
@@ -34,24 +34,27 @@ Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a
 - Binding invariants: `INV-1` (Wire compatibility: the desktop request is a new message code), `INV-2` (Version gate: no raise; see the epic's Notes).
 - Must not change: Control-Left and Control-Right pressed on the Mac's own keyboard keep working as before.
 - Must not change: the strip's display rules from story 1.
-- Must not change: the Mac-connected simulator check leaves the Mac's desktops, wallpapers and keyboard shortcuts as it found them.
 
 ## Verification
 
-Every check runs without a person, and none uses the real iPhone. "Mac-connected simulator check" means the iPhone Duo simulator on this Mac, connected over Wi-Fi to the real Mac app on the same Mac: the simulator test runner and AXe tap and read the phone app and take screenshots, while a script sets up the Mac and reads the Mac app's log. It runs on this Mac, not on GitHub, because it needs the real Mac app and its Screen Recording permission. "Simulator check" means `PhoneSimTests` against the stand-in Mac, run by GitHub on every change.
+Only logic tests run: SidecarKit `swift test` and the GitHub simulator check (`PhoneSimTests` against the stand-in Mac, run on GitHub, never on this Mac). No check uses the real Mac app or the user's Mac. The Mac's switch plan moves into SidecarKit so `swift test` can run it: from the current desktop and the tapped one, in macOS's full order of spaces, it gives the direction, the number of Control-arrow steps and their timing. The Mac app only sends the steps.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E02-REQ-15 | The script sets 9 desktops on the phone's screen, each with its own plain-colour wallpaper, desktop 6 current; AXe taps `desktop-9` | The Mac app's log shows the request arrive and a list with desktop 9 current sent within 1 s; `desktop-9` reads "Desktop 9, current" and lies inside the strip; a screenshot of the Mac picture in the simulator shows desktop 9's wallpaper colour | Mac-connected simulator check |
-| E02-REQ-15 | Desktop 9 current; tap `desktop-1` | The same three readings for desktop 1, within 1 s by the Mac's log | Mac-connected simulator check |
-| E02-REQ-15 | The script makes a TextEdit window full screen on the phone's screen; tap `desktop-2` | `desktop-2` reads "Desktop 2, current"; the simulator's picture shows desktop 2's wallpaper colour | Mac-connected simulator check |
+| E02-REQ-15 (phone) | Simulator check taps `desktop-3` | Stand-in Mac records one request for desktop 3 | Simulator check on GitHub |
+| E02-REQ-15 (plan) | 9 desktops: desktop 6 current, tap desktop 9; desktop 9 current, tap desktop 1 | The plan is 3 Control-Right steps, then 8 Control-Left steps; every plan's last step is due within 1 s of the request. Stand-in: it checks the plan, not that the Mac moved | `swift test` |
+| E02-REQ-15 (full-screen) | Spaces in order: desktop 1, desktop 2, a full-screen app (current), desktop 3; tap desktop 2 | The plan starts from the full-screen app's place and is 1 Control-Left step | `swift test` |
+| E02-REQ-15 (pill follows) | After the tap on `desktop-3`, the stand-in Mac reports desktop 3 current | `desktop-3` reads "Desktop 3, current" and lies inside the strip | Simulator check |
+| E02-REQ-16, E02-REQ-19 | Simulator check taps the current pill | Stand-in Mac records no desktop request | Simulator check on GitHub |
 | E02-REQ-17 | Stand-in Mac ignores the request for desktop 3 and keeps reporting desktop 2 current | `desktop-2` stays "current"; `desktop-3` stays plain | Simulator check |
-| E02-REQ-17 (real Mac) | The script turns off the Control-arrow desktop shortcuts, taps a grey tile, then turns them back on | The current label stays on the desktop the Mac's log reports. UNVERIFIED that the setting takes effect without logging out; if it does not, the step reports SKIP and the simulator row above stands alone | Mac-connected simulator check |
-| E02-REQ-16, E02-REQ-19 | Simulator check taps `desktop-3`, then the pill | Stand-in Mac records one request for desktop 3, then none | Simulator check on GitHub |
-| Control-arrow on the Mac kept | After the taps, the script presses Control-Right on the Mac | The current label moves one desktop right | Mac-connected simulator check |
 | INV-1 | New desktop-request message | SidecarKit tests encode and decode it; existing codes unchanged | `swift test` |
 
-Verify: The Mac-connected simulator check sets 9 desktops by script and taps desktop 9 in the strip; within 1 s the Mac's log shows the switch, the strip reads "Desktop 9, current", and the simulator's picture shows desktop 9's wallpaper colour.
+Untested: the user tries this himself (only the real Mac shows it):
+- Tapping a tile makes the real Mac show that desktop on the phone within 1 s, also from a full-screen app.
+- With the Control-arrow desktop shortcuts turned off, a tap leaves the strip marking the desktop the Mac is really on.
+- Control-Left and Control-Right on the Mac's own keyboard still work.
+
+Verify: The GitHub simulator check taps `desktop-3` and the stand-in Mac receives one request for desktop 3, none for the current pill, and the strip marks only the desktop the stand-in Mac reports; `swift test` plans desktop 6 to 9 as 3 Control-Right steps due within 1 s. The real Mac switching is untested.
 
 ## References
 
@@ -67,7 +70,5 @@ Verify: The Mac-connected simulator check sets 9 desktops by script and taps des
 - Assumption: UNVERIFIED that Control-Left and Control-Right switch the desktop of the screen the pointer is on (epic Notes).
 - Assumption: UNVERIFIED that full-screen app spaces count as steps for Control-Left and Control-Right; DuoBook's rebuilt step count includes them, but its switching code is empty in the rebuild.
 - Assumption: A tile tap neither uses nor clears a latched ⌘, ⌥, ⌃ or ⇧ on the phone, as the extra keys do (EXPERIENCE.md, Every deck button).
-- Decision (2026-12-05): No person checks this story; hitl is false and every check above is automated (initiative Notes, Decision 2026-12-05 "No story needs a person"). The wallpaper colour in the simulator's screenshot stands in for a person seeing which desktop the phone shows.
-- Assumption: The terminal running the check already has the Accessibility permission the existing typing steps need; the scripted key presses and settings changes need it too.
-- Decision (2026-12-05): No check uses the real iPhone: every check that ran on it now runs as the Mac-connected simulator check; the Mac-side scripts stay, and no check here needs the USB cable (initiative Notes, Decision 2026-12-05 "no check uses the real iPhone"). Nothing in this story needs a part only a real phone has.
-- Assumption: UNVERIFIED that the simulator app can pair with and connect to the real Mac app on the same Mac; the first story that needs it proves it (initiative Notes).
+- Decision (2026-12-05): No person checks this story; hitl is false (initiative Notes, Decision 2026-12-05 "No story needs a person").
+- Decision (2026-12-05): No test uses the user's Mac: every scripted Mac check and simulator-to-real-Mac check is gone; the switch plan moves into SidecarKit for `swift test`, the tap and failed-switch rule stay in the GitHub simulator check, and the real switch is listed under Untested for the user to try (initiative Notes, Decision 2026-12-05 "no test uses the user's Mac"). This replaces the earlier Decision that moved the checks to a simulator connected to the real Mac app.

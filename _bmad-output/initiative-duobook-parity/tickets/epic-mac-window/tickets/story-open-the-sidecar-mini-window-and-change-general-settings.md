@@ -6,7 +6,7 @@ parent: epic-mac-window
 covers: [E09-REQ-01, E09-REQ-02, E09-REQ-03, E09-REQ-04, E09-REQ-05, E09-REQ-06, E09-REQ-11, E09-REQ-12, E09-REQ-13, E09-REQ-14, E09-REQ-15, E09-REQ-16, E09-REQ-17, E09-REQ-18, E09-REQ-19, E09-REQ-20, E09-REQ-21, E09-REQ-22, E09-REQ-23, E09-REQ-24, E09-REQ-25, E09-REQ-26, E09-REQ-28]
 okrs: []
 invariants: [INV-3]
-context: [_bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/overview.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/general.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/other-pages.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/menu.png, _bmad-output/initiative-duobook-parity/duobook-mac-window.md, Host/HostApp.swift, Host/HostController.swift, SidecarKit/Sources/SidecarKit/Pairing.swift, Phone/PhoneApp.swift, PhoneSimTests/StandInMac.swift, DeviceCheck/run.py, DeviceCheck/probe.swift, project.yml]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/overview.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/general.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/other-pages.png, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/menu.png, _bmad-output/initiative-duobook-parity/duobook-mac-window.md, Host/HostApp.swift, Host/HostController.swift, SidecarKit/Sources/SidecarKit/Pairing.swift, SidecarKit/Package.swift, project.yml]
 after: []
 refined: true
 hitl: false
@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-The Mac app gets a window, opened from the menu or the Dock, with a five-page sidebar, an Overview with the ready banner and Same Wi-Fi tile, and a complete General page; Share sound moves from the menu to Screen & Privacy, and Away from Home stays a frame for epic-away-from-home. Every check is automated: SidecarKit tests, a new Mac UI test, scripted Mac checks, and the phone app in the iPhone Duo simulator connected to the real Mac app on this Mac.
+The Mac app gets a window, opened from the menu or the Dock, with a five-page sidebar, an Overview with the ready banner and Same Wi-Fi tile, and a complete General page; Share sound moves from the menu to Screen & Privacy, and Away from Home stays a frame for epic-away-from-home. Its decision logic lives in SidecarKit and is proven by `swift test`; the Mac compile check proves the app builds; nothing is tested on the user's Mac.
 
 ## Requirements
 
@@ -113,50 +113,52 @@ Layout, sizes, colours and exact strings: [EXPERIENCE.md](../ux-epic-mac-window/
 - Binding invariants: `INV-3` (private API: the window, sleep hold, login item and Dock rule use public macOS API only)
 - Must not change: today's menu items other than Share sound (Connect to a phone, Use As, Arrange Displays…, Allow Screen Recording…, Allow Accessibility…, Disconnect, Reset Wi-Fi Security Key, Quit).
 - Must not change: any message code or layout in Wire.swift; this story adds no message.
-- Must not change: the Mac app accepts only its own key; the simulator connects with that key, never a second one.
 - Not here: the iPhones page and tile (story 2); Away from Home and Screen Cover tiles (their epics); Check for Updates (epic-releases).
 
 ## Verification
 
-"Mac UI test" is a new UI test target for the Mac app, run by a script with xcodebuild on this Mac; it finds controls by the identifiers in EXPERIENCE.md#test-identifiers. "Mac script" is a new script beside DeviceCheck/run.py that runs the Mac UI test and the shell measurements around it. "Local simulator check (this Mac)" is the phone app in the iPhone Duo simulator on this Mac, connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, holding the real Mac app's key through `SIDECAR_TEST_MAC_KEY`; it runs here, not on GitHub, because it needs the real Mac app and its Screen Recording permission. The Mac script saves the Mac app's settings first and restores them at the end, and reopens the app if a step closed it.
+Only logic tests and compile checks; no test drives the Mac app or touches the user's Mac. To make that possible, the window's decisions live in SidecarKit as plain rules the Mac app calls, each taking its inputs (saved settings, permission answers, the network address list, a clock, the sleep-hold and login-item services) from the caller, so tests hand in stand-ins. The Mac app's own code only shows what those rules return.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E09-REQ-01 menu | Click the menu-bar icon, then `menu-open-window` | `window-main` exists and Sidecar Mini is the front app | Mac UI test |
-| E09-REQ-01 launch | Settings cleared, launch with `open`; then Show in menu bar off, quit, launch with `open` | Window open in front both times | Mac script + Mac UI test |
-| E09-REQ-01 login | A launch standing in for a launch at login (builder names it in the plan) | No window opens | Mac script (stand-in, UNVERIFIED) |
-| E09-REQ-02 | Window behind another app; `open` the running app (the reopen event a Dock click sends) | Same single window comes to the front; window count stays 1 | Mac script + Mac UI test (stand-in for a Dock click) |
-| E09-REQ-03 sidebar | Window open | Rows `sidebar-overview` … `sidebar-general` in order; `sidebar-mac-name` equals `scutil --get ComputerName`; `sidebar-mac-state` reads Ready | Mac UI test |
-| E09-REQ-03 last page | Pick General, quit, relaunch, open window | Window opens on `page-general` | Mac UI test |
-| E09-REQ-03 close | ⌘W | `pgrep` still finds the app; the Mac app's log still shows it listening on 52020 | Mac script |
-| E09-REQ-03 away | Click `sidebar-away` | `away-intro` with the story 1 line, nothing else on the page | Mac UI test |
-| E09-REQ-04 | Open Screen & Privacy; open the menu | `privacy-share-sound` present with the saved value; flipping it changes the setting epic-mac-sound reads; no Share sound item in the menu; the other menu items present | Mac UI test |
-| E09-REQ-05 Ready | App listening, no phone | `overview-banner-title` reads "Ready for your iPhone" | Mac UI test |
-| E09-REQ-05 Connected | Simulator connects | Banner reads "Connected to ⟨simulator's phone name⟩"; foot reads "Connected to …" | Local simulator check (this Mac) + Mac UI test |
-| E09-REQ-05 states | Launch with `-SidecarTestPermissions denied`, then `restart` | "Allow Screen Recording" with Open System Settings, plus the Accessibility line; then "Quit and reopen Sidecar Mini" with Quit and Reopen | Mac UI test |
-| E09-REQ-06 | Window open | `tile-wifi-address` equals `ipconfig getifaddr en0`; `tile-wifi-port` reads Port 52020 | Mac UI test + Mac script |
-| E09-REQ-06 no address | Pure rule with no address given | "Not on Wi-Fi" / "USB still works" | SidecarKit test |
-| E09-REQ-28 | Launch with `-SidecarTestTile YES` | `tile-test` is the last tile, directly after `tile-wifi` with no gap | Mac UI test; tile-order rule also a SidecarKit test |
-| E09-REQ-11 | Turn `general-keep-awake` on, then off | On: `pmset -g assertions` lists "Sidecar Mini: Keep Mac awake" as PreventUserIdleSystemSleep and no display-sleep assertion from Sidecar Mini; off: none | Mac script |
-| E09-REQ-12 | Fresh settings; turn on; quit; relaunch | Off at first; on after relaunch, and the assertion is back | Mac script + Mac UI test; defaults also a SidecarKit test |
-| E09-REQ-13 | Turn `general-open-at-login` on, then off | `sudo sfltool dumpbtm` lists Sidecar Mini enabled, then not | Mac script |
-| E09-REQ-14 | With it on, the Mac UI test turns it off in System Settings › General › Login Items | `general-open-at-login` reads off within 2 s | Mac UI test driving System Settings |
-| E09-REQ-15/16/17 | Turn `general-menu-bar` off; then on | Off: no status item for the app; `lsappinfo info` reports a Foreground app; `general-dock` on and disabled; window still in front. On: saved Dock choice back | Mac UI test + Mac script; the icon rule table also a SidecarKit test |
-| E09-REQ-18 | Fresh settings; change both; relaunch | Menu bar on, Dock off at first; the changed values after relaunch | Mac UI test; defaults also a SidecarKit test |
-| E09-REQ-19 allowed | Simulator connected | Both rows read "✓ Allowed" while the simulator's screenshot of the picture is not one flat colour and an AXe tap at an exact point (`axe tap -x … -y … --udid …`) moves the Mac pointer onto the matching point of the phone's display, read by probe.swift | Local simulator check (this Mac) + Mac UI test (stand-in for macOS's own answer) |
-| E09-REQ-19 not allowed | Launch with `-SidecarTestPermissions denied`; click `perm-screen-recording-open` | Both rows "Not allowed" with buttons; System Settings becomes the front app | Mac UI test |
-| E09-REQ-19 restart | Launch with `-SidecarTestPermissions restart` | Row reads "Quit and reopen to finish" with `perm-screen-recording-reopen` | Mac UI test |
-| E09-REQ-20 | A test permission reader changes its answer under a test clock | The shown state changes within 2 s | SidecarKit test |
-| E09-REQ-21 | Files feature absent; present (if epic-more-menu shipped first) | No `perm-files` row; or the row shows with its state | Mac UI test |
-| E09-REQ-22 | Window open | `about-version` equals the built Info.plist's two version keys (`defaults read`); `about-network` equals `tile-wifi-address` | Mac UI test + Mac script |
-| E09-REQ-23 | Click `about-copy-diagnostics` | Button reads "Copied ✓"; `pbpaste` holds every line kind in order and every line matches one kind; app line equals the built version; macOS line matches `sw_vers` | Mac UI test + Mac script |
-| E09-REQ-23 log | Pure builder with no log | Text ends with "Log: unavailable" | SidecarKit test |
-| E09-REQ-24 | Builder given a planted key, password, typed text, clipboard text, screen bytes, Mac name and address | None of them appears, in plain, base64 or hex form | SidecarKit test |
-| E09-REQ-24 live | Live `pbpaste` text | Contains neither `scutil --get ComputerName` nor the `ipconfig getifaddr en0` address | Mac script |
-| E09-REQ-25/26 | Read `general-quit-warning`; click `general-quit` | Warning text exact; `pgrep` finds no process within 2 s; script reopens the app | Mac UI test + Mac script |
-| INV-3 | Build | No new private symbol declared in Host/CGVirtualDisplay.h or elsewhere | Review of the diff |
+| E09-REQ-01 launch rule | First launch ever; hand launch with Show in menu bar off; hand launch with it on; launch at login | Open; open; closed; closed | SidecarKit test |
+| E09-REQ-03 pages | Sidebar rule | Overview, iPhones, Away from Home, Screen & Privacy, General, in that order | SidecarKit test |
+| E09-REQ-03 last page | Empty settings store; store after General is picked, read by a new instance | Overview; General | SidecarKit test |
+| E09-REQ-03 Mac state | Listening with capture working; handshake; streaming to "iPhone Duo"; capture not allowed; allowed but refused until reopen; listening failed | Ready; Connecting…; Connected to iPhone Duo; Needs permission; Needs restart; Not ready, each with its dot colour | SidecarKit test |
+| E09-REQ-05 banner | Each Mac state; Accessibility off; last attempt failed, then a new attempt | Title, text and button exactly as EXPERIENCE.md#ready-banner; Accessibility line added; failure line shown, then gone | SidecarKit test |
+| E09-REQ-06, E09-REQ-22 address | Interface list with an IPv4 address on en0; list with none | Tile "192.168.1.20" / "Port 52020" and the same Network text; "Not on Wi-Fi" / "USB still works" | SidecarKit test |
+| E09-REQ-28 tile order | Built tiles in any mix, test option on or off | Fixed order, unbuilt tiles left out with no gap, test tile last only when on | SidecarKit test |
+| E09-REQ-04 Share sound | Flip the page's Share sound value in a test settings store | Writes the same setting epic-mac-sound reads; starts on | SidecarKit test |
+| E09-REQ-11 sleep hold | Stand-in power service: switch on, off, on at launch with saved on, service refuses | One idle-system-sleep hold named "Sidecar Mini: Keep Mac awake" and no display-sleep hold; released; held at launch; switch back off with the refusal caption | SidecarKit test |
+| E09-REQ-12, E09-REQ-18 defaults | Empty store; store with changed values, read by a new instance | Keep Mac awake off, menu bar on, Dock off; the changed values | SidecarKit test |
+| E09-REQ-13, E09-REQ-14 login item | Stand-in login service: on, off; it reports enabled, not registered, waiting for approval; test clock steps 2 s | Register; unregister; switch on; off; off with the waiting caption and Open Login Items; re-read every 2 s | SidecarKit test |
+| E09-REQ-15/16/17 icons | All four switch combinations; menu bar back on | Icon table of EXPERIENCE.md#where-it-appears, with Show in Dock on and locked while the menu bar is off; saved Dock choice restored | SidecarKit test |
+| E09-REQ-19 rows | Allowed; not allowed; allowed but refused until reopen | "✓ Allowed"; "Not allowed" with Open System Settings and its pane; "Quit and reopen to finish" with Quit and Reopen | SidecarKit test |
+| E09-REQ-19 test options | Launch arguments `-SidecarTestPermissions denied`, `restart`, `-SidecarTestTile YES`, none | Both not allowed; restart; test tile on; normal; the settings store is never written | SidecarKit test |
+| E09-REQ-20 refresh | Stand-in permission reader changes its answer; test clock | New state shown within 2 s (checked every 1 s) | SidecarKit test |
+| E09-REQ-21 files row | Files feature present or absent | Row present or absent | SidecarKit test |
+| E09-REQ-22 version | Bundle values "0.1.0" and "12" | "0.1.0 (12)" | SidecarKit test |
+| E09-REQ-23 diagnostics | Builder with app, macOS, permissions, session, displays and log lines; log unreadable; test clock after copying | Lines in the kinds and order of EXPERIENCE.md#diagnostics-text, each matching one kind; ends with "Log: unavailable"; button reads "Copied ✓" for 2 s | SidecarKit test |
+| E09-REQ-24 no secrets | Builder given a planted key, password, typed text, clipboard text, screen bytes, Mac name and address | None appears in plain, base64 or hex form | SidecarKit test |
+| E09-REQ-26 warning | Quit section text | Exact string from EXPERIENCE.md#quit | SidecarKit test |
+| INV-3, build | `xcodebuild -project SidecarMini.xcodeproj -scheme SidecarHost -destination 'platform=macOS' build` (signed; never with CODE_SIGNING_ALLOWED=NO) and the phone compile check | Both succeed; the diff declares no new private symbol | Compile checks + review of the diff |
 
-Verify: `cd SidecarKit && swift test` passes, the Mac script prints a pass for every row above on this Mac, and the Mac app's settings and login item are back to what they were before the run.
+Verify: `cd SidecarKit && swift test` passes with the tests above, and both compile checks succeed.
+
+### Untested: the user tries this himself
+
+These need the real Mac app on the user's Mac, which no test may use:
+
+- "Open Sidecar Mini…" in the menu-bar menu opens the window in front; the menu no longer shows Share sound and keeps its other items.
+- Clicking the Dock icon, or opening the app again, brings the one window forward; closing it leaves the app running.
+- The window opens by itself on the first launch and on a hand launch with the menu-bar icon off, and not at login.
+- The window, sidebar, banner and tiles look like the mockups, in Light and Dark.
+- Keep Mac awake really stops idle sleep while the display still turns off.
+- Open at login really starts the app at login, and a change in System Settings › Login Items shows on the switch.
+- The menu-bar and Dock icons really appear and disappear with the switches.
+- The permission rows match what System Settings shows, and their buttons open the right pane.
+- Copy Diagnostics really fills the clipboard.
+- Quit Sidecar Mini really closes the app.
 
 ## References
 
@@ -165,19 +167,13 @@ Verify: `cd SidecarKit && swift test` passes, the Mac script prints a pass for e
 - design — _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/DESIGN.md
 - design — _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/ux-epic-mac-window/mockups/overview.png, general.png, other-pages.png, menu.png
 - input — _bmad-output/initiative-duobook-parity/duobook-mac-window.md
-- parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Notes (no person; no real iPhone; `SIDECAR_TEST_MAC_KEY`; AXe)
+- parent — _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md, section Notes (no person; no test uses the user's Mac)
 
 ## Notes
 
-- Decision (2026-12-05): Refined from the final UX design (ux-epic-mac-window, EXPERIENCE.md wins on conflict) and the initiative's Decisions: no person, no real iPhone, the simulator holds the real Mac app's key through `SIDECAR_TEST_MAC_KEY`, exact-point taps with AXe.
+- Decision (2026-12-05): Refined from the final UX design (ux-epic-mac-window, EXPERIENCE.md wins on conflict) and the initiative's Decisions.
 - Decision (2026-12-05, user via the UX pass): the window opens on the first launch ever and on a hand launch while Show in menu bar is off, never at login.
-- Files to touch (kept here at the coordinator's request; the build plan decides details): Host/HostApp.swift (window scene, menu item, reopen and launch handling, Dock and menu-bar switching); Host/HostController.swift (Mac state, permissions every 1 s, sleep hold, login item, diagnostics); new Host files for the window and its pages; new SidecarKit files with tests for the pure rules (icon rule, defaults, tile order, permission refresh timing, diagnostics text); project.yml (new Mac UI test target and its scheme; run `xcodegen generate`); a new Mac UI test folder; a new Mac script beside DeviceCheck/run.py; a local-only test for the simulator side (in PhoneSimTests, skipped on GitHub).
-- Assumption: the Mac app gives the check its own key through a test-only launch option that writes the key as JSON to a file the script names (owner-only, deleted after the run); if an earlier story already added such an export, this story reuses it.
-- Assumption: the simulator side is a local-only test that GitHub skips because no real Mac app runs there.
-- Assumption: the Mac script lives beside DeviceCheck/run.py and reuses its helpers.
-- UNVERIFIED: that a Mac UI test can open the menu-bar menu and find `menu-open-window` by identifier (it may need the item's title).
-- UNVERIFIED: a scripted stand-in for a launch at login; the builder names it in the plan and says what it does not prove.
-- UNVERIFIED: that the phone app in the simulator connects to the real Mac app on the same Mac (initiative Notes); this story proves it if no earlier story has.
-- Not tested for real: a permission switched off and back on in System Settings, because granting it back needs a person; E09-REQ-20 is proven by the SidecarKit test with a test clock, and the not-allowed rows by `-SidecarTestPermissions`.
-- Fragile: the Login Items step drives System Settings, which a macOS update can rearrange.
-- The Mac UI test quits and reopens Sidecar Mini; run it when nothing streams to the user's phone. Running Mac UI tests unattended needs macOS's test automation mode turned on once (`sudo automationmodetool enable-automationmode-without-authentication`); the build agent does that.
+- Decision (2026-12-05): No test uses the user's Mac, per the initiative's Notes line "no test uses the user's Mac" (user; replaces the local simulator check and every scripted check on the Mac). Every Mac UI test, Mac script and simulator-to-real-Mac row is deleted. The window's decision logic moves into SidecarKit so `swift test` proves it; the Mac compile check proves the app builds; what only the real Mac shows is listed under "Untested: the user tries this himself". hitl stays false.
+- Files to touch (kept here at the coordinator's request; the build plan decides details): new SidecarKit files holding the window's rules (launch rule, pages and last page, Mac state, banner, tiles and address, icon rule, settings defaults, sleep-hold and login-item controllers behind replaceable services, permission refresh, test launch options, version text, diagnostics text) with their tests; Host/HostApp.swift (window scene, menu item, reopen and launch handling, Dock and menu-bar switching); Host/HostController.swift (feeding the rules and acting on them); new Host files for the window and its pages; run `xcodegen generate` after adding Host files.
+- Assumption: the test launch options stay, as EXPERIENCE.md#test-launch-options defines them, though no test on the Mac uses them now; the user can use them to see the not-allowed and restart states.
+- Moved into SidecarKit so it can be tested: every decision listed in Files to touch. Only the calls to macOS (window, menu, Dock, sleep hold, login item, permission questions, clipboard, quit) stay in Host/, untested.

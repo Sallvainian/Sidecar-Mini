@@ -71,12 +71,12 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 
 ## Done when
 
-- Merging a release on GitHub attaches a DMG and a ZIP that Gatekeeper's check (spctl) accepts as notarized Developer ID on Apple silicon, and the installed app passes the simulator phone check on this Mac (the iPhone Duo simulator connected to it).
+- Merging a release on GitHub attaches a DMG and a ZIP that Gatekeeper's check (spctl) accepts as notarized Developer ID on Apple silicon, in the release's GitHub job; the installed app serving the phone is untested, for the user to try.
 - The released app contains both Apple silicon and Intel code (lipo -archs lists arm64 and x86_64); running it on Intel stays UNVERIFIED without an Intel Mac.
-- Check for Updates in the General page finds the next release and installs it.
-- Screen Recording permission survives an update: the simulator phone check passes right after it, with no click.
+- Check for Updates in the General page finds the next release and installs it (untested; the user tries it).
+- Screen Recording permission survives an update (untested; the user tries it).
 - A feat: or fix: commit on main makes no release until the user or the build merges the release pull request.
-- With no click, the app finds a newer release within a day of its publication and offers it, never having asked whether to check (a day stood in for by moving the saved last-check time back).
+- With no click, the app finds a newer release within a day of its publication and offers it, never having asked whether to check (the offer rule is a SidecarKit test and the daily setting is checked in the release job; the day itself is untested).
 
 ## Boundaries
 
@@ -100,7 +100,8 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 - Decision (2026-12-05): S2 waits on S1, whose release build it extends with the update feed.
 - Decision (2026-12-05): No story needs a person (initiative Notes, Decision "No story needs a person"). Both stories are hitl false; every check runs by gh, scripts on the Mac or the phone app on the simulator, and the build agent merges release pull requests with gh in the user's place. (user)
 - Decision (2026-12-05): The build merges release pull requests and publishes real public releases (0.1.0 and the next) itself to prove the release and update flow; this updates the no-auto-ship Decision for testing, and the release workflow still never merges by itself (initiative Notes, user).
-- Decision (2026-12-05): No check uses the real iPhone; this replaces the cable Decision (initiative Notes, Decision "no check uses the real iPhone", user). The phone side of both stories runs in the iPhone Duo simulator on this Mac, connected to the real Mac app and driven by the simulator test runner and AXe, on this Mac rather than GitHub. The USB checks and the "ignore the cable" setting are dropped; USB under the hardened runtime stays UNVERIFIED.
+- Decision (2026-12-05): No check uses the real iPhone; this replaces the cable Decision (initiative Notes, Decision "no check uses the real iPhone", user). The phone side of both stories runs in the iPhone Duo simulator on this Mac, connected to the real Mac app and driven by the simulator test runner and AXe, on this Mac rather than GitHub. The USB checks and the "ignore the cable" setting are dropped; USB under the hardened runtime stays UNVERIFIED. Replaced by the next Decision.
+- Decision (2026-12-05): No test uses the user's Mac (initiative Notes, Decision "no test uses the user's Mac", user; it replaces the simulator-on-this-Mac and scripted-Mac checks). Every check here is a SidecarKit swift test, a compile check, or a step in the release's GitHub job (signing, notarization and the release files); nothing drives the Mac app or connects the simulator to it. The rest is listed under "Untested: the user tries this himself". Story 2 moves what the app shows after a check into SidecarKit (UpdateRules) so swift test covers it.
 - Assumption: No epic PRD and no architecture design: the initiative's Decisions, Pack-Manager's setup and Sparkle settle the behaviour, at personal-project stakes.
 - Assumption: Only part of Pack-Manager's flow carries over (tag checkout, Gatekeeper check, test and repair runs, feed check); its self-merge and second release-please run are left out by the no-auto-ship Decision, and its Tauri build steps are rewritten for Xcode on the xcode-27 runner tests.yml uses.
 - Assumption: UNVERIFIED that the Mac app still captures the screen, makes the virtual display, talks USB and injects input with the hardened runtime on; notarization needs it, and project.yml turns it off for SidecarHost (ENABLE_HARDENED_RUNTIME: NO).
