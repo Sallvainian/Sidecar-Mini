@@ -480,6 +480,10 @@ final class HostController: ObservableObject {
     /// goes on as it is. The phone is told nothing here: it learns where the Mac is from the
     /// next desktop list, as after any other switch. A request that arrives while presses of an
     /// earlier one still wait replaces them. UNVERIFIED on a real Mac; see `DesktopSwitchPlan`.
+    ///
+    /// No key is sent either when macOS's keyboard-shortcut settings say the shortcut for that
+    /// direction is off or set to other keys (`DesktopShortcutRule`): the presses would go to
+    /// the app in front instead. The settings are read afresh for each request.
     private func switchDesktop(to request: DesktopRequest) {
         dropDesktopPresses()
         guard isStreaming, let pipeline, let client, pipeline.client === client else {
@@ -488,6 +492,11 @@ final class HostController: ObservableObject {
         }
         guard let plan = DesktopSwitchRule.plan(for: request, from: DesktopReader.source(for: pipeline.displayID)) else {
             log.notice("desktop request for \(request.id): nothing to do or not possible, no key sent")
+            return
+        }
+        let hotKeys = UserDefaults(suiteName: DesktopShortcutRule.domain)?.dictionary(forKey: DesktopShortcutRule.key)
+        guard DesktopShortcutRule.isOn(plan.direction, in: hotKeys) else {
+            log.notice("desktop request for \(request.id): macOS's shortcut for the desktop to the \(plan.direction == .left ? "left" : "right", privacy: .public) is off or set to other keys, no key sent")
             return
         }
         log.notice("desktop request for \(request.id): \(plan.presses) x Control-\(plan.direction == .left ? "Left" : "Right", privacy: .public), pointer brought to the phone's screen first: \(plan.bringsPointerOver)")

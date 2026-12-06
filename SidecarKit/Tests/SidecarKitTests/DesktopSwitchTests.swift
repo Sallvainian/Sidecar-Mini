@@ -289,4 +289,60 @@ final class DesktopSwitchTests: XCTestCase {
         displays = [screen(phoneScreen, [space(109)] + (1...8).map { space(100 + $0) }, current: space(106))]
         XCTAssertEqual(DesktopSwitchRule.plan(for: request, from: live), DesktopSwitchPlan(direction: .left, presses: 6, bringsPointerOver: true))
     }
+
+    // MARK: - macOS's own shortcut, on or off
+
+    /// One entry of macOS's keyboard-shortcut settings, written out by hand in its shape:
+    /// `enabled`, and the keys when they are named (a character code, the key code, the
+    /// modifier keys). 123 and 124 are the left and right arrow keys; 8650752 is Control with
+    /// the function flag, which is how macOS writes Control with an arrow key.
+    private func hotKey(enabled: Any? = 1, key: Int? = nil, modifiers: Int = 8_650_752) -> [String: Any] {
+        var entry: [String: Any] = [:]
+        if let enabled { entry["enabled"] = enabled }
+        if let key { entry["value"] = ["parameters": [65535, key, modifiers], "type": "standard"] }
+        return entry
+    }
+
+    /// With no settings, no entry, or an entry that is on, the shortcut counts as on: that is
+    /// macOS's default, and what the settings file of macOS 27 holds (`{ enabled = 1; }`).
+    func testTheShortcutCountsAsOnUnlessTheSettingsSayOtherwise() {
+        for direction in [DesktopSwitchPlan.Direction.left, .right] {
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: nil), "no settings")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: [:]), "no entry")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": hotKey(), "81": hotKey()]), "on, no keys named")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": hotKey(enabled: true), "81": hotKey(enabled: true)]), "on, written as true")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": hotKey(enabled: nil), "81": hotKey(enabled: nil)]), "an entry that says neither")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": hotKey(key: 123), "81": hotKey(key: 124)]), "on, with its own keys named")
+            // Control alone, without the function flag, is still Control with the arrow key.
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": hotKey(key: 123, modifiers: 262_144), "81": hotKey(key: 124, modifiers: 262_144)]))
+            // A shape this rule does not know never stops a switch.
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": "on", "81": 1]), "an entry that is no dictionary")
+            XCTAssertTrue(DesktopShortcutRule.isOn(direction, in: ["79": ["value": ["parameters": [123]]], "81": ["value": "keys"]]), "keys in another shape")
+        }
+        XCTAssertEqual(DesktopShortcutRule.entry(for: .left), "79")
+        XCTAssertEqual(DesktopShortcutRule.entry(for: .right), "81")
+    }
+
+    /// Unticked in System Settings: no press that way. Each direction has its own entry, so
+    /// the other direction still switches.
+    func testAShortcutTurnedOffIsNotPressed() {
+        for off: Any in [0, false, NSNumber(value: 0), NSNumber(value: false)] {
+            XCTAssertFalse(DesktopShortcutRule.isOn(.left, in: ["79": hotKey(enabled: off), "81": hotKey()]), "\(off)")
+            XCTAssertTrue(DesktopShortcutRule.isOn(.right, in: ["79": hotKey(enabled: off), "81": hotKey()]), "\(off)")
+            XCTAssertFalse(DesktopShortcutRule.isOn(.right, in: ["79": hotKey(), "81": hotKey(enabled: off, key: 124)]), "\(off)")
+            XCTAssertTrue(DesktopShortcutRule.isOn(.left, in: ["79": hotKey(), "81": hotKey(enabled: off, key: 124)]), "\(off)")
+        }
+    }
+
+    /// Set to other keys: Control with an arrow key would not be the shortcut any more.
+    func testAShortcutSetToOtherKeysIsNotPressed() {
+        // Another key: the right arrow for "left", the letter A (key 0) for "right".
+        XCTAssertFalse(DesktopShortcutRule.isOn(.left, in: ["79": hotKey(key: 124)]))
+        XCTAssertFalse(DesktopShortcutRule.isOn(.right, in: ["81": hotKey(key: 0)]))
+        // Other modifier keys: Control with Shift, Option alone, Command with Control, none.
+        for modifiers in [262_144 | 131_072, 524_288, 1_048_576 | 262_144, 0, 8_388_608] {
+            XCTAssertFalse(DesktopShortcutRule.isOn(.left, in: ["79": hotKey(key: 123, modifiers: modifiers)]), "\(modifiers)")
+            XCTAssertFalse(DesktopShortcutRule.isOn(.right, in: ["81": hotKey(key: 124, modifiers: modifiers)]), "\(modifiers)")
+        }
+    }
 }
