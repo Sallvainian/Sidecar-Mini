@@ -14,6 +14,8 @@ enum FoldHelper {
     struct Failure: Error, CustomStringConvertible {
         /// How the error for a request AXe or the helper failed begins.
         static let axeCouldNot = "AXe could not do"
+        /// What the error for a picture ends with when AXe failed every time it was asked.
+        static let noPicture = "AXe took no picture in three asks"
         let description: String
     }
 
@@ -43,9 +45,21 @@ enum FoldHelper {
     /// folder, and returns where. A picture taken by the test itself comes out black on the
     /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens. The wait covers
     /// the three times the helper may ask AXe for it, 70 s each.
+    ///
+    /// When AXe failed all three, the simulator has stopped answering it: on GitHub that lasted
+    /// two minutes, and the test's own reads of the screen stayed slow for a while after (run
+    /// 47706241523). So before the error is thrown the helper waits, for up to 150 s, until AXe
+    /// can read the simulator's screens again, and the error says how that went and ends with
+    /// `Failure.noPicture`. Whoever catches it knows the simulator answers again, or does not.
     @discardableResult
     static func screenshot(_ name: String) throws -> String {
-        try ask("screenshot \(name)", timeout: 240)
+        do {
+            return try ask("screenshot \(name)", timeout: 240)
+        } catch let failure as Failure where failure.description.hasPrefix(Failure.axeCouldNot)
+            && !failure.description.contains("unknown request") && !failure.description.contains("is not installed") {
+            let after = (try? ask("screens-back", timeout: 200)) ?? "the helper did not say whether AXe can read the screens again"
+            throw Failure(description: "\(failure.description) [\(after); \(Failure.noPicture)]")
+        }
     }
 
     /// Has AXe tap the simulator's screen at one exact point, in points. A tap by the test itself

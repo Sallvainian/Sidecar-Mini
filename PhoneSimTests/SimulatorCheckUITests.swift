@@ -38,7 +38,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// (`-test-repetition-relaunch-enabled NO`).
     private static var notRunAgain: [String: String] = [:]
 
-    /// What AXe's failure says in the five kinds seen on GitHub's runners that do not depend on
+    /// What AXe's failure says in the six kinds seen on GitHub's runners that do not depend on
     /// what the test asked for: AXe could not read the screens after a fold (run 47631138953),
     /// AXe gave no answer in time (runs 47606314755 and 47607233848), AXe blocked input (run
     /// 47638381334), AXe stopped a tap after two of its events because its own reading of
@@ -50,7 +50,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// says the same of a hinge reading that is too old or a reading it has not had yet. The
     /// last two kinds are told by the reason in AXe's receipt, which the helper adds to its
     /// answer whatever was asked: AXe's own message for the fourth, "Input stopped", covers
-    /// other reasons too, and its message for the fifth, "The input was refused", may.
+    /// other reasons too, and its message for the fifth, "The input was refused", may. The
+    /// sixth is AXe failing every time it was asked for one picture (run 47706241523: after
+    /// 11 s, 74 s and 28 s, each time with another message), which `FoldHelper.screenshot`
+    /// marks with `FoldHelper.Failure.noPicture` once the helper has waited for AXe to read
+    /// the screens again: the simulator had stopped answering, whatever the app showed.
     /// Every other failure of AXe or of the helper counts as the test's own, a point that AXe
     /// or the helper refuses for one: the test works its points out from where the app drew
     /// things. So does a turn AXe could not confirm, seen once, because nothing here shows that
@@ -58,7 +62,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// a second time and AXe has blocked input since, the answer is the blocked-input one.)
     private static let axeFailuresRunAgain = [
         "inconsistent screen layout", "AXe did not answer within", "Device input is quarantined",
-        "Native observation feed is stale", "Display enumeration timed out",
+        "Native observation feed is stale", "Display enumeration timed out", FoldHelper.Failure.noPicture,
     ]
 
     /// The tests AXe failed in, which get their other goes. At most three tests in one test
@@ -85,7 +89,7 @@ final class SimulatorCheckUITests: XCTestCase {
         if Self.notRunAgain[name] == nil {
             if !axeFailed {
                 Self.axeFailedIn.remove(name)
-                Self.notRunAgain[name] = "it failed for a reason other than the five AXe failures that are run again"
+                Self.notRunAgain[name] = "it failed for a reason other than the six AXe failures that are run again"
             } else if Self.axeFailedIn.contains(name) || Self.axeFailedIn.count < Self.mostTestsRunAgain {
                 Self.axeFailedIn.insert(name)
             } else {
@@ -563,7 +567,7 @@ final class SimulatorCheckUITests: XCTestCase {
         extra.tap()
         XCTAssertTrue(element("extra-undo").waitForExistence(timeout: 5), "Extra keys did not show its keys")
         XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
-        keepScreenshot("extra-keys")
+        try keepScreenshot("extra-keys")
 
         // Six places in the room between tab and Emoji, where `DeckLayoutA.frames` puts them.
         let deck = deckOnScreen()
@@ -728,7 +732,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertEqual(zoomIn.label, "Zoom in")
         XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
         XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
-        keepScreenshot("zoom-pair")
+        try keepScreenshot("zoom-pair")
 
         // An 88 × 38-pt capsule, its right edge on Zoom's left edge, over Emoji and Displays.
         let deck = deckOnScreen()
@@ -806,7 +810,7 @@ final class SimulatorCheckUITests: XCTestCase {
         zoom.tap()
         XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open with the extra keys showing")
         XCTAssertTrue(element("extra-undo").exists, "Zoom opening hid the extra keys")
-        keepScreenshot("zoom-pair-and-extra-keys")
+        try keepScreenshot("zoom-pair-and-extra-keys")
 
         // Hiding the keyboard closes it.
         element("deck-keyboard").tap()
@@ -944,7 +948,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-27, -28, -29. In the More panel B and C are selectable. A tap on B closes the
     /// panel and puts the deck in layout B; the panel then marks B. B is still there after the
     /// app restarts, and a tap on A brings layout A back.
-    func testLayoutBIsChosenInTheMorePanelAndSurvivesARestart() {
+    func testLayoutBIsChosenInTheMorePanelAndSurvivesARestart() throws {
         connect()
         chooseLaptopLayout("On")
         XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
@@ -966,7 +970,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch to layout B")
         XCTAssertTrue(element("key-h").exists, "layout B shows no keys")
         XCTAssertFalse(deckMore.isSelected, "the More key still reports on")
-        keepScreenshot("layout-b-chosen")
+        try keepScreenshot("layout-b-chosen")
 
         deckMore.tap()
         XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout B")
@@ -1098,7 +1102,7 @@ final class SimulatorCheckUITests: XCTestCase {
         extra.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "Extra keys did not show its keys")
         XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
-        keepScreenshot("layout-b-extra-keys")
+        try keepScreenshot("layout-b-extra-keys")
         try checkLayoutBExtraKeys()
         XCTAssertTrue(inputMessages.isEmpty, "opening Extra keys sent \(inputMessages)")
 
@@ -1172,7 +1176,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertEqual(zoomIn.label, "Zoom in")
         XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
         XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
-        keepScreenshot("layout-b-zoom-pair")
+        try keepScreenshot("layout-b-zoom-pair")
         let capsule = try checkLayoutBZoomPair(keysHidden: false)
 
         // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
@@ -1423,7 +1427,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-27, -28, -29. In the More panel C is selectable. A tap on it closes the panel and
     /// puts the deck in layout C; the panel then marks C with the outline and tick. C is still
     /// there after the app restarts, and a tap on A brings layout A back.
-    func testLayoutCIsChosenInTheMorePanelAndSurvivesARestart() {
+    func testLayoutCIsChosenInTheMorePanelAndSurvivesARestart() throws {
         connect()
         chooseLaptopLayout("On")
         XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
@@ -1443,7 +1447,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(waitUntil(5) { self.deckIsLayoutC }, "the deck did not switch to layout C")
         XCTAssertTrue(element("key-h").exists, "layout C shows no keys")
         XCTAssertFalse(deckMore.isSelected, "the More icon still reports on")
-        keepScreenshot("layout-c-chosen")
+        try keepScreenshot("layout-c-chosen")
 
         deckMore.tap()
         XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout C")
@@ -1451,7 +1455,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(c.isSelected, "the C picture is not marked while layout C shows")
         XCTAssertFalse(a.isSelected, "the A picture is still marked")
         XCTAssertFalse(b.isSelected, "the B picture is marked")
-        keepScreenshot("layout-c-marked")
+        try keepScreenshot("layout-c-marked")
         app.buttons["Done"].tap()
         XCTAssertTrue(waitUntilGone(panelTitle, 5), "Done did not close the panel")
         XCTAssertTrue(deckIsLayoutC, "Done changed the layout")
@@ -1508,7 +1512,7 @@ final class SimulatorCheckUITests: XCTestCase {
         extra.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "Extra keys did not show its keys")
         XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
-        keepScreenshot("layout-c-extra-keys")
+        try keepScreenshot("layout-c-extra-keys")
         try checkLayoutCExtraKeys()
         XCTAssertTrue(inputMessages.isEmpty, "opening Extra keys sent \(inputMessages)")
 
@@ -1563,7 +1567,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertEqual(zoomIn.label, "Zoom in")
         XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
         XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
-        keepScreenshot("layout-c-zoom-pair")
+        try keepScreenshot("layout-c-zoom-pair")
         try checkLayoutCZoomPair(keysHidden: false)
 
         // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
@@ -2009,7 +2013,7 @@ final class SimulatorCheckUITests: XCTestCase {
         let undo = element("extra-undo").frame
         XCTAssertTrue(undo.minX >= slot.minX - 1 && undo.maxX <= slot.maxX + 1 && undo.maxY <= pad.minY + 1,
                       "the extra keys are not in the row's desktop space: undo is at \(undo)")
-        keepScreenshot("desktop-strip-on-trackpad")
+        try keepScreenshot("desktop-strip-on-trackpad")
 
         // E02-REQ-13: a finger that starts on the strip, on its tray or in the 8 pt above it,
         // and slides: the Mac gets nothing, no desktop request either.
@@ -3450,9 +3454,21 @@ final class SimulatorCheckUITests: XCTestCase {
     /// Keeps a picture of the screen with the results. AXe takes it through the fold helper,
     /// because a picture the test takes itself comes out black on the iPhone Duo simulator. The
     /// pictures are a record, not a check: with no helper running there is none.
-    private func keepScreenshot(_ name: String) {
+    ///
+    /// One failure is not passed over: AXe failing every time the helper asked it for the
+    /// picture. The simulator has then stopped answering AXe, and a test that went on has failed
+    /// on its next step with the app unchanged (run 47706241523: "a second tap on Extra keys did
+    /// not hide its keys", after two minutes without a picture and reads of the screen that took
+    /// up to 20 s). So this go ends there, as a failure of AXe that is run again.
+    private func keepScreenshot(_ name: String) throws {
         attachScreenshot(name)
-        if let picture = try? FoldHelper.screenshot(name) { print("SIMCHECK screenshot \(picture)") }
+        do {
+            print("SIMCHECK screenshot \(try FoldHelper.screenshot(name))")
+        } catch let failure as FoldHelper.Failure where failure.description.contains(FoldHelper.Failure.noPicture) {
+            throw failure
+        } catch {
+            print("SIMCHECK no screenshot \(name): \(error)")
+        }
     }
 
     /// Flat open with the fold running across the screen (the app taller than wide), the only
