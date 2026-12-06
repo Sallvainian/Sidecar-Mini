@@ -47,3 +47,6 @@ mise.local.toml
 fnox.local.toml
 .env
 .env.keys
+.bmad-loop/runs/
+.bmad-loop/cache/
+.bmad-loop/policy.toml
