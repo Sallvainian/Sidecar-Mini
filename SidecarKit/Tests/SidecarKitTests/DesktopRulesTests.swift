@@ -130,6 +130,43 @@ final class DesktopRulesTests: XCTestCase {
                        DesktopList(ids: [1, 2], current: 2))
     }
 
+    /// The list and a desktop switch choose the screen's entry with one rule, which also says
+    /// whether the entry is the shared "Main" one: the mirrored screen's entry, else the
+    /// phone's own, else a lone "Main", else none.
+    func testOneRuleChoosesTheScreensEntryAndSaysWhetherItIsShared() throws {
+        func identifier(_ entry: DesktopListRule.Entry?) -> String? { entry?.entry["Display Identifier"] as? String }
+        let own = try XCTUnwrap(DesktopListRule.entry(in: twoScreens, screen: phoneScreen, mirrors: nil))
+        XCTAssertEqual(identifier(own), phoneScreen)
+        XCTAssertFalse(own.isShared)
+        let mirrored = try XCTUnwrap(DesktopListRule.entry(in: twoScreens, screen: phoneScreen, mirrors: builtInScreen))
+        XCTAssertEqual(identifier(mirrored), builtInScreen)
+        XCTAssertFalse(mirrored.isShared)
+        XCTAssertEqual(identifier(DesktopListRule.entry(in: twoScreens.reversed(), screen: phoneScreen.lowercased(), mirrors: nil)), phoneScreen)
+
+        for name in ["Main", "main", "MAIN"] {
+            let shared = [screen(name, [space(1), space(2), space(3)], current: space(3))]
+            for mirrors in [nil, builtInScreen] {
+                let entry = try XCTUnwrap(DesktopListRule.entry(in: shared, screen: phoneScreen, mirrors: mirrors), name)
+                XCTAssertEqual(identifier(entry), name)
+                XCTAssertTrue(entry.isShared, name)
+            }
+        }
+
+        // None: the phone's screen is not described, among several or alone.
+        XCTAssertNil(DesktopListRule.entry(in: twoScreens, screen: "SOME-OTHER-SCREEN", mirrors: nil))
+        XCTAssertNil(DesktopListRule.entry(in: [twoScreens[0]], screen: phoneScreen, mirrors: nil))
+        XCTAssertNil(DesktopListRule.entry(in: [], screen: phoneScreen, mirrors: nil))
+        let mainAndAnother = [screen("Main", [space(31)], current: space(31)), twoScreens[0]]
+        XCTAssertNil(DesktopListRule.entry(in: mainAndAnother, screen: phoneScreen, mirrors: nil))
+
+        // The list is made from that entry, and from nothing else.
+        for (screen, mirrors) in [(phoneScreen, nil), (phoneScreen, builtInScreen), (builtInScreen, nil), ("GONE", nil)] as [(String, String?)] {
+            let chosen = DesktopListRule.entry(in: twoScreens, screen: screen, mirrors: mirrors)
+            XCTAssertEqual(DesktopListRule.list(from: twoScreens, screen: screen, mirrors: mirrors),
+                           chosen.flatMap { DesktopListRule.list(of: $0.entry) }, "\(screen) mirroring \(mirrors ?? "none")")
+        }
+    }
+
     /// The same case through the send rule: while macOS describes only the built-in screen
     /// nothing is sent, and the phone's list goes out once its screen is described.
     func testNothingIsSentUntilThePhoneScreenIsDescribed() {

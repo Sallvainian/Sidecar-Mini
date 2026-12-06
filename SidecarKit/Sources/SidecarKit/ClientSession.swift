@@ -110,6 +110,12 @@ public final class ClientSession {
         connection.send(.relativePointer(event))
     }
 
+    /// Asks the host to show one desktop on this device's screen. Nothing changes here until
+    /// the host reports its desktops again (`onDesktops`).
+    public func send(_ request: DesktopRequest) {
+        connection.send(.desktopRequest(request))
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:

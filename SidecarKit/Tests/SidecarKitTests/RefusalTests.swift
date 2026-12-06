@@ -151,4 +151,36 @@ final class RefusalDeliveryTests: XCTestCase {
         session.stop()
         XCTAssertEqual(session.desktops, second, "stopping the session lost its last list")
     }
+
+    /// The desktop request (code 12) over the same kind of connection, the other way: what a
+    /// session is asked to send reaches the host as that request, once for each call and in
+    /// order, after the hello. Sending it changes nothing the session holds.
+    func testADesktopRequestSentByAClientSessionReachesTheHost() throws {
+        let list = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        var arrived: [Message] = []  // touched only on `queue`
+        let both = expectation(description: "the host received two desktop requests")
+        both.expectedFulfillmentCount = 2
+        let endpoint = try startHost { connection, event in
+            guard case .message(let message) = event else { return }
+            arrived.append(message)
+            if case .hello = message { connection.send(.desktops(list)) }
+            if case .desktopRequest = message { both.fulfill() }
+        }
+
+        let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1179, heightPixels: 2556, scale: 3, maxRefreshRate: 120)
+        let session = ClientSession(endpoint: endpoint, key: key, screen: screen)
+        // Asked for as the phone asks: when a tile of the list it holds is tapped.
+        session.onDesktops = { [unowned session] held in
+            session.send(DesktopRequest(id: held.ids[2]))
+            session.send(DesktopRequest(id: held.ids[0]))
+        }
+        session.start()
+        wait(for: [both], timeout: 5)
+        let received = queue.sync { arrived }
+        XCTAssertEqual(received.count, 3, "\(received)")
+        guard case .hello? = received.first else { return XCTFail("the first message was not the hello: \(received)") }
+        XCTAssertEqual(Array(received.dropFirst()), [.desktopRequest(DesktopRequest(id: 13)), .desktopRequest(DesktopRequest(id: 11))])
+        XCTAssertEqual(session.desktops, list, "asking for a desktop changed the list the session holds")
+        session.stop()
+    }
 }

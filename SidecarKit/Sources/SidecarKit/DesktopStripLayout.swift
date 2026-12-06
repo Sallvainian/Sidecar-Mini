@@ -5,12 +5,9 @@ import Foundation
 /// that scrolls sideways, with the current desktop drawn as a blue tile and "Desktop N" in a
 /// pill. The numbers come from the deck's design (DESIGN.md, EXPERIENCE.md "Desktop strip" and
 /// `mockups/desktop-strip.html`). The phone draws the strip from them and the tests compare
-/// them with the design, so the two cannot drift apart.
+/// them with the design, so the two cannot drift apart. A tap on a grey tile asks the Mac for
+/// that desktop (`number(at:items:)`, `request(tapping:in:)`); the pill is not a button.
 public enum DesktopStrip {
-    /// False draws the grey tiles "off" and they ignore taps: going to a desktop belongs to a
-    /// later change. The current desktop's pill is never drawn off.
-    public static let tilesAreWired = false
-
     // MARK: The design's numbers
 
     public static let trayHeight: CGFloat = 32
@@ -31,8 +28,6 @@ public enum DesktopStrip {
     public static let tileEdgeStrength: CGFloat = 0.12
     public static let tileBarHeight: CGFloat = 3
     public static let tileBarStrength: CGFloat = 0.55
-    /// How strongly a grey tile is drawn while `tilesAreWired` is false: the deck's "off".
-    public static let offStrength: CGFloat = 0.35
 
     /// The pill around the current desktop: white at `pillStrength`, holding a system-blue tile
     /// with a white bar and no edge, then the label.
@@ -125,6 +120,35 @@ public enum DesktopStrip {
         let top = room.height >= trayHeight ? room.midY - trayHeight / 2 : room.minY
         return Frames(tray: CGRect(x: room.midX - width / 2, y: top, width: width, height: trayHeight),
                       items: items, currentTile: currentTile, label: label, contentWidth: contentWidth)
+    }
+
+    // MARK: Taps
+
+    /// Which desktop a tap means, counted from 1: the one whose rectangle is nearest `x`.
+    /// `x` and `items` (`Frames.items`) are both measured from the left end of everything that
+    /// scrolls, so `x` already includes how far the strip is scrolled.
+    ///
+    /// Only `x` counts: a desktop's touch area is as tall as the strip. Sideways it is the tile
+    /// or pill plus half the gap on each side, and the padding at either end belongs to the
+    /// first and last desktop, so every `x` means some desktop. Exactly halfway between two,
+    /// it means the one on the right. Nil when there is no desktop, or `x` is not a finite
+    /// number.
+    public static func number(at x: CGFloat, items: [CGRect]) -> Int? {
+        guard x.isFinite else { return nil }
+        var nearest: (number: Int, distance: CGFloat)?
+        for (index, item) in items.enumerated() {
+            let distance = max(item.minX - x, x - item.maxX, 0)
+            if nearest.map({ distance <= $0.distance }) ?? true { nearest = (index + 1, distance) }
+        }
+        return nearest?.number
+    }
+
+    /// What a tap on desktop `number` (counted from 1) asks the Mac: for that desktop, by its
+    /// id. Nil, so nothing is sent, for the current desktop, whose pill is not a button, and
+    /// for a number the list does not have.
+    public static func request(tapping number: Int, in list: DesktopList) -> DesktopRequest? {
+        guard number >= 1, number <= list.ids.count, number != list.currentNumber else { return nil }
+        return DesktopRequest(id: list.ids[number - 1])
     }
 
     // MARK: Scrolling

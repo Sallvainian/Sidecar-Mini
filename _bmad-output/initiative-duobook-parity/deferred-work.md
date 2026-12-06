@@ -85,3 +85,11 @@ source_spec: `tickets/epic-desktop-strip/tickets/story-see-the-phone-screen-s-de
 severity: low
 reason: The Policy line reads "The Mac host uses private Apple API (`Host/CGVirtualDisplay.h`) ... Declare only selectors confirmed present at runtime, as that header describes." A reader of Policy alone would not learn of the second place or its different rule (lookup by name at each use). The fix edits an agent-context file, so it is left for the user.
 status: open
+
+### DW-12: A touch that only stops a strip that is still gliding after a flick may also count as a tap on the tile under the finger, and so ask the Mac for a desktop the user did not choose.
+origin: spec-deferred 358920a7a538
+location: Phone/DesktopStripView.swift (init: the tap recogniser; tapped)
+source_spec: `tickets/epic-desktop-strip/tickets/story-tap-a-tile-to-switch-desktop-plan.md`
+severity: medium
+reason: Not shown to happen: no simulator test may run on the user's Mac, and no test flicks the strip and then touches it. By reading, the tap recogniser sits on the scrolling view and `tapped` checks only that the tap ended, that the strip shows and that a list is drawn; nothing tells a touch that stops a glide from a tap. Whether iOS reports that touch as a tap is the open question. It needs more desktops than fit (about seven or more in layout A's row), a flick, and a touch while the tiles still move. If true: the Mac goes to a desktop the user only touched to stop the strip; the strip then shows where the Mac really is. What settles it: on the phone, or in a simulator test on GitHub, flick a strip of sixteen desktops, touch it once while it glides, and see whether the stand-in Mac (or the real Mac) receives a desktop request. If it does, the fix is to ignore a tap whose touch began while the strip was gliding. (declared severity: medium (unverified))
+status: open

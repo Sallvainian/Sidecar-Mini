@@ -9,7 +9,8 @@ import UIKit
 /// The desktop strip (`DesktopStripView`) lies at the top of the pad when the deck gives it room
 /// there: in layout A while the extra keys are open, and in layouts B and C while they are
 /// closed. It is a view beside the pad, not inside it, so a touch that starts on the strip
-/// never reaches the pad's gestures, and every other touch is a trackpad touch as before.
+/// never reaches the pad's gestures, and every other touch is a trackpad touch as before. A tap
+/// on one of its grey tiles asks the Mac for that desktop (`onDesktopRequest`) and is no click.
 final class TrackpadUIView: UIView {
     var onPointer: ((RelativePointerEvent) -> Void)?
     var onScroll: ((ScrollEvent) -> Void)?
@@ -38,6 +39,9 @@ final class TrackpadUIView: UIView {
             setNeedsLayout()
         }
     }
+    /// A grey tile of the desktop strip was tapped. The request goes to the Mac alone: no
+    /// click with it, and a latched modifier is neither sent nor used up.
+    var onDesktopRequest: ((DesktopRequest) -> Void)?
     /// The room the deck keeps for the desktops on the pad, in this view's coordinates; nil
     /// while the desktops are not on the trackpad.
     var desktopRoom: CGRect? {
@@ -84,6 +88,7 @@ final class TrackpadUIView: UIView {
         swipePill.alpha = 0
         pad.addSubview(swipePill)
         // Over the pad and beside it, so it gets the touches that start on it.
+        strip.onRequest = { [weak self] in self?.onDesktopRequest?($0) }
         addSubview(strip)
         for button in [leftButton, rightButton] {
             button.onChange = { [weak self] button, isDown in

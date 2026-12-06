@@ -9,7 +9,8 @@ import UIKit
 /// drawn on it as plain icons, five along each side.
 ///
 /// In both, the Mac's desktops show at the top of the trackpad, in the room the layout keeps for
-/// them, while the six extra keys are closed; the trackpad view draws them there.
+/// them, while the six extra keys are closed; the trackpad view draws them there, and a tap on
+/// a grey tile asks the Mac for that desktop.
 ///
 /// One UIKit view holds all three parts, placed from `DeckLayoutB.frames` or `DeckLayoutC.frames`.
 /// The buttons view lies on top over the whole deck and takes only the touches that land on a
@@ -133,6 +134,7 @@ struct SideButtonDeck: UIViewRepresentable {
         view.onKey = { [session] in session.send($0) }
         view.onPointer = { [session] in session.send($0) }
         view.trackpad.onScroll = { [session] in session.send($0) }
+        view.trackpad.onDesktopRequest = { [session] in session.send($0) }
         update(view)
         return view
     }

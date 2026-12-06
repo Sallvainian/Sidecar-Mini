@@ -72,13 +72,39 @@ final class WireTests: XCTestCase {
         }
     }
 
-    /// INV-1 and INV-2: adding code 11 left codes 1 to 10 as they were, each message still
-    /// encodes under its own code, the next code is still unknown, and the format version is
-    /// still 1: both apps skip a code they do not know, so no version raise is needed.
+    /// INV-1: the desktop request is a new message, code 12, the next free number. A request
+    /// for id 13 encodes as that code with the payload `{"id":13}` and decodes to the same
+    /// value.
+    func testTheDesktopRequestIsCode12AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.desktopRequest.rawValue, 12)
+        let request = DesktopRequest(id: 13)
+        let (type, payload) = Message.desktopRequest(request).encoded()
+        XCTAssertEqual(type, .desktopRequest)
+        XCTAssertEqual(String(decoding: payload, as: UTF8.self), #"{"id":13}"#)
+        XCTAssertEqual(Message.desktopRequest(request).framed()[4], 12)
+        XCTAssertEqual(try Message.decode(type: 12, payload: Data(#"{"id":13}"#.utf8)), .desktopRequest(request))
+        for id: UInt64 in [0, 13, 1 << 40, .max] { try roundTrip(.desktopRequest(DesktopRequest(id: id))) }
+        // A later version may add optional fields: this one skips what it does not know.
+        XCTAssertEqual(try Message.decode(type: 12, payload: Data(#"{"id":13,"screen":"phone"}"#.utf8)), .desktopRequest(request))
+    }
+
+    /// INV-1: bad JSON in a desktop request throws, as it does for hello.
+    func testABadDesktopRequestThrows() {
+        for bad in ["", "not json", "{}", "13", #"{"id":"thirteen"}"#, #"{"id":-13}"#, #"{"id":13.5}"#, #"{"id":null}"#, #"{"ids":[13]}"#] {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.desktopRequest.rawValue, payload: Data(bad.utf8)), bad)
+            XCTAssertThrowsError(try Message.decode(type: MessageType.hello.rawValue, payload: Data(bad.utf8)), bad)
+        }
+    }
+
+    /// INV-1 and INV-2: adding codes 11 and 12 left codes 1 to 10 as they were, each message
+    /// still encodes under its own code, the next code is still unknown, and the format
+    /// version is still 1: both apps skip a code they do not know, so no version raise is
+    /// needed.
     func testCodes1To10AreUnchangedAndTheVersionIsStill1() throws {
         let codes: [(MessageType, UInt8)] = [
             (.hello, 1), (.screenChanged, 2), (.videoFormat, 3), (.videoFrame, 4), (.pointer, 5), (.scroll, 6),
             (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
+            (.desktopRequest, 12),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -90,12 +116,13 @@ final class WireTests: XCTestCase {
             (.keyframeRequest, .keyframeRequest), (.key(KeyEvent(keyCode: 4, isDown: true)), .key),
             (.relativePointer(RelativePointerEvent(kind: .move, dx: 1, dy: 2)), .relativePointer),
             (.refused(Refusal(hostName: "Mac")), .refused),
+            (.desktops(DesktopList(ids: [11, 12], current: 12)), .desktops),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 12, payload: Data(#"{"ids":[1]}"#.utf8)), "code 12 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 13, payload: Data(#"{"id":1}"#.utf8)), "code 13 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }

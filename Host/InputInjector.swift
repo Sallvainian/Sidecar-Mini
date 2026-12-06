@@ -134,6 +134,28 @@ final class InputInjector {
         cgEvent.post(tap: .cghidEventTap)
     }
 
+    /// Puts the Mac's pointer in the middle of the phone's display, or of the display it
+    /// mirrors, unless it is on that display already. Used before the Control-arrow presses of
+    /// a desktop switch: while every screen has desktops of its own, that shortcut switches the
+    /// screen the pointer is on. The move is posted like a trackpad move, so a button the phone
+    /// holds stays held. UNVERIFIED on a real Mac.
+    func bringPointerToDisplay() {
+        let mirrored = CGDisplayMirrorsDisplay(displayID)
+        let bounds = CGDisplayBounds(mirrored == kCGNullDirectDisplay ? displayID : mirrored)
+        let current = CGEvent(source: nil)?.location ?? .zero
+        guard !bounds.isEmpty, !bounds.contains(current) else { return }
+        let type: CGEventType
+        let mouseButton: CGMouseButton
+        switch heldButton {
+        case .left: (type, mouseButton) = (.leftMouseDragged, .left)
+        case .right: (type, mouseButton) = (.rightMouseDragged, .right)
+        case nil: (type, mouseButton) = (.mouseMoved, .left)
+        }
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: bounds.midX, y: bounds.midY),
+                mouseButton: mouseButton)?
+            .post(tap: .cghidEventTap)
+    }
+
     private static func flags(for modifiers: KeyModifiers) -> CGEventFlags {
         var flags: CGEventFlags = []
         if modifiers.contains(.shift) { flags.insert(.maskShift) }

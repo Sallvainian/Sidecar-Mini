@@ -57,6 +57,10 @@ final class HostController: ObservableObject {
     /// Which desktop list the phone has, and so whether it needs a new one. Each new client
     /// gets a new rule, and with it the list as it stands.
     private var desktopRule = DesktopSendRule()
+    /// The Control-arrow presses of the last desktop request that are not due yet, one timer
+    /// each. Dropped when another request arrives, when the session ends and when a new client
+    /// takes over.
+    private var desktopPresses: [Timer] = []
     private var spaceObserver: NSObjectProtocol?
     private let hostID: String
     private var hostKey: HostKey
@@ -283,6 +287,8 @@ final class HostController: ObservableObject {
         client = channel
         clientTransport = transport
         desktopRule = DesktopSendRule()
+        // Presses the old client asked for are not the new one's.
+        dropDesktopPresses()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
             failure = nil
             status = "Connecting over \(transport.rawValue)…"
@@ -346,6 +352,8 @@ final class HostController: ObservableObject {
             pipeline?.injector.handle(event)
         case .message(.keyframeRequest):
             pipeline?.sendKeyframe()
+        case .message(.desktopRequest(let request)):
+            switchDesktop(to: request)
         case .message:
             break
         case .closed(let error):
@@ -462,9 +470,58 @@ final class HostController: ObservableObject {
         }
     }
 
+    /// The phone asked for a desktop (a tile of its strip was tapped). `DesktopSwitchRule`
+    /// plans the switch afresh from what macOS says now: which way, and how many presses of
+    /// Control and an arrow key. Only those presses are sent from here, each key down and then
+    /// up, through the same injector as the phone's own keys. The desktop is looked up by its
+    /// id in the screen's current list, so a request from an older list sends nothing wrong.
+    ///
+    /// With nothing to do or no way to do it there is no plan and no key is sent; the session
+    /// goes on as it is. The phone is told nothing here: it learns where the Mac is from the
+    /// next desktop list, as after any other switch. A request that arrives while presses of an
+    /// earlier one still wait replaces them. UNVERIFIED on a real Mac; see `DesktopSwitchPlan`.
+    private func switchDesktop(to request: DesktopRequest) {
+        dropDesktopPresses()
+        guard isStreaming, let pipeline, let client, pipeline.client === client else {
+            log.notice("desktop request for \(request.id): no display is streaming to this phone, no key sent")
+            return
+        }
+        guard let plan = DesktopSwitchRule.plan(for: request, from: DesktopReader.source(for: pipeline.displayID)) else {
+            log.notice("desktop request for \(request.id): nothing to do or not possible, no key sent")
+            return
+        }
+        log.notice("desktop request for \(request.id): \(plan.presses) x Control-\(plan.direction == .left ? "Left" : "Right", privacy: .public), pointer brought to the phone's screen first: \(plan.bringsPointerOver)")
+        if plan.bringsPointerOver { pipeline.injector.bringPointerToDisplay() }
+        for due in plan.dueTimes {
+            guard due > 0 else {
+                pressDesktopKey(plan)
+                continue
+            }
+            desktopPresses.append(Timer.scheduledTimer(withTimeInterval: due, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.pressDesktopKey(plan) }
+            })
+        }
+    }
+
+    /// One press of a desktop switch: Control and the arrow key down, then up. A press that
+    /// waited is sent only while the session is still live; the waiting ones are dropped when
+    /// it ends or another phone takes over (`dropDesktopPresses`), so a press that comes due
+    /// belongs to the phone that asked.
+    private func pressDesktopKey(_ plan: DesktopSwitchPlan) {
+        guard isStreaming, let pipeline, let client, pipeline.client === client else { return }
+        pipeline.injector.handle(plan.key(isDown: true))
+        pipeline.injector.handle(plan.key(isDown: false))
+    }
+
+    private func dropDesktopPresses() {
+        desktopPresses.forEach { $0.invalidate() }
+        desktopPresses.removeAll()
+    }
+
     private func tearDown() {
         generation += 1
         isStreaming = false
+        dropDesktopPresses()
         detail = nil
         arranger.movableID = nil
         // The phone can no longer send a release for a button it was holding.

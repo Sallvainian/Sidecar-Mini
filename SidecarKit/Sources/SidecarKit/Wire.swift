@@ -26,6 +26,7 @@ public enum MessageType: UInt8 {
     case relativePointer = 9 // client → host: trackpad (moves the Mac's own cursor)
     case refused = 10        // host → client: Refusal (JSON), sent just before the host closes
     case desktops = 11       // host → client: DesktopList (JSON), the desktops of the phone's screen
+    case desktopRequest = 12 // client → host: DesktopRequest (JSON), the desktop the phone asks for
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -95,6 +96,24 @@ public struct DesktopList: Codable, Equatable, Sendable {
     /// current desktop or it is not in `ids`.
     public var currentNumber: Int? {
         current.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 }
+    }
+}
+
+/// The phone asks the Mac to show one desktop on the phone's screen: sent when a grey tile of
+/// the desktop strip is tapped.
+///
+/// On the wire: `{"id":13}`. The id is the desktop's own, from the `DesktopList` the phone
+/// holds, not its number: if a desktop was moved or removed since that list, the Mac still
+/// finds the right one or finds none, where a number would name the wrong desktop. The Mac
+/// answers with nothing of its own. The phone learns where the Mac is from the next
+/// `DesktopList`, so a switch that fails leaves the strip showing the truth.
+/// A build that knows this message decodes it strictly, as it does a hello, so later versions
+/// may only add optional fields. A build that does not know code 12 skips it.
+public struct DesktopRequest: Codable, Equatable, Sendable {
+    public var id: UInt64
+
+    public init(id: UInt64) {
+        self.id = id
     }
 }
 
@@ -232,6 +251,7 @@ public enum Message: Equatable {
     case relativePointer(RelativePointerEvent)
     case refused(Refusal)
     case desktops(DesktopList)
+    case desktopRequest(DesktopRequest)
 }
 
 public enum WireError: Error, Equatable {
@@ -273,6 +293,8 @@ extension Message {
             return (.refused, (try? JSONEncoder().encode(refusal)) ?? Data())
         case .desktops(let list):
             return (.desktops, (try? JSONEncoder().encode(list)) ?? Data())
+        case .desktopRequest(let request):
+            return (.desktopRequest, (try? JSONEncoder().encode(request)) ?? Data())
         }
     }
 
@@ -317,6 +339,8 @@ extension Message {
             return .refused(try JSONDecoder().decode(Refusal.self, from: payload))
         case .desktops:
             return .desktops(try JSONDecoder().decode(DesktopList.self, from: payload))
+        case .desktopRequest:
+            return .desktopRequest(try JSONDecoder().decode(DesktopRequest.self, from: payload))
         }
     }
 

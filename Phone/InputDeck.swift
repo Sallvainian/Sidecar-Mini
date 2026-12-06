@@ -182,6 +182,7 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> DeckButtonRowView {
         let view = DeckButtonRowView(modifiers: modifiers)
         view.onKey = { [session] in session.send($0) }
+        view.onDesktopRequest = { [session] in session.send($0) }
         return view
     }
 
@@ -224,6 +225,7 @@ private struct TrackpadRepresentable: UIViewRepresentable {
         view.onPointer = { [session] in session.send($0) }
         view.onScroll = { [session] in session.send($0) }
         view.onKey = { [session] in session.send($0) }
+        view.onDesktopRequest = { [session] in session.send($0) }
         view.showsButtons = showsButtons
         view.swipeEnabled = swipeEnabled
         view.desktops = desktops

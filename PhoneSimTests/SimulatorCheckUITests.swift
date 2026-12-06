@@ -1695,9 +1695,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E02-REQ-01, -02, -06, -07, -08, -09, -10, -18, -19. Until the Mac reports its desktops
     /// the room between tab and Emoji is empty. For four desktops with the second current the
     /// row shows `desktop-1` to `desktop-4` left to right in a tray in that room: three grey
-    /// tiles drawn off, with no number, and a pill with a system-blue tile and "Desktop 2".
-    /// Nothing else moves. The strip follows each list the Mac sends: five desktops, the
-    /// current one at another place, four again, another current, none current, and one alone.
+    /// tiles at full strength, each a button with no number, and a pill with a system-blue
+    /// tile and "Desktop 2". Nothing else moves. The strip follows each list the Mac sends:
+    /// five desktops, the current one at another place, four again, another current, none
+    /// current, and one alone.
     ///
     /// The colours are read from a picture AXe takes; with no helper running this test fails.
     func testTheDesktopStripShowsTheMacsDesktopsInLayoutAsRow() throws {
@@ -1737,12 +1738,13 @@ final class SimulatorCheckUITests: XCTestCase {
             XCTAssertEqual(right.frame.minX - left.frame.maxX, 6, accuracy: 1,
                            "desktop-\(right.number) is not 6 pt right of desktop-\(left.number)")
         }
-        // A grey tile is 26 × 18 and off; the pill is 26 tall and as wide as its tile and words.
+        // A grey tile is 26 × 18 and a button that is not off; the pill is 26 tall and as wide
+        // as its tile and words.
         let pill = shown.desktops[1].frame
         for desktop in shown.desktops where desktop.number != 2 {
             assertFrame(CGRect(origin: .zero, size: desktop.frame.size), CGRect(x: 0, y: 0, width: 26, height: 18),
                         "the size of desktop-\(desktop.number)")
-            XCTAssertFalse(desktop.isEnabled, "desktop-\(desktop.number) is not drawn off")
+            XCTAssertTrue(desktop.isEnabled, "desktop-\(desktop.number) is drawn off")
         }
         XCTAssertEqual(pill.height, 26, accuracy: 1, "the pill's height")
         XCTAssertEqual(pill.width, 4 + 26 + 6 + words2 + 9, accuracy: 1.5, "the pill is not as wide as its tile and the words \"Desktop 2\"")
@@ -1772,11 +1774,15 @@ final class SimulatorCheckUITests: XCTestCase {
         assertFrame(element("key-q").frame, keyBefore, "key q, after the desktops arrived", within: 0.5)
         assertFrame(element("trackpad-pad").frame, padBefore, "the trackpad, after the desktops arrived", within: 0.5)
 
-        // Tapping a tile belongs to a later change: a tap on a grey tile or on the pill sends
-        // the Mac nothing and changes nothing.
+        // A tap on a grey tile asks the Mac for that desktop, and a tap on the pill for nothing
+        // (`testTappingATileAsksTheMacForThatDesktop` has the whole of it). Neither sends a
+        // key, a click or a move, and neither changes what the strip shows: this Mac did not
+        // switch.
         element("desktop-3").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         element("desktop-2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { !self.desktopRequests.isEmpty }, "a tap on desktop-3 asked the Mac for nothing")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "the taps on desktop-3 and then on the pill")
         XCTAssertTrue(inputMessages.isEmpty, "a tap on the strip sent \(inputMessages)")
         XCTAssertEqual(stripOnScreen()?.desktops.map(\.label), ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"])
 
@@ -1800,7 +1806,7 @@ final class SimulatorCheckUITests: XCTestCase {
         tray = try XCTUnwrap(shown.tray, "no tray with no current desktop")
         for desktop in shown.desktops {
             XCTAssertEqual(desktop.frame.width, 26, accuracy: 1, "desktop-\(desktop.number) with no current desktop")
-            XCTAssertFalse(desktop.isEnabled, "desktop-\(desktop.number) is not drawn off")
+            XCTAssertTrue(desktop.isEnabled, "desktop-\(desktop.number) is drawn off")
         }
         // 6 pt, four tiles of 26 pt with 6 pt between them, 6 pt.
         XCTAssertEqual(tray.width, 134, accuracy: 1, "the tray around four grey tiles")
@@ -1955,9 +1961,11 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E02-REQ-06, -13. While the six extra keys have the row's room, the tiles lie at the top
     /// of the trackpad, 8 pt below its top edge and centred, with the words in the larger size.
-    /// A finger that starts on them sends the Mac nothing. A finger that starts on the trackpad
-    /// below or beside them still moves the pointer, also when it slides over them, and a tap
-    /// beside them is still a click. With the extra keys closed the tiles are back in the row.
+    /// A finger that starts on them and slides sends the Mac nothing, and a tap on a grey tile
+    /// asks the Mac for that desktop and is no click (E02-REQ-15). A finger that starts on the
+    /// trackpad below or beside them still moves the pointer, also when it slides over them,
+    /// and a tap beside them is still a click. With the extra keys closed the tiles are back in
+    /// the row.
     ///
     /// The touches are AXe's; with no helper running this test fails.
     func testWithExtraKeysOpenTheDesktopStripIsAtTheTopOfTheTrackpad() throws {
@@ -2000,13 +2008,16 @@ final class SimulatorCheckUITests: XCTestCase {
         keepScreenshot("desktop-strip-on-trackpad")
 
         // E02-REQ-13: a finger that starts on the strip, on its tray or in the 8 pt above it,
-        // and a tap on a tile: the Mac gets nothing.
+        // and slides: the Mac gets nothing, no desktop request either.
         mac.clear()
         try FoldHelper.swipe(from: CGPoint(x: tray.midX + 50, y: tray.midY), to: CGPoint(x: tray.midX - 50, y: tray.midY))
         try FoldHelper.swipe(from: CGPoint(x: tray.midX - 50, y: pad.minY + 4), to: CGPoint(x: tray.midX + 50, y: pad.minY + 4))
-        try FoldHelper.tap(CGPoint(x: shown.desktops[2].frame.midX, y: shown.desktops[2].frame.midY))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "a touch that started on the strip sent the Mac \(inputMessages)")
+        XCTAssertTrue(inputMessages.isEmpty, "a slide that started on the strip sent the Mac \(inputMessages)")
+        XCTAssertTrue(desktopRequests.isEmpty, "a slide that started on the strip asked the Mac for \(desktopRequests)")
+        // E02-REQ-15: a tap on the third tile, here on the trackpad, asks the Mac for the third
+        // desktop once and is no click.
+        try tapTheThirdTileOnTheTrackpad(shown, "layout A with the extra keys open")
 
         // E02-REQ-13 on the trackpad, where a slide would otherwise move the pointer: 24
         // desktops do not fit the room, so the tray takes all of it and the tiles scroll. A
@@ -2073,10 +2084,11 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E02-REQ-06 in layouts B and C, which keep the desktops' room at the top of the trackpad:
     /// the tray lies in that room, 8 pt below the trackpad's top and centred, with every tile
-    /// inside it. A tap on a tile sends nothing, and a tap in the room beside the tray is still
-    /// one trackpad click. While the six extra keys show in the room the tiles are gone, and
-    /// they come back when the keys close. A list that arrives in layout C is drawn there. Back
-    /// in layout A, the row made after the list arrived shows it.
+    /// inside it. A tap on the third tile asks the Mac for the third desktop and is no click
+    /// (E02-REQ-15), and a tap in the room beside the tray is still one trackpad click. While
+    /// the six extra keys show in the room the tiles are gone, and they come back when the keys
+    /// close. A list that arrives in layout C is drawn there. Back in layout A, the row made
+    /// after the list arrived shows it.
     ///
     /// The taps are AXe's; with no helper running this test fails.
     func testLayoutsBAndCShowTheDesktopStripAtTheTopOfTheTrackpad() throws {
@@ -2120,11 +2132,9 @@ final class SimulatorCheckUITests: XCTestCase {
                                "\(name): desktop-\(right.number) is not 6 pt right of desktop-\(left.number)")
             }
 
-            // A tap on a tile sends nothing. A tap in the room beside the tray is one click.
-            mac.clear()
-            try FoldHelper.tap(CGPoint(x: shown.desktops[2].frame.midX, y: shown.desktops[2].frame.midY))
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            XCTAssertTrue(inputMessages.isEmpty, "\(name): a tap on a tile sent \(inputMessages)")
+            // A tap on the third tile asks for the third desktop and is no click. A tap in the
+            // room beside the tray is one click, and asks for no desktop.
+            try tapTheThirdTileOnTheTrackpad(shown, name)
             XCTAssertGreaterThan(tray.minX - room.minX, 40, "\(name): no room beside the tray to tap in")
             try FoldHelper.tap(CGPoint(x: (room.minX + tray.minX) / 2, y: room.midY))
             XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 },
@@ -2132,6 +2142,7 @@ final class SimulatorCheckUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             XCTAssertEqual(clicks(.down), 1, "\(name): the tap beside the tray sent more than one press")
             XCTAssertTrue(keys.isEmpty, "\(name): the tap beside the tray sent keys: \(keys)")
+            XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "\(name): the tap beside the tray asked the Mac for a desktop")
 
             // The six extra keys take the room: the tiles are gone, and back when the keys close.
             element("deck-extra").tap()
@@ -2193,6 +2204,85 @@ final class SimulatorCheckUITests: XCTestCase {
                       "layout A's row, made after the list arrived, does not show the tray in its desktop space")
         XCTAssertEqual(settledStrip().desktops.map(\.label), ["Desktop 1, current", "Desktop 2", "Desktop 3"],
                        "layout A's row, made after the list arrived")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E02-REQ-15, -16, -17, -19. With four desktops (ids 11 to 14) and the second current, a
+    /// tap on `desktop-3` sends the Mac one desktop request, for id 13, and nothing else: no
+    /// key, pointer, click or scroll. The tap changes nothing on the phone. This Mac ignores
+    /// the request and keeps reporting the second desktop, so the strip keeps marking the
+    /// second: a switch that fails leaves it telling the truth. A tap on the current
+    /// desktop's pill asks for nothing. When the Mac then reports the third desktop current,
+    /// the pill is on `desktop-3`, inside the tray, and a tap on another grey tile asks again.
+    ///
+    /// The stand-in Mac only records the request: that the real Mac goes to the desktop is
+    /// untested here. The deck is brought up with AXe; with no helper running this test fails.
+    func testTappingATileAsksTheMacForThatDesktop() throws {
+        try showTheDeckUprightForTheStrip()
+        let four = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        let labels = ["Desktop 1", "Desktop 2, current", "Desktop 3", "Desktop 4"]
+        func tap(_ number: Int) {
+            element(DesktopStrip.identifier(number: number)).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let before = showDesktops(four)
+        XCTAssertEqual(before.desktops.map(\.label), labels)
+        // Each grey tile is a button that is not off; the pill is not a button.
+        for desktop in before.desktops where desktop.number != 2 {
+            XCTAssertTrue(desktop.isEnabled, "desktop-\(desktop.number) is drawn off")
+            XCTAssertEqual(element("desktop-\(desktop.number)").elementType, .button, "desktop-\(desktop.number) is not a button")
+        }
+        XCTAssertNotEqual(element("desktop-2").elementType, .button, "the current desktop's pill is a button")
+
+        // E02-REQ-15, -19: a tap on desktop-3 is one request for id 13, and no other input.
+        mac.clear()
+        tap(3)
+        XCTAssertTrue(waitUntil(5) { !self.desktopRequests.isEmpty },
+                      "a tap on desktop-3 sent the Mac no desktop request; it got \(mac.messages)")
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "the tap on desktop-3")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on desktop-3 also sent \(inputMessages)")
+
+        // E02-REQ-17: the Mac ignores the request. For a second and a half nothing more is
+        // sent and the strip stays exactly as it was: the phone does not move the pill itself.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "the request was sent again, or another one")
+        XCTAssertTrue(inputMessages.isEmpty, "after the tap on desktop-3 the phone sent \(inputMessages)")
+        XCTAssertEqual(settledStrip(), before, "the tap changed what the strip shows before the Mac reported anything")
+        // The Mac reports the second desktop current again: still the second.
+        var shown = showDesktops(four)
+        XCTAssertEqual(shown.desktops.map(\.label), labels)
+        XCTAssertEqual(element("desktop-2").label, "Desktop 2, current")
+        XCTAssertEqual(element("desktop-3").label, "Desktop 3")
+        XCTAssertEqual(shown, before, "the strip moved though the Mac reported the same desktops")
+
+        // E02-REQ-16, -19: a tap on the current desktop's pill asks for nothing.
+        tap(2)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "a tap on the current desktop's pill sent a desktop request")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on the current desktop's pill sent \(inputMessages)")
+        XCTAssertEqual(stripOnScreen()?.desktops.map(\.label), labels)
+
+        // E02-REQ-15: the Mac reports the third desktop current. The pill is on desktop-3 and
+        // lies inside the tray.
+        shown = showDesktops(DesktopList(ids: [11, 12, 13, 14], current: 13))
+        XCTAssertEqual(shown.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current", "Desktop 4"])
+        XCTAssertEqual(element("desktop-3").label, "Desktop 3, current")
+        let tray = try XCTUnwrap(shown.tray, "no tray around the tiles")
+        let pill = shown.desktops[2].frame
+        XCTAssertGreaterThan(pill.width, 60, "desktop-3 is not a pill")
+        XCTAssertTrue(tray.insetBy(dx: -0.5, dy: -0.5).contains(pill), "desktop-3 at \(pill) is not inside the strip \(tray)")
+        XCTAssertEqual(shown.desktops[1].frame.width, 26, accuracy: 1, "desktop-2 is still a pill")
+        XCTAssertTrue(shown.desktops[1].isEnabled, "desktop-2, grey again, is drawn off")
+
+        // Another grey tile asks again, by its own id; the tile that is now the pill does not.
+        tap(1)
+        XCTAssertTrue(waitUntil(5) { self.desktopRequests.count >= 2 },
+                      "a tap on desktop-1 sent the Mac no desktop request; it got \(mac.messages)")
+        tap(3)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13), DesktopRequest(id: 11)],
+                       "the taps on desktop-1 and then on the pill at desktop-3")
+        XCTAssertTrue(inputMessages.isEmpty, "the taps on the strip sent \(inputMessages)")
+        XCTAssertEqual(stripOnScreen()?.desktops.map(\.label), ["Desktop 1", "Desktop 2", "Desktop 3, current", "Desktop 4"])
         XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
@@ -2315,6 +2405,11 @@ final class SimulatorCheckUITests: XCTestCase {
             default: return false
             }
         }
+    }
+
+    /// The desktops the phone asked the Mac for, oldest first.
+    private var desktopRequests: [DesktopRequest] {
+        mac.messages.compactMap { if case .desktopRequest(let request) = $0 { return request } else { return nil } }
     }
 
     private func clicks(_ kind: RelativePointerKind) -> Int {
@@ -3184,6 +3279,24 @@ final class SimulatorCheckUITests: XCTestCase {
         return settledStrip(file: file, line: line)
     }
 
+    /// E02-REQ-15 where the strip lies on the trackpad: AXe taps the middle of the third tile
+    /// of `shown` (ids 11 to 14, the second current). The stand-in Mac must record one desktop
+    /// request, for id 13, and no click or other input: on the trackpad a tap would otherwise
+    /// be a click. Clears what the Mac recorded first.
+    private func tapTheThirdTileOnTheTrackpad(_ shown: StripOnScreen, _ name: String,
+                                              file: StaticString = #filePath, line: UInt = #line) throws {
+        let tile = try XCTUnwrap(shown.desktops.first { $0.number == 3 }, "\(name): no desktop-3 to tap", file: file, line: line)
+        XCTAssertTrue(tile.isEnabled, "\(name): desktop-3 is drawn off", file: file, line: line)
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: tile.frame.midX, y: tile.frame.midY))
+        XCTAssertTrue(waitUntil(5) { !self.desktopRequests.isEmpty },
+                      "\(name): a tap on desktop-3 sent the Mac no desktop request; it got \(mac.messages)", file: file, line: line)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(desktopRequests, [DesktopRequest(id: 13)], "\(name): the tap on desktop-3", file: file, line: line)
+        XCTAssertEqual(clicks(.down) + clicks(.up), 0, "\(name): the tap on desktop-3 clicked", file: file, line: line)
+        XCTAssertTrue(inputMessages.isEmpty, "\(name): the tap on desktop-3 also sent \(inputMessages)", file: file, line: line)
+    }
+
     /// The numbers of the desktops that lie at least partly inside the tray.
     private func desktopsInside(_ tray: CGRect, of shown: StripOnScreen) -> [Int] {
         shown.desktops.filter { $0.frame.intersects(tray) }.map(\.number)
@@ -3227,21 +3340,20 @@ final class SimulatorCheckUITests: XCTestCase {
         return counts.firstIndex(of: best) ?? 0
     }
 
-    /// E02-REQ-08: each grey tile reads DESIGN.md's tile grey (#4A4B52) at the "off" strength
-    /// (0.35) over the tray (white at 6 % over the deck's #1A1A1A) at its centre, and nothing
-    /// in its body below the bar is brighter than that: no number, no name and no blue.
+    /// E02-REQ-08: each grey tile reads DESIGN.md's tile grey (#4A4B52) at full strength at its
+    /// centre, brighter than the tray around it (white at 6 % over the deck's #1A1A1A), and
+    /// nothing in its body below the bar is brighter than that: no number, no name and no blue.
     private func checkGreyTiles(_ tiles: [CGRect], inPicture path: String, screen: CGSize, turn: Int) throws {
         let picture = try Picture(path: path)
-        let tray = Self.deckGrey + Double(DesktopStrip.trayStrength) * (255 - Self.deckGrey)
         let grey = DesktopStrip.tileColour
-        let expected = [grey.red, grey.green, grey.blue].map { tray + Double(DesktopStrip.offStrength) * (Double($0) - tray) }
+        let expected = [grey.red, grey.green, grey.blue].map { Double($0) }
         XCTAssertFalse(tiles.isEmpty, "no grey tile to read")
         for tile in tiles {
             let centre = pixels(of: picture, in: CGRect(x: tile.midX - 0.5, y: tile.midY - 0.5, width: 1, height: 1), screen: screen, turn: turn)
             let read = try XCTUnwrap(centre.first, "the tile at \(tile) is outside the picture \(path)").colour
             let worst = max(abs(Double(read.red) - expected[0]), abs(Double(read.green) - expected[1]), abs(Double(read.blue) - expected[2]))
             XCTAssertLessThanOrEqual(worst, 10,
-                                     "the centre of the tile at \(tile) reads \(read); #4A4B52 at 0.35 over the tray is about \(expected.map { Int($0.rounded()) })")
+                                     "the centre of the tile at \(tile) reads \(read); the design's tile grey #4A4B52 is \(expected.map { Int($0) })")
             // Brighter than the bare tray beside it, 3 pt past its right edge.
             let beside = try XCTUnwrap(colour(in: picture, at: CGPoint(x: tile.maxX + 3, y: tile.midY), screen: screen, turn: turn))
             XCTAssertGreaterThanOrEqual(Double(read.red + read.green + read.blue) / 3, beside + 5,

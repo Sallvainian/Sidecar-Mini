@@ -46,37 +46,58 @@ public enum DesktopFunctions {
 /// and "Current Space" (the one it shows now). A space has an id under "ManagedSpaceID" or
 /// "id64" and a "type": 0 or none is a desktop, 4 is an app in full screen.
 public enum DesktopListRule {
-    /// `screen` is the identifier of the phone's display and `mirrors` that of the display it
-    /// mirrors, nil when it mirrors none.
+    /// One screen's entry in macOS's description, as chosen for the phone's screen.
+    struct Entry {
+        var entry: [String: Any]
+        /// Whether it is the one entry named "Main" that macOS gives while all screens share
+        /// one set of desktops, and not a screen's own.
+        var isShared: Bool
+    }
+
+    /// The entry that holds the desktops of the phone's screen, for the list and for a switch
+    /// alike. `screen` is the identifier of the phone's display and `mirrors` that of the
+    /// display it mirrors, nil when it mirrors none.
     ///
     /// The entry used is the mirrored display's when the phone mirrors one, otherwise the
     /// phone's own, with upper and lower case counted as the same. When no entry matches and
     /// macOS describes exactly one screen under the name "Main" (case ignored too), that one is
     /// used: with "Displays have separate Spaces" off all screens share its desktops. Otherwise
-    /// there is no list. A lone entry under another screen's identifier is that screen's alone:
+    /// there is none. A lone entry under another screen's identifier is that screen's alone:
     /// the phone's display may not be described yet, and using it would show the phone another
     /// screen's desktops.
+    static func entry(in displays: [[String: Any]], screen: String?, mirrors: String?) -> Entry? {
+        let wanted = mirrors ?? screen
+        let own = wanted.flatMap { wanted in
+            displays.first { ($0["Display Identifier"] as? String)?.caseInsensitiveCompare(wanted) == .orderedSame }
+        }
+        if let own { return Entry(entry: own, isShared: isSharedEntry(own)) }
+        if displays.count == 1, isSharedEntry(displays[0]) { return Entry(entry: displays[0], isShared: true) }
+        return nil
+    }
+
+    private static func isSharedEntry(_ entry: [String: Any]) -> Bool {
+        (entry["Display Identifier"] as? String)?.caseInsensitiveCompare(sharedName) == .orderedSame
+    }
+
+    /// The list for the phone, from the entry `entry(in:screen:mirrors:)` chooses; nil when it
+    /// chooses none or the entry has no list of spaces.
     ///
     /// The list holds the desktops only, in macOS's order: an app in full screen gets no
     /// entry, and a space with no id is skipped. `current` is the current space when it is one
     /// of those desktops, and nil otherwise.
     public static func list(from displays: [[String: Any]], screen: String?, mirrors: String?) -> DesktopList? {
-        let wanted = mirrors ?? screen
-        var chosen = wanted.flatMap { wanted in
-            displays.first { ($0["Display Identifier"] as? String)?.caseInsensitiveCompare(wanted) == .orderedSame }
-        }
-        if chosen == nil, displays.count == 1,
-           (displays[0]["Display Identifier"] as? String)?.caseInsensitiveCompare(sharedName) == .orderedSame {
-            chosen = displays[0]
-        }
-        guard let chosen, let spaces = chosen["Spaces"] as? [[String: Any]] else { return nil }
+        entry(in: displays, screen: screen, mirrors: mirrors).flatMap { list(of: $0.entry) }
+    }
 
+    /// The list one entry gives; nil when the entry has no list of spaces.
+    static func list(of entry: [String: Any]) -> DesktopList? {
+        guard let spaces = entry["Spaces"] as? [[String: Any]] else { return nil }
         var ids: [UInt64] = []
         for space in spaces {
             guard let id = id(of: space), isDesktop(space) else { continue }
             ids.append(id)
         }
-        let current = (chosen["Current Space"] as? [String: Any]).flatMap(id(of:))
+        let current = (entry["Current Space"] as? [String: Any]).flatMap(id(of:))
         return DesktopList(ids: ids, current: current.flatMap { ids.contains($0) ? $0 : nil })
     }
 
@@ -84,13 +105,13 @@ public enum DesktopListRule {
     /// desktops.
     private static let sharedName = "Main"
 
-    private static func id(of space: [String: Any]) -> UInt64? {
+    static func id(of space: [String: Any]) -> UInt64? {
         wholeNumber(space["ManagedSpaceID"]) ?? wholeNumber(space["id64"])
     }
 
     /// A desktop has type 0 or no type at all. Anything else, such as 4 for an app in full
     /// screen, is not one.
-    private static func isDesktop(_ space: [String: Any]) -> Bool {
+    static func isDesktop(_ space: [String: Any]) -> Bool {
         guard let type = space["type"] else { return true }
         return wholeNumber(type) == 0
     }

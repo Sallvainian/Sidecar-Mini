@@ -11,9 +11,12 @@ import UIKit
 /// the design. The view that holds the strip sets `list` and then calls `layOut`: layout A's
 /// row, or the trackpad in layout A with the extra keys open and in layouts B and C.
 ///
-/// A touch that starts on the strip is the strip's until it lifts: it scrolls the tiles and
-/// sends the Mac nothing. Going to a desktop by tapping its tile belongs to a later change, so
-/// until then the grey tiles are drawn "off" and a tap does nothing.
+/// A touch that starts on the strip is the strip's until it lifts. One that slides scrolls the
+/// tiles and sends the Mac nothing. One that lifts without sliding is a tap: on a grey tile, or
+/// in the gap beside, above or below it, it asks the Mac for that desktop (`onRequest`), with a
+/// light vibration; on the current desktop's pill it does nothing. Which desktop a tap means is
+/// `DesktopStrip`'s rule too. A tap draws nothing new: the pill moves only when the Mac
+/// reports another current desktop, so a switch that fails leaves the strip telling the truth.
 final class DesktopStripView: UIView, UIScrollViewDelegate {
     /// Where the strip is drawn, which decides the size of the pill's words.
     enum Home {
@@ -29,11 +32,18 @@ final class DesktopStripView: UIView, UIScrollViewDelegate {
         }
     }
 
+    /// A grey tile was tapped: the request to send the Mac. It carries the desktop's own id.
+    var onRequest: ((DesktopRequest) -> Void)?
+
     private let home: Home
     /// The rounded tray as drawn. It clips the tiles and fades at its edges.
     private let tray = UIView()
     private let scroll = UIScrollView()
     private var items: [DesktopItemView] = []
+    /// The list as last drawn, with each desktop's rectangle in what scrolls: what a tap is
+    /// read against. Nil while nothing shows.
+    private var drawn: (list: DesktopList, items: [CGRect])?
+    private let haptics = UIImpactFeedbackGenerator(style: .light)
     private let fade = CAGradientLayer()
     private var shownFades = DesktopStrip.Fades(left: false, right: false)
     /// Set when the current desktop's number changes and while the strip is hidden: the next
@@ -59,6 +69,9 @@ final class DesktopStripView: UIView, UIScrollViewDelegate {
         scroll.scrollsToTop = false
         scroll.delegate = self
         tray.addSubview(scroll)
+        // Every touch on the strip goes to the scrolling view (`hitTest`), so a tap anywhere in
+        // the strip's height is seen here. A finger that slides scrolls instead and is no tap.
+        scroll.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
 
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
@@ -88,8 +101,10 @@ final class DesktopStripView: UIView, UIScrollViewDelegate {
               let frames = DesktopStrip.frames(list: list, room: room, labelWidth: labelWidth(for: list)) else {
             isHidden = true
             bringsCurrentIntoView = true
+            drawn = nil
             return
         }
+        drawn = (list, frames.items)
         let wasHidden = isHidden
         isHidden = false
         // On a whole pixel sideways, so the tiles' edges are sharp.
@@ -163,17 +178,30 @@ final class DesktopStripView: UIView, UIScrollViewDelegate {
         updateFade()
     }
 
+    /// A finger lifted from the strip without sliding. The tap's place sideways, measured in
+    /// what scrolls, says which desktop it means; a grey tile's desktop is asked for, by its id,
+    /// and the current desktop's pill is not a button. A latched ⌘, ⌥, ⌃ or ⇧ is neither sent
+    /// nor used up.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended, !isHidden, let drawn,
+              let number = DesktopStrip.number(at: tap.location(in: scroll).x, items: drawn.items),
+              let request = DesktopStrip.request(tapping: number, in: drawn.list) else { return }
+        haptics.impactOccurred(intensity: 0.6)
+        onRequest?(request)
+    }
+
     /// Every touch on the strip goes to the scrolling view, also one in the gap above or below
-    /// the tray, so a slide that starts there scrolls the tiles. The tiles take no touch of
-    /// their own.
+    /// the tray, so a slide that starts there scrolls the tiles and a tap there counts for the
+    /// tile it is nearest. The tiles take no touch of their own.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !isHidden, self.point(inside: point, with: event) else { return nil }
         return scroll
     }
 }
 
-/// One desktop in the strip: a grey tile, or, for the current desktop, the pill with a blue
-/// tile and "Desktop N". A tile is a small screen with a bar along its top.
+/// One desktop in the strip: a grey tile, which is a button, or, for the current desktop, the
+/// pill with a blue tile and "Desktop N", which is not. A tile is a small screen with a bar
+/// along its top.
 private final class DesktopItemView: UIView {
     private let tile = UIView()
     private let bar = UIView()
@@ -197,11 +225,10 @@ private final class DesktopItemView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// A desktop that is not the current one: a grey tile that fills the view, with no number.
-    /// Drawn "off" until tapping a tile does something.
+    /// Tapping it asks the Mac for that desktop; the strip sees the tap, not this view.
     func show(number: Int) {
         backgroundColor = .clear
         layer.cornerRadius = 0
-        alpha = DesktopStrip.tilesAreWired ? 1 : DesktopStrip.offStrength
         let grey = DesktopStrip.tileColour
         tile.backgroundColor = UIColor(red: CGFloat(grey.red) / 255, green: CGFloat(grey.green) / 255,
                                        blue: CGFloat(grey.blue) / 255, alpha: 1)
@@ -211,7 +238,7 @@ private final class DesktopItemView: UIView {
         place(tile: bounds)
         accessibilityIdentifier = DesktopStrip.identifier(number: number)
         accessibilityLabel = DesktopStrip.label(number: number, isCurrent: false)
-        accessibilityTraits = DesktopStrip.tilesAreWired ? .button : [.button, .notEnabled]
+        accessibilityTraits = .button
     }
 
     /// The current desktop: the view is the pill, with a blue tile at `tile` and the words
@@ -219,7 +246,6 @@ private final class DesktopItemView: UIView {
     func show(number: Int, tile place: CGRect, words wordsPlace: CGRect, font: UIFont) {
         backgroundColor = UIColor(white: 1, alpha: DesktopStrip.pillStrength)
         layer.cornerRadius = DesktopStrip.pillCornerRadius
-        alpha = 1
         tile.backgroundColor = .systemBlue
         tile.layer.borderWidth = 0
         bar.backgroundColor = .white

@@ -33,7 +33,6 @@ final class DesktopStripLayoutTests: XCTestCase {
         XCTAssertEqual(DesktopStrip.tileEdgeStrength, 0.12)
         XCTAssertEqual(DesktopStrip.tileBarHeight, 3)
         XCTAssertEqual(DesktopStrip.tileBarStrength, 0.55)
-        XCTAssertEqual(DesktopStrip.offStrength, 0.35)
         XCTAssertEqual(DesktopStrip.pillHeight, 26)
         XCTAssertEqual(DesktopStrip.pillCornerRadius, 13)
         XCTAssertEqual(DesktopStrip.pillStrength, 0.20)
@@ -46,7 +45,7 @@ final class DesktopStripLayoutTests: XCTestCase {
     }
 
     /// E02-REQ-18: the identifiers and VoiceOver labels of EXPERIENCE.md, Accessibility Floor,
-    /// and the pill's words. Tapping a tile belongs to a later change, so the tiles are off.
+    /// and the pill's words.
     func testNamesAndLabels() {
         XCTAssertEqual(DesktopStrip.identifier(number: 1), "desktop-1")
         XCTAssertEqual(DesktopStrip.identifier(number: 16), "desktop-16")
@@ -54,7 +53,6 @@ final class DesktopStripLayoutTests: XCTestCase {
         XCTAssertEqual(DesktopStrip.label(number: 2, isCurrent: true), "Desktop 2, current")
         XCTAssertEqual(DesktopStrip.pillText(number: 2), "Desktop 2")
         XCTAssertEqual(DesktopStrip.pillText(number: 14), "Desktop 14")
-        XCTAssertFalse(DesktopStrip.tilesAreWired)
     }
 
     // MARK: - Where the tray goes
@@ -161,6 +159,98 @@ final class DesktopStripLayoutTests: XCTestCase {
         XCTAssertEqual(frames.currentTile, CGRect(x: 10, y: 7, width: 26, height: 18))
         XCTAssertEqual(frames.tray, CGRect(x: room.midX - 58, y: 10, width: 116, height: 32))
         XCTAssertEqual(frames.contentWidth, 116)
+    }
+
+    // MARK: - Which tile a tap means
+
+    /// E02-REQ-16: a tap means the desktop nearest its x. Four desktops with the second
+    /// current lie at 6-32, 38-142 (the pill), 148-174 and 180-206, with 6 pt between them and
+    /// 6 pt of padding at each end.
+    func testATapMeansTheNearestDesktop() throws {
+        let slot = DeckLayoutA.frames(deck: deck, keyboardHidden: false).desktopSlot
+        let frames = try XCTUnwrap(DesktopStrip.frames(list: list(4, current: 2), room: slot, labelWidth: labelWidth))
+        XCTAssertEqual(frames.items.map(\.minX), [6, 38, 148, 180])
+        XCTAssertEqual(frames.items.map(\.maxX), [32, 142, 174, 206])
+        func number(_ x: CGFloat) -> Int? { DesktopStrip.number(at: x, items: frames.items) }
+
+        // Inside tile 3, at its edges and in its middle.
+        for x: CGFloat in [148, 161, 173.9] { XCTAssertEqual(number(x), 3, "x \(x)") }
+        // In the gap between 3 and 4 (174 to 180): the nearer one, and at the exact middle
+        // the one on the right.
+        XCTAssertEqual(number(175), 3)
+        XCTAssertEqual(number(176.9), 3)
+        XCTAssertEqual(number(177), 4)
+        XCTAssertEqual(number(179), 4)
+        // In the padding before tile 1 and after tile 4, and past either end of the content.
+        for x: CGFloat in [0, 3, 5.9, -40] { XCTAssertEqual(number(x), 1, "x \(x)") }
+        for x: CGFloat in [206, 209, 212, 400] { XCTAssertEqual(number(x), 4, "x \(x)") }
+        // On the pill: its tile, its words, its ends, and the half gap on each side.
+        for x: CGFloat in [35, 38, 55, 100, 141.9, 144.9] { XCTAssertEqual(number(x), 2, "x \(x)") }
+        XCTAssertEqual(number(34.9), 1)
+        XCTAssertEqual(number(145), 3)
+
+        // A tile's touch area is the tile and half the gap on each side: 32 pt wide.
+        let widths = (1...4).map { wanted in stride(from: CGFloat(0), to: 212, by: 0.5).filter { number($0) == wanted }.count / 2 }
+        XCTAssertEqual(widths, [35, 110, 32, 35], "tile 1 and tile 4 also have the 3 pt of padding next to them")
+        XCTAssertEqual(DesktopStrip.tileSize.width + DesktopStrip.gap, 32, "EXPERIENCE.md, Touch Targets: a desktop tile is 32 pt wide to the touch")
+
+        // No desktop, or an x that is not a finite number: no tile.
+        XCTAssertNil(DesktopStrip.number(at: 20, items: []))
+        for x: CGFloat in [.nan, .infinity, -.infinity] { XCTAssertNil(number(x), "x \(x)") }
+    }
+
+    /// The strip scrolls, and the tap's x is measured in what scrolls: with sixteen desktops
+    /// every x of the content means one desktop, each desktop has some x, and the numbers
+    /// never go down from left to right.
+    func testEveryPlaceInAScrollingStripMeansOneDesktop() throws {
+        let slot = DeckLayoutA.frames(deck: deck, keyboardHidden: false).desktopSlot
+        for current in [nil, 1, 9, 16] {
+            let frames = try XCTUnwrap(DesktopStrip.frames(list: list(16, current: current), room: slot, labelWidth: 66))
+            var seen: [Int] = []
+            for x in stride(from: CGFloat(0), through: frames.contentWidth, by: 0.25) {
+                let number = try XCTUnwrap(DesktopStrip.number(at: x, items: frames.items), "x \(x)")
+                XCTAssertGreaterThanOrEqual(number, seen.last ?? 1, "x \(x), current \(String(describing: current))")
+                if number != seen.last { seen.append(number) }
+            }
+            XCTAssertEqual(seen, Array(1...16), "current \(String(describing: current))")
+            for (index, item) in frames.items.enumerated() {
+                XCTAssertEqual(DesktopStrip.number(at: item.midX, items: frames.items), index + 1)
+            }
+        }
+    }
+
+    /// E02-REQ-15, -16: a tap on a grey tile asks for that desktop by its id, and a tap on the
+    /// current desktop's pill asks for nothing. An empty list or a number it does not have
+    /// asks for nothing either.
+    func testATapOnAGreyTileAsksForItsDesktopAndThePillAsksForNothing() {
+        let four = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        XCTAssertEqual(DesktopStrip.request(tapping: 1, in: four), DesktopRequest(id: 11))
+        XCTAssertNil(DesktopStrip.request(tapping: 2, in: four), "the current desktop's pill is not a button")
+        XCTAssertEqual(DesktopStrip.request(tapping: 3, in: four), DesktopRequest(id: 13))
+        XCTAssertEqual(DesktopStrip.request(tapping: 4, in: four), DesktopRequest(id: 14))
+        for number in [0, 5, -1, 99, Int.min, Int.max] {
+            XCTAssertNil(DesktopStrip.request(tapping: number, in: four), "desktop \(number) of four")
+        }
+        for number in [0, 1, 2] { XCTAssertNil(DesktopStrip.request(tapping: number, in: DesktopList(ids: [])), "an empty list") }
+        XCTAssertNil(DesktopStrip.request(tapping: 1, in: DesktopList(ids: [], current: 11)))
+        XCTAssertNil(DesktopStrip.request(tapping: 1, in: DesktopList(ids: [21], current: 21)), "one desktop: the pill alone")
+
+        // No desktop current, as while an app in full screen is in front: every tile asks.
+        let none = DesktopList(ids: [11, 12, 13])
+        XCTAssertEqual((1...3).map { DesktopStrip.request(tapping: $0, in: none) },
+                       [DesktopRequest(id: 11), DesktopRequest(id: 12), DesktopRequest(id: 13)])
+        XCTAssertEqual(DesktopStrip.request(tapping: 2, in: DesktopList(ids: [11, 12, 13], current: 99)), DesktopRequest(id: 12),
+                       "a current desktop that is not in the list")
+
+        // From the x of a tap to the request, as the phone does it.
+        let slot = DeckLayoutA.frames(deck: deck, keyboardHidden: false).desktopSlot
+        let items = DesktopStrip.frames(list: four, room: slot, labelWidth: labelWidth)?.items ?? []
+        func asked(_ x: CGFloat) -> DesktopRequest? {
+            DesktopStrip.number(at: x, items: items).flatMap { DesktopStrip.request(tapping: $0, in: four) }
+        }
+        XCTAssertEqual(asked(161), DesktopRequest(id: 13))
+        XCTAssertEqual(asked(2), DesktopRequest(id: 11))
+        XCTAssertNil(asked(90), "a tap on the pill")
     }
 
     // MARK: - More desktops than fit

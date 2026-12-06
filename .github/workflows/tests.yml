@@ -66,13 +66,14 @@ jobs:
     # pair; layout C's icons on the trackpad, sizes, the rule that only a touch that starts on
     # an icon presses it, extra keys and Zoom pair; switching between A, B and C; and the
     # desktop strip: the desktops the stand-in Mac reports, in layout A's row and on the
-    # trackpad, scrolling, fading and keeping the current one in view),
+    # trackpad, scrolling, fading and keeping the current one in view, and a tap on a tile
+    # asking the stand-in Mac for that desktop),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
     #
     # 90 minutes. A run in which all 28 tests ran to the end took 42 minutes (run 47631138953,
     # second attempt, 2026-12-06): 16 minutes before the first test starts and 25 for the tests.
-    # The four desktop-strip tests came after that run, 32 tests in all, and no run with them
+    # The five desktop-strip tests came after that run, 33 tests in all, and no run with them
     # has been timed yet.
     # The limit is about twice that, because a fold the helper has to check or ask AXe for
     # again adds up to five minutes, usually well under one, and a test run again after an AXe

@@ -22,8 +22,9 @@ import UIKit.UIGestureRecognizerSubclass
 ///
 /// In layout A the row also holds the desktop strip (`DesktopStripView`), in the room between
 /// tab and Emoji, once the Mac has reported its desktops and while the extra keys are closed. A
-/// touch that starts on the strip scrolls it; until then the room is empty and a touch there
-/// does nothing.
+/// touch that starts on the strip scrolls it, or, lifted without sliding from a grey tile, asks
+/// the Mac for that desktop (`onDesktopRequest`); until then the room is empty and a touch
+/// there does nothing.
 ///
 /// And it draws layout C, again over the whole deck: the ten buttons are plain icons on the
 /// trackpad itself, five along each side, with the six extra keys and the Zoom pair between
@@ -54,6 +55,9 @@ final class DeckButtonRowView: UIView {
             setNeedsLayout()
         }
     }
+    /// Layout A only: a grey tile of the desktop strip was tapped. The request goes to the Mac
+    /// alone: no key with it, and a latched modifier is neither sent nor used up.
+    var onDesktopRequest: ((DesktopRequest) -> Void)?
     /// Whether the six extra keys show in the desktops' room.
     var extraKeysOpen = false {
         didSet {
@@ -131,7 +135,10 @@ final class DeckButtonRowView: UIView {
             extraViews[key] = view
             addSubview(view)
         }
-        if let strip { addSubview(strip) }
+        if let strip {
+            strip.onRequest = { [weak self] in self?.onDesktopRequest?($0) }
+            addSubview(strip)
+        }
         // Last, so it is drawn over Emoji and Displays, and over the end of the desktop strip.
         zoomPair.isHidden = true
         addSubview(zoomPair)
@@ -246,9 +253,10 @@ final class DeckButtonRowView: UIView {
         return target(at: point) != nil
     }
 
-    /// Layout A's desktop strip takes the touches that start on it, to scroll. Where the row
-    /// has something of its own at that point the touch stays the row's: the open Zoom pair
-    /// lies over the strip's right end, and a touch on the pair belongs to the pair.
+    /// Layout A's desktop strip takes the touches that start on it, to scroll or as a tap on a
+    /// tile. Where the row has something of its own at that point the touch stays the row's:
+    /// the open Zoom pair lies over the strip's right end, and a touch on the pair belongs to
+    /// the pair.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         if let strip, let hit, hit.isDescendant(of: strip), target(at: point) != nil { return self }
