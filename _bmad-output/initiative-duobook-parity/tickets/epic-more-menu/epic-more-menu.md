@@ -9,9 +9,11 @@ sources:
   - _bmad-output/initiative-duobook-parity/initiative-duobook-parity.md
   - _bmad-output/initiative-duobook-parity/local/duobook-findings.md
 companions:
+  - _bmad-output/initiative-duobook-parity/tickets/epic-more-menu/ux-epic-more-menu/EXPERIENCE.md
+  - _bmad-output/initiative-duobook-parity/tickets/epic-more-menu/ux-epic-more-menu/DESIGN.md
   - _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md
 after: ["epic-laptop-deck"]
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -37,7 +39,7 @@ None: personal project; done is judged by the `Done when` checks.
 
 ## Requirements
 
-The More panel these items join, and its layout picker, are described in [EXPERIENCE.md, More panel and layout picker](../epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker).
+How each item looks and acts, and how a check finds it, is in [the More menu EXPERIENCE.md](ux-epic-more-menu/EXPERIENCE.md) (it wins on conflict). The More panel these items join, and its layout picker, are described in [EXPERIENCE.md, More panel and layout picker](../epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md#more-panel-and-layout-picker).
 
 - **E08-REQ-01 — Menu items:** The More panel shall list Apps, Dictate, Type, Copy, Paste, Dictation History, Send Photos & Videos or Files, Display, Quality and Ask Siri.
 - **E08-REQ-02 — Deck items kept:** The More panel shall keep the layout picker, the three-finger swipe setting and the "Connection and screen" row from epic-laptop-deck.
@@ -64,12 +66,13 @@ The More panel these items join, and its layout picker, are described in [EXPERI
 - **E08-REQ-23 — Simulator check:** The GitHub simulator check shall cover the phone side of each menu item.
 - **E08-REQ-24 — Type sends on Done:** WHEN the user taps Done in Type, the phone app shall send the whole typed text to the Mac at once.
 - **E08-REQ-25 — Send asks which kind:** WHEN the user taps Send Photos & Videos or Files, the phone app shall ask whether to send photos and videos or files.
+- **E08-REQ-26 — Folded or flat:** WHEN the user taps the floating … button while the deck is hidden, the phone app shall open the More panel.
 
 ## Story Coverage Matrix
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Copy, Paste and Type between phone and Mac, with the menu's item list and unbuilt items shown "off" | E08-REQ-01, E08-REQ-02, E08-REQ-07, E08-REQ-08, E08-REQ-09, E08-REQ-10, E08-REQ-11, E08-REQ-12, E08-REQ-13, E08-REQ-22, E08-REQ-23, E08-REQ-24 | INV-1, INV-2 | — |
+| **S1** | Copy, Paste and Type between phone and Mac, with the menu's item list and unbuilt items shown "off" | E08-REQ-01, E08-REQ-02, E08-REQ-07, E08-REQ-08, E08-REQ-09, E08-REQ-10, E08-REQ-11, E08-REQ-12, E08-REQ-13, E08-REQ-22, E08-REQ-23, E08-REQ-24, E08-REQ-26 | INV-1, INV-2 | — |
 | **S2** | Send photos, videos and files to the Mac's Downloads | E08-REQ-14, E08-REQ-15, E08-REQ-16, E08-REQ-17, E08-REQ-18, E08-REQ-22, E08-REQ-23, E08-REQ-25 | INV-1, INV-2 | — |
 | **S3** | Quality and Ask Siri | E08-REQ-19, E08-REQ-20, E08-REQ-21, E08-REQ-22, E08-REQ-23 | INV-1, INV-2, INV-3 | — |
 | **S4** | Shortcuts to Apps, Dictate, Dictation History and Display | E08-REQ-03, E08-REQ-04, E08-REQ-05, E08-REQ-06, E08-REQ-07, E08-REQ-23 | — | — |
@@ -117,5 +120,7 @@ The More panel these items join, and its layout picker, are described in [EXPERI
 - Decision (2026-12-05): The cable stays plugged in for every device check (initiative Decision of 2026-12-05 on the USB cable). Story 1's Wi-Fi run and story 2's pulled-cable stand-in turn on the Mac app's test-only ignore-the-cable setting and turn it off afterwards; story 1 adds that setting unless an earlier story already has. Stories 3 and 4 needed no change beyond following story 1. Superseded by the next Decision.
 - Decision (2026-12-05): No check uses the real iPhone (initiative Decision of 2026-12-05 that replaces the real-iPhone part of the no-person Decision and the cable Decision). Stories 1 to 3 swap the device check for a local simulator check on this Mac: the iPhone Duo simulator connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, with the same Mac-side scripts. The cable runs and the ignore-the-cable setting are removed. The USB half of E08-REQ-22 is covered only by SidecarKit packet-format tests; this epic does not change the USB code. A dropped connection during a send is stood in for by disconnecting, then force-quitting, the Mac app mid-send. The simulator's clipboard syncing with the Mac is turned off for story 1's check so it cannot fake Copy. No real-phone-only hardware (microphone, speaker, hinge) is involved in stories 1 to 3; story 4's Dictate check uses the simulator, which listens through the Mac's microphone. All stories stay hitl = false.
 - Assumption: UNVERIFIED how often iOS 17 asks "Allow Paste" when Paste reads the phone's clipboard.
-- Open question: Can the menu's items be reached when the phone is folded or flat, where the deck and its More button do not show? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.
-- Open question: How does the More panel fit the menu's items beside the layout picker on the deck, and how do Type, send progress, and the Copy and Paste results look? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.
+- Decision (2026-12-05): The UX design is final (ux-epic-more-menu/, EXPERIENCE.md wins on conflict) and settles both open questions: folded or flat, the floating … opens this More panel with the ten items and "Connection and screen" last, and the three-finger tap still opens today's controls; the panel's layout, the Type box, the send card and the status bubble follow EXPERIENCE.md (coordinator).
+- Decision (2026-12-05): E08-REQ-26 added for the folded and flat panel; story 1 covers it, because it builds the grid and changes the floating … (coordinator).
+- Decision (2026-12-05): The Copy reply carries why no text came (nothing selected, a password, over 1 MB) from story 1 on, and Paste refuses text over 1 MB, matching Copy (UX design, coordinator answers).
+- Decision (2026-12-05): All four stories refined into story files from the final UX design; each stays hitl = false, and checks run in SidecarKit tests, the GitHub simulator check (folding and exact-point taps with AXe) and the local check on this Mac, where the iPhone Duo simulator gets the real Mac app's key through SIDECAR_TEST_MAC_KEY (initiative Decisions of 2026-12-05). The epic is refined: no open questions remain.
