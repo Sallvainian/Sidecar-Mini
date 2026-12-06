@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Folds and turns the iPhone Duo simulator for the simulator check.
+
+The check (PhoneSimTests/SimulatorCheckUITests.swift) runs inside the simulator and cannot run a
+program on the Mac. AXe, the tool that moves the simulator's hinge, runs on the Mac. This helper
+sits between them: it listens on the Mac's own loopback address, which the simulator shares, and
+runs one AXe command for each line the test sends (PhoneSimTests/FoldHelper.swift).
+
+    python3 PhoneSimTests/fold-helper.py --udid <the simulator's UDID>
+
+Lines it understands, and what it runs:
+
+    ping                         nothing
+    hinge <closed|open|0-180>    axe hinge set <angle> --udid <UDID> --verbose
+    rotate <left|right>          axe rotate <direction> --udid <UDID> --verbose
+    displays                     axe displays --udid <UDID> --verbose
+    screenshot <name>            axe screenshot --udid <UDID> --output <folder>/<name>.png
+
+It answers each with one line: "ok", then what AXe printed (JSON, on one line), or "error" and
+why. Install AXe with `brew install cameroncooke/axe/axe`.
+
+The screenshots are the record of how the laptop deck looked: a picture taken by the test itself
+comes out black on the iPhone Duo simulator. They go to the folder given with --screenshots.
+"""
+import argparse
+import json
+import os
+import re
+import socketserver
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_PORT = 52031  # FoldHelper.swift uses the same number.
+
+
+def one_line(text):
+    """AXe's reply on one line; its JSON is made compact."""
+    try:
+        return json.dumps(json.loads(text), separators=(",", ":"))
+    except ValueError:
+        return " ".join(text.split())
+
+
+def axe_arguments(words):
+    """The AXe arguments for one request, or None when the request is not one we know."""
+    if len(words) == 2 and words[0] == "hinge" and re.fullmatch(r"closed|open|\d{1,3}(\.\d+)?", words[1]):
+        return ["hinge", "set", words[1]]
+    if len(words) == 2 and words[0] == "rotate" and words[1] in ("left", "right"):
+        return ["rotate", words[1]]
+    if words == ["displays"]:
+        return ["displays"]
+    return None
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        line = self.rfile.readline(1000).decode("utf-8", "replace").strip()
+        reply = self.answer(line)
+        print(f"{line!r} -> {reply[:200]}", flush=True)
+        self.wfile.write((reply + "\n").encode())
+
+    def answer(self, line):
+        words = line.split()
+        if words == ["ping"]:
+            return "ok"
+        picture = None
+        if len(words) == 2 and words[0] == "screenshot" and re.fullmatch(r"[a-z0-9-]{1,60}", words[1]):
+            picture = os.path.join(self.server.screenshots, words[1] + ".png")
+            command = [self.server.axe, "screenshot", "--udid", self.server.udid, "--output", picture]
+        else:
+            arguments = axe_arguments(words)
+            if arguments is None:
+                return "error unknown request"
+            command = [self.server.axe] + arguments + ["--udid", self.server.udid, "--verbose"]
+        try:
+            done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+        except FileNotFoundError:
+            return f"error {self.server.axe} is not installed (brew install cameroncooke/axe/axe)"
+        except subprocess.TimeoutExpired:
+            return "error AXe did not answer within 30 s"
+        if done.returncode != 0:
+            return "error " + one_line(done.stderr or done.stdout or f"AXe exited with {done.returncode}")
+        if picture:
+            return "ok " + picture if os.path.isfile(picture) else "error AXe wrote no picture: " + one_line(done.stdout)
+        return "ok " + one_line(done.stdout)
+
+
+class Server(socketserver.TCPServer):
+    allow_reuse_address = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--udid", required=True, help="the iPhone Duo simulator's UDID")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--axe", default="axe", help="the AXe program to run")
+    parser.add_argument("--screenshots", help="folder for the screenshots the tests ask for (default: a new temporary folder)")
+    args = parser.parse_args()
+    screenshots = os.path.abspath(args.screenshots) if args.screenshots else tempfile.mkdtemp(prefix="simulator-check-")
+    os.makedirs(screenshots, exist_ok=True)
+    try:
+        server = Server(("127.0.0.1", args.port), Handler)
+    except OSError as error:
+        sys.exit(f"Could not listen on port {args.port}: {error}")
+    server.udid, server.axe, server.screenshots = args.udid, args.axe, screenshots
+    print(f"Fold helper listening on 127.0.0.1:{args.port} for simulator {args.udid}; screenshots go to {screenshots}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

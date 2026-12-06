@@ -70,8 +70,6 @@ public struct KeySpec: Equatable {
         /// Types a space when tapped; touch-and-hold turns the keyboard into a trackpad.
         case space
         case layer(KeyboardLayer)
-        /// Switches the bottom half to the full trackpad.
-        case trackpad
         /// Empty room, used to center a short row.
         case spacer
     }
@@ -83,13 +81,25 @@ public struct KeySpec: Equatable {
     public let width: Double
     /// Letters, digits and punctuation look different from function keys like ⇧ or esc.
     public let isCharacter: Bool
+    /// Whether the key fills its row's height or is one of two keys stacked in one column.
+    public let half: Half
 
-    public init(_ label: String, shiftedLabel: String? = nil, _ action: Action, width: Double = 1, isCharacter: Bool = false) {
+    public enum Half: Equatable {
+        case full
+        /// The upper key of a stacked pair; the key after it in the row must be `bottom`.
+        case top
+        /// The lower key of a stacked pair; it shares the column of the `top` key before it.
+        case bottom
+    }
+
+    public init(_ label: String, shiftedLabel: String? = nil, _ action: Action, width: Double = 1,
+                isCharacter: Bool = false, half: Half = .full) {
         self.label = label
         self.shiftedLabel = shiftedLabel
         self.action = action
         self.width = width
         self.isCharacter = isCharacter
+        self.half = half
     }
 
     /// A key that types `character` (US layout). Letters show uppercase while Shift is on.
@@ -102,8 +112,8 @@ public struct KeySpec: Equatable {
                        .key(mapping.code, adding: mapping.shift ? .shift : []), width: width, isCharacter: true)
     }
 
-    public static func named(_ label: String, _ code: UInt16, width: Double = 1) -> KeySpec {
-        KeySpec(label, .key(code, adding: []), width: width)
+    public static func named(_ label: String, _ code: UInt16, width: Double = 1, half: Half = .full) -> KeySpec {
+        KeySpec(label, .key(code, adding: []), width: width, half: half)
     }
 
     public static func spacer(_ width: Double) -> KeySpec {
@@ -111,39 +121,40 @@ public struct KeySpec: Equatable {
     }
 }
 
-/// A compact US layout sized for half of a phone screen: a slim strip of navigation keys, then
-/// three character rows and a bottom row, each 10 units wide. Numbers and symbols live on their
-/// own layers so the letter keys can be large.
+/// A compact US layout for the laptop deck: three character rows and a bottom row that ends
+/// with the arrow keys, each 10 units wide. Numbers and symbols live on their own layers. esc and
+/// tab are on the deck's button row (`DeckButton`), not here.
 public enum KeyboardLayout {
     public static let rowUnits = 10.0
 
-    /// The first row of every layer; drawn shorter than the rest.
-    public static let strip: [KeySpec] = [
-        .named("esc", MacKey.escape, width: 1.5),
-        .named("⇥", MacKey.tab, width: 1.5),
-        .named("←", MacKey.leftArrow), .named("↑", MacKey.upArrow),
-        .named("↓", MacKey.downArrow), .named("→", MacKey.rightArrow),
-        KeySpec("Trackpad", .trackpad, width: 3),
-    ]
+    /// How many units a row takes across. The lower key of a stacked pair shares the column of
+    /// the upper key before it, so it adds nothing.
+    public static func units(of row: [KeySpec]) -> Double {
+        row.reduce(0) { $0 + ($1.half == .bottom ? 0 : $1.width) }
+    }
 
     private static func characters(_ string: String) -> [KeySpec] {
         string.map { KeySpec.character($0) }
     }
 
     private static func bottomRow(switchTo layer: KeyboardLayer, label: String) -> [KeySpec] {
-        [KeySpec(label, .layer(layer), width: 1.25),
-         KeySpec("⌃", .modifier(.control)),
-         KeySpec("⌥", .modifier(.option)),
-         KeySpec("⌘", .modifier(.command), width: 1.25),
-         KeySpec("space", .space, width: 3.5),
-         .named("⏎", MacKey.returnKey, width: 2)]
+        [KeySpec(label, .layer(layer), width: 1.1),
+         KeySpec("⌃", .modifier(.control), width: 0.85),
+         KeySpec("⌥", .modifier(.option), width: 0.85),
+         KeySpec("⌘", .modifier(.command), width: 0.95),
+         KeySpec("space", .space, width: 2.9),
+         .named("⏎", MacKey.returnKey, width: 1.35),
+         .named("←", MacKey.leftArrow, width: 0.65),
+         // ↑ sits above ↓ in one column.
+         .named("↑", MacKey.upArrow, width: 0.7, half: .top),
+         .named("↓", MacKey.downArrow, width: 0.7, half: .bottom),
+         .named("→", MacKey.rightArrow, width: 0.65)]
     }
 
     public static func rows(for layer: KeyboardLayer) -> [[KeySpec]] {
         switch layer {
         case .letters:
             return [
-                strip,
                 characters("qwertyuiop"),
                 [.spacer(0.5)] + characters("asdfghjkl") + [.spacer(0.5)],
                 [KeySpec("⇧", .modifier(.shift), width: 1.5)] + characters("zxcvbnm") + [.named("⌫", MacKey.delete, width: 1.5)],
@@ -151,7 +162,6 @@ public enum KeyboardLayout {
             ]
         case .numbers:
             return [
-                strip,
                 characters("1234567890"),
                 characters("-/:;()$&@\""),
                 [KeySpec("#+=", .layer(.symbols), width: 1.5)] + characters(".,?!'`~") + [.named("⌫", MacKey.delete, width: 1.5)],
@@ -159,7 +169,6 @@ public enum KeyboardLayout {
             ]
         case .symbols:
             return [
-                strip,
                 characters("[]{}#%^*+="),
                 characters("_\\|<>~`'\":"),
                 [KeySpec("123", .layer(.numbers), width: 1.5)] + characters(".,?!&@$") + [.named("⌫", MacKey.delete, width: 1.5)],

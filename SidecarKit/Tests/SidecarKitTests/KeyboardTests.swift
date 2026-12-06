@@ -31,12 +31,58 @@ final class KeyboardTests: XCTestCase {
         }
     }
 
-    func testEveryRowFillsTheWidth() {
-        for layer in [KeyboardLayer.letters, .numbers, .symbols] {
-            for (index, row) in KeyboardLayout.rows(for: layer).enumerated() {
-                XCTAssertEqual(row.reduce(0) { $0 + $1.width }, KeyboardLayout.rowUnits, accuracy: 0.001, "\(layer) row \(index)")
+    private let layers = [KeyboardLayer.letters, .numbers, .symbols]
+
+    /// E01-REQ-04: four rows in every layer, each 10 units across.
+    func testEveryLayerHasFourRowsThatFillTheWidth() {
+        for layer in layers {
+            let rows = KeyboardLayout.rows(for: layer)
+            XCTAssertEqual(rows.count, 4, "\(layer)")
+            for (index, row) in rows.enumerated() {
+                XCTAssertEqual(KeyboardLayout.units(of: row), KeyboardLayout.rowUnits, accuracy: 0.001, "\(layer) row \(index)")
             }
         }
+    }
+
+    /// E01-REQ-04: the "Trackpad" key, esc and tab are gone from the keyboard.
+    func testNoLayerHasATrackpadEscOrTabKey() {
+        for layer in layers {
+            let labels = KeyboardLayout.rows(for: layer).joined().map(\.label)
+            for gone in ["Trackpad", "esc", "⇥"] {
+                XCTAssertFalse(labels.contains(gone), "\(layer) still has \(gone)")
+            }
+        }
+    }
+
+    /// E01-REQ-04: the bottom row ends ← ↑ ↓ →, with ↑ above ↓ in one 0.7-unit column.
+    func testTheBottomRowEndsWithTheArrowsAndStacksUpOverDown() throws {
+        for layer in layers {
+            let bottom = try XCTUnwrap(KeyboardLayout.rows(for: layer).last)
+            let arrows = Array(bottom.suffix(4))
+            XCTAssertEqual(arrows.map(\.label), ["←", "↑", "↓", "→"], "\(layer)")
+            XCTAssertEqual(arrows.map(\.action), [.key(MacKey.leftArrow, adding: []), .key(MacKey.upArrow, adding: []),
+                                                  .key(MacKey.downArrow, adding: []), .key(MacKey.rightArrow, adding: [])])
+            XCTAssertEqual(arrows.map(\.half), [.full, .top, .bottom, .full], "\(layer)")
+            XCTAssertEqual(arrows.map(\.width), [0.65, 0.7, 0.7, 0.65], "\(layer)")
+        }
+    }
+
+    /// The widths EXPERIENCE.md gives for the bottom row, and only the arrows are stacked.
+    func testTheBottomRowUsesTheDesignWidths() throws {
+        let bottom = try XCTUnwrap(KeyboardLayout.rows(for: .letters).last)
+        XCTAssertEqual(bottom.map(\.label), ["123", "⌃", "⌥", "⌘", "space", "⏎", "←", "↑", "↓", "→"])
+        XCTAssertEqual(bottom.map(\.width), [1.1, 0.85, 0.85, 0.95, 2.9, 1.35, 0.65, 0.7, 0.7, 0.65])
+        for layer in layers {
+            let stacked = KeyboardLayout.rows(for: layer).joined().filter { $0.half != .full }
+            XCTAssertEqual(stacked.map(\.label), ["↑", "↓"], "\(layer)")
+        }
+    }
+
+    /// A lower key takes no room of its own; a row without a stacked pair just adds up.
+    func testUnitsCountsAStackedPairOnce() {
+        XCTAssertEqual(KeyboardLayout.units(of: [.named("a", 0, width: 2), .named("b", 0, width: 0.7, half: .top),
+                                                 .named("c", 0, width: 0.7, half: .bottom)]), 2.7, accuracy: 0.001)
+        XCTAssertEqual(KeyboardLayout.units(of: []), 0)
     }
 
     func testCharactersUseUSKeys() {

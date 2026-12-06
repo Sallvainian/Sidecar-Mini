@@ -1,0 +1,107 @@
+import Foundation
+import Network
+
+/// Folds and turns the iPhone Duo simulator from a test, through AXe.
+///
+/// AXe runs on the Mac and a test runs inside the simulator, so the test cannot start it. The two
+/// take turns through `PhoneSimTests/fold-helper.py`, which must be running on the Mac: the test
+/// sends it one line over the Mac's loopback address (which the simulator shares), the helper
+/// runs the matching AXe command, and the test waits for the one-line answer. With no helper
+/// running every call throws, which fails the test: a skip would hide a fold the app missed.
+///
+/// The connection uses the Network framework, so App Transport Security does not apply.
+enum FoldHelper {
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// The same number as `DEFAULT_PORT` in fold-helper.py.
+    static let port: UInt16 = 52031
+
+    /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled.
+    static func setHinge(_ angle: String) throws {
+        try ask("hinge \(angle)")
+    }
+
+    static func setHinge(_ degrees: Double) throws {
+        try setHinge(String(Int(degrees.rounded())))
+    }
+
+    /// "left" or "right". Returns when the screen has reached the new orientation.
+    static func rotate(_ direction: String) throws {
+        try ask("rotate \(direction)")
+    }
+
+    /// Has AXe save a picture of the simulator's screen on the Mac, in the helper's screenshot
+    /// folder, and returns where. A picture taken by the test itself comes out black on the
+    /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens.
+    @discardableResult
+    static func screenshot(_ name: String) throws -> String {
+        try ask("screenshot \(name)")
+    }
+
+    /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).
+    static func orientation() throws -> String {
+        let reply = try ask("displays")
+        guard let json = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any],
+              let panel = json["activePanel"] as? [String: Any],
+              let orientation = panel["currentOrientation"] as? String else {
+            throw Failure(description: "axe displays named no orientation: \(reply.prefix(300))")
+        }
+        return orientation
+    }
+
+    /// Sends one line and waits for the helper's one-line answer. Returns what follows "ok".
+    @discardableResult
+    static func ask(_ line: String, timeout: TimeInterval = 45) throws -> String {
+        let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let lock = NSLock()
+        let done = DispatchSemaphore(value: 0)
+        var outcome: Result<String, Failure>?
+        func finish(_ result: Result<String, Failure>) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard outcome == nil else { return }
+            outcome = result
+            done.signal()
+        }
+        let missing = "the fold helper is not running on the Mac (start PhoneSimTests/fold-helper.py --udid <UDID>)"
+
+        var buffer = Data()
+        func receive() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
+                if let data { buffer.append(data) }
+                if let end = buffer.firstIndex(of: 0x0A) {
+                    finish(.success(String(decoding: buffer[..<end], as: UTF8.self)))
+                } else if isComplete || error != nil {
+                    finish(.failure(Failure(description: "the fold helper closed the connection without an answer to \"\(line)\"")))
+                } else {
+                    receive()
+                }
+            }
+        }
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                connection.send(content: Data((line + "\n").utf8), completion: .contentProcessed { _ in })
+                receive()
+            case .waiting(let error), .failed(let error):
+                finish(.failure(Failure(description: "\(missing): \(error)")))
+            default:
+                break
+            }
+        }
+        connection.start(queue: DispatchQueue(label: "simulator-check.fold-helper"))
+        defer { connection.cancel() }
+        guard done.wait(timeout: .now() + timeout) == .success else {
+            throw Failure(description: "the fold helper did not answer \"\(line)\" within \(Int(timeout)) s")
+        }
+        lock.lock()
+        let result = outcome
+        lock.unlock()
+        let reply = try result!.get()
+        if reply == "ok" { return "" }
+        if reply.hasPrefix("ok ") { return String(reply.dropFirst(3)) }
+        throw Failure(description: "AXe could not do \"\(line)\": \(reply)")
+    }
+}
