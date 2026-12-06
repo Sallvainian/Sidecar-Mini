@@ -5,13 +5,18 @@ import XCTest
 /// Each method is one phase. `run.py` starts them one at a time and checks in between what the
 /// Mac received, so these are not independent tests: the app is left running and the session
 /// carries over from one phase to the next. Run them through `run.py`, not from Xcode.
+///
+/// No test can bend the phone, so the phases that need the laptop deck turn Laptop layout "On"
+/// (`test04_showLayoutA`) and `test04g_restoreLaptopLayout` puts the old choice back.
 final class DeviceCheckUITests: XCTestCase {
     private let app = XCUIApplication()
 
     /// The Mac's name as the phone's list shows it; `run.py` passes it in.
     private var macName: String { ProcessInfo.processInfo.environment["MAC_NAME"] ?? "" }
-    /// On screen only while a picture is streaming, so it doubles as "the session is live".
+    /// The floating … button on the picture. It shows only while no deck does.
     private var showControls: XCUIElement { app.buttons["Show controls"] }
+    /// The deck's More button, which replaces the floating … while the deck shows.
+    private var deckMore: XCUIElement { element("deck-more") }
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
 
     /// `run.py` starts the app before the first phase. An app that a test launches is closed
@@ -25,7 +30,7 @@ final class DeviceCheckUITests: XCTestCase {
     // MARK: - Phases
 
     func test01_connectOverWiFi() {
-        if showControls.waitForExistence(timeout: 3) { disconnect() }
+        if waitForSession(3) { disconnect() }
         XCTAssertTrue(macList.waitForExistence(timeout: 10), "the phone app did not show its list of Macs")
         let mac = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", macName)).firstMatch
         XCTAssertTrue(mac.waitForExistence(timeout: 20), "\(macName) is not in the list of Macs")
@@ -35,7 +40,7 @@ final class DeviceCheckUITests: XCTestCase {
             let text = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
             XCTFail("the phone refused to connect: \(text)")
         }
-        XCTAssertTrue(showControls.waitForExistence(timeout: 20), "no picture appeared after tapping the Mac")
+        XCTAssertTrue(waitForSession(20), "no picture appeared after tapping the Mac")
         attachScreenshot("connected")
     }
 
@@ -57,31 +62,163 @@ final class DeviceCheckUITests: XCTestCase {
         sleep(1)
     }
 
-    /// Types "hi" and ⌘C on the on-screen keyboard, then moves the cursor with the trackpad.
-    func test04_keyboardAndTrackpad() {
+    /// Turns Laptop layout on and checks layout A shows. Prints the Laptop layout choice from
+    /// before, which `run.py` hands to the restore phase. Types nothing, so it is safe to run
+    /// when the Mac cannot catch the phone's keys.
+    func test04_showLayoutA() {
         requireSession()
         let before = setLaptopLayout("On")
-        defer { setLaptopLayout(before) }
+        print("DEVICECHECK laptop-before=\(before)")
 
-        let h = element("key-h")
-        XCTAssertTrue(h.waitForExistence(timeout: 5), "the keyboard did not appear with Laptop layout on")
-        attachScreenshot("keyboard")
-        h.tap()
-        element("key-i").tap()
+        XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the keyboard did not appear with Laptop layout on")
+        XCTAssertTrue(deckMore.exists, "layout A's button row did not appear with Laptop layout on")
+        XCTAssertFalse(showControls.exists, "the floating … button stayed while the deck shows")
+        attachScreenshot("layout A")
+    }
+
+    /// Types "the quick brown fox" and ⌘C on layout A's keys.
+    func test04a_typeOnLayoutA() {
+        requireDeck()
+        for character in "the quick brown fox" {
+            element(character == " " ? "key-space" : "key-\(character)").tap()
+        }
         element("key-⌘").tap()
         element("key-c").tap()
         sleep(1)
+    }
 
-        element("key-Trackpad").tap()
+    /// ⌘ then tab, a plain key after it, then esc held for a second. `run.py` checks that tab
+    /// arrived with ⌘ alone, the next key without it, and esc about 14 times.
+    func test04b_commandTabAndHeldEsc() {
+        requireDeck()
+        element("key-⌘").tap()
+        element("key-⇥").tap()
+        element("key-a").tap()
+        sleep(1)
+        element("key-esc").press(forDuration: 1.0)
+        sleep(1)
+    }
+
+    /// The Keyboard button's big trackpad: a slide to the right, one tap on Click, and back.
+    func test04c_bigTrackpadAndClick() {
+        requireDeck()
+        let keyboardButton = element("deck-keyboard")
+        keyboardButton.tap()
+        let click = app.buttons["Click"]
+        XCTAssertTrue(click.waitForExistence(timeout: 5), "the Keyboard button did not show the big trackpad")
+        XCTAssertTrue(app.buttons["Right-click"].exists, "the big trackpad has no Right-click button")
+        XCTAssertTrue(keyboardButton.isSelected, "the Keyboard button does not report on")
+        attachScreenshot("big trackpad")
         let pad = element("trackpad-pad")
-        XCTAssertTrue(pad.waitForExistence(timeout: 5), "the Trackpad key did not show the trackpad")
-        attachScreenshot("trackpad")
         pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
                    withVelocity: .slow, thenHoldForDuration: 0.1)
         sleep(1)
-        app.buttons["Keyboard"].tap()
-        XCTAssertTrue(h.waitForExistence(timeout: 5), "the Keyboard button did not bring the keyboard back")
+        click.tap()
+        sleep(1)
+        keyboardButton.tap()
+        XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the Keyboard button did not bring the keys back")
+        XCTAssertFalse(click.exists, "Click stayed with the keys showing")
+    }
+
+    /// More, then "Connection and screen": today's controls, with Laptop layout and Disconnect.
+    func test04d_moreThenConnectionAndScreen() {
+        requireDeck()
+        deckMore.tap()
+        XCTAssertTrue(app.staticTexts["Layout"].waitForExistence(timeout: 5), "More did not open its panel")
+        XCTAssertTrue(app.buttons["layout-a"].isSelected, "layout A is not marked as the current layout")
+        attachScreenshot("More panel")
+        app.buttons["Connection and screen"].tap()
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["On"].isSelected, "the controls do not show Laptop layout On")
+        attachScreenshot("controls from More")
+        app.buttons["Hide"].tap()
+        XCTAssertTrue(waitForSession(5), "the controls did not close")
+    }
+
+    /// One tap on Emoji. `run.py` checks that control-command-space arrived and that the Mac's
+    /// emoji picker opened.
+    func test04e_emoji() {
+        requireDeck()
+        let emoji = element("deck-emoji")
+        XCTAssertTrue(emoji.isEnabled, "Emoji is drawn off")
+        emoji.tap()
+        sleep(3)
+    }
+
+    /// Measures layout A against EXPERIENCE.md, "Sizes on the iPhone Duo", within 1 pt, and
+    /// keeps a screenshot as a record. If the phone keeps more than 16 pt free at the bottom,
+    /// only the trackpad may be shorter, by the difference.
+    func test04f_sizes() {
+        requireDeck()
+        XCTAssertTrue(element("key-q").waitForExistence(timeout: 5), "the keys are hidden")
+        attachScreenshot("layout A sizes")
+        var wrong: [String] = []
+        func check(_ name: String, _ found: CGFloat, _ expected: CGFloat) {
+            print(String(format: "DEVICECHECK size %@: %.1f (design %.1f)", name, found, expected))
+            if abs(found - expected) > 1 { wrong.append(String(format: "%@ is %.1f, the design says %.1f", name, found, expected)) }
+        }
+        let window = app.windows.firstMatch.frame
+        check("screen width", window.width, 669)
+        check("screen height", window.height, 951)
+        let fold = window.height / 2
+
+        // The button row: 40 pt tall, 6 pt under the fold line, slots 40·40·40·50·50·217·40·40·40·40·40.
+        let row = ["deck-apps", "deck-mic", "deck-keyboard", "key-esc", "key-⇥",
+                   "deck-emoji", "deck-displays", "deck-zoom", "deck-extra", "deck-more"]
+        let widths: [CGFloat] = [40, 40, 40, 50, 50, 40, 40, 40, 40, 40]
+        var x: CGFloat = 16
+        for (index, identifier) in row.enumerated() {
+            if index == 5 { x += 217 }
+            let frame = element(identifier).frame
+            check("\(identifier) left edge", frame.minX, x)
+            check("\(identifier) width", frame.width, widths[index])
+            check("\(identifier) top", frame.minY, fold + 6)
+            check("\(identifier) height", frame.height, 40)
+            x += widths[index]
+        }
+        check("button row right edge", x, window.width - 16)
+        check("desktop space", element("deck-emoji").frame.minX - element("key-⇥").frame.maxX, 217)
+
+        // The keyboard: four rows of 38 with 6-pt gaps, 52 pt under the fold line.
+        for (index, key) in ["key-q", "key-a", "key-z", "key-space"].enumerated() {
+            let frame = element(key).frame
+            check("keyboard row \(index + 1) top", frame.minY, fold + 52 + CGFloat(index) * 44)
+            check("keyboard row \(index + 1) height", frame.height, 38)
+        }
+        let q = element("key-q").frame
+        check("letter key width", q.width, 58)
+        check("first key left edge", q.minX, 22)
+        check("last key right edge", element("key-p").frame.maxX, window.width - 22)
+        let up = element("key-↑").frame, down = element("key-↓").frame
+        check("↑ and ↓ column", down.minX, up.minX)
+        if up.maxY >= down.minY { wrong.append("↑ is not above ↓") }
+
+        // The small trackpad: 625 wide, 8 pt under the keys, down to 16 pt from the bottom.
+        let pad = element("trackpad-pad").frame
+        check("trackpad left edge", pad.minX, 22)
+        check("trackpad width", pad.width, 625)
+        check("trackpad top", pad.minY, fold + 230)
+        let kept = window.height - pad.maxY
+        print(String(format: "DEVICECHECK bottom margin: %.1f (design 16.0)", kept))
+        if kept > 17 {
+            // More room kept at the bottom than the design assumed: only the trackpad gives way.
+            print(String(format: "DEVICECHECK the phone keeps %.1f pt free at the bottom, so the trackpad is %.1f pt shorter", kept, kept - 16))
+            check("trackpad height", pad.height, 229.5 - (kept - 16))
+            if kept > 50 { wrong.append(String(format: "the trackpad stops %.1f pt above the bottom", kept)) }
+        } else {
+            check("trackpad height", pad.height, 229.5)
+            check("trackpad bottom margin", kept, 16)
+        }
+        if app.buttons["Click"].exists { wrong.append("the small trackpad has a Click button") }
+        XCTAssertTrue(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
+    /// Puts Laptop layout back to what it was before `test04_showLayoutA`.
+    func test04g_restoreLaptopLayout() {
+        requireSession()
+        let wanted = ProcessInfo.processInfo.environment["LAPTOP_LAYOUT"] ?? ""
+        setLaptopLayout(["Auto", "On", "Off"].contains(wanted) ? wanted : "Auto")
     }
 
     func test05_background() {
@@ -89,8 +226,7 @@ final class DeviceCheckUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(60)
         app.activate()
-        XCTAssertTrue(showControls.waitForExistence(timeout: 10),
-                      "the session did not survive a minute with the app off screen")
+        XCTAssertTrue(waitForSession(10), "the session did not survive a minute with the app off screen")
     }
 
     /// Only checks the session is still there; `run.py` uses it after doing something on the Mac.
@@ -106,22 +242,52 @@ final class DeviceCheckUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// A picture is streaming when the floating … button shows, or, with the deck up, when the
+    /// deck's More button shows and the controls panel (which covers a session that is not
+    /// streaming) does not.
+    private var isStreaming: Bool {
+        showControls.exists || (deckMore.exists && !app.buttons["Disconnect"].exists)
+    }
+
+    private func waitForSession(_ seconds: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !isStreaming, Date() < deadline { usleep(200_000) }
+        return isStreaming
+    }
+
     private func requireSession() {
-        XCTAssertTrue(showControls.waitForExistence(timeout: 10), "no session is streaming")
+        XCTAssertTrue(waitForSession(10), "no session is streaming")
+    }
+
+    private func requireDeck() {
+        requireSession()
+        XCTAssertTrue(deckMore.exists, "the laptop deck is not showing (Laptop layout should be On from the typing phase)")
+    }
+
+    /// Opens today's controls panel: with the floating … button, or, while the deck shows,
+    /// through More and "Connection and screen".
+    private func openControls() {
+        if deckMore.exists {
+            deckMore.tap()
+            let row = app.buttons["Connection and screen"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "More did not open its panel")
+            row.tap()
+        } else {
+            showControls.tap()
+        }
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
     }
 
     private func disconnect() {
-        showControls.tap()
-        let button = app.buttons["Disconnect"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "the controls did not open")
-        button.tap()
+        openControls()
+        app.buttons["Disconnect"].tap()
         XCTAssertTrue(macList.waitForExistence(timeout: 10), "Disconnect did not return to the list of Macs")
     }
 
     /// Chooses a Laptop layout setting and returns the one that was chosen before.
     @discardableResult
     private func setLaptopLayout(_ setting: String) -> String {
-        showControls.tap()
+        openControls()
         let choices = app.segmentedControls.firstMatch.buttons
         XCTAssertTrue(choices[setting].waitForExistence(timeout: 5), "the controls have no Laptop layout choice \(setting)")
         let before = choices.allElementsBoundByIndex.first { $0.isSelected }?.label ?? "Auto"

@@ -2,11 +2,21 @@ import SidecarKit
 import UIKit
 
 /// A laptop-style trackpad: one finger moves the cursor, tap clicks, two-finger tap right-clicks,
-/// two-finger drag scrolls, and tap-then-drag drags. Two click buttons along the bottom let you
-/// hold a button with one finger and move with another.
+/// two-finger drag scrolls, and tap-then-drag drags. The big trackpad (keys hidden) adds two click
+/// buttons along the bottom, to hold a button with one finger and move with another.
 final class TrackpadUIView: UIView {
     var onPointer: ((RelativePointerEvent) -> Void)?
     var onScroll: ((ScrollEvent) -> Void)?
+    /// Off: the pad fills the height (the small trackpad under the keys). On: Click and
+    /// Right-click sit below the pad (the big trackpad).
+    var showsButtons = false {
+        didSet {
+            guard showsButtons != oldValue else { return }
+            leftButton.isHidden = !showsButtons
+            rightButton.isHidden = !showsButtons
+            setNeedsLayout()
+        }
+    }
     let modifiers: ModifierState
 
     private let pad = UIView()
@@ -38,6 +48,7 @@ final class TrackpadUIView: UIView {
                 self.onPointer?(RelativePointerEvent(kind: isDown ? .down : .up, button: button, modifiers: self.modifiers.active))
                 if !isDown { self.modifiers.consume() }
             }
+            button.isHidden = !showsButtons
             addSubview(button)
         }
         installGestures()
@@ -48,12 +59,19 @@ final class TrackpadUIView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let gap: CGFloat = 6
-        let buttonHeight = min(56, bounds.height * 0.18)
-        pad.frame = CGRect(x: gap, y: gap, width: bounds.width - gap * 2, height: bounds.height - buttonHeight - gap * 3)
-        let half = (bounds.width - gap * 3) / 2
-        leftButton.frame = CGRect(x: gap, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
-        rightButton.frame = CGRect(x: gap * 2 + half, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
+        // The same sums as `DeckLayoutA.frames`, which the tests compare with the design.
+        let inset = DeckLayoutA.trackpadInset
+        let width = max(0, bounds.width - inset * 2)
+        guard showsButtons else {
+            pad.frame = CGRect(x: inset, y: 0, width: width, height: bounds.height)
+            return
+        }
+        let gap = DeckLayoutA.clickButtonGap
+        let buttonHeight = DeckLayoutA.clickButtonHeight
+        pad.frame = CGRect(x: inset, y: 0, width: width, height: max(0, bounds.height - buttonHeight - gap))
+        let half = max(0, (bounds.width - inset * 3) / 2)
+        leftButton.frame = CGRect(x: inset, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
+        rightButton.frame = CGRect(x: inset * 2 + half, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
     }
 
     private func installGestures() {
@@ -137,6 +155,10 @@ private final class ClickButtonView: UIView {
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.textAlignment = .center
         addSubview(label)
+        // Lets VoiceOver and the checks find the button by its name.
+        isAccessibilityElement = true
+        accessibilityLabel = title
+        accessibilityTraits = .button
     }
 
     @available(*, unavailable)

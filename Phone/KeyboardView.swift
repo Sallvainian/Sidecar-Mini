@@ -7,8 +7,11 @@ import UIKit
 final class KeyboardUIView: UIView {
     var onKey: ((KeyEvent) -> Void)?
     var onPointer: ((RelativePointerEvent) -> Void)?
-    var onShowTrackpad: (() -> Void)?
     let modifiers: ModifierState
+
+    /// Room above and below the keys that still belongs to them: half the gap to the button row
+    /// above and half the gap to the trackpad below.
+    static let touchMargin = UIEdgeInsets(top: 3, left: 0, bottom: 4, right: 0)
 
     private struct TouchState {
         let cap: KeyCapView
@@ -61,18 +64,30 @@ final class KeyboardUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let gap: CGFloat = 6
-        // The navigation strip is shorter than the character rows.
-        let weights = rows.indices.map { $0 == 0 ? 0.7 : 1.0 }
-        let unitHeight = (bounds.height - gap * CGFloat(rows.count + 1)) / CGFloat(weights.reduce(0, +))
+        // Equal rows with gaps only between them. The view is taller than the keys by
+        // `touchMargin`, so a touch in the gap above the top row or below the bottom row still
+        // reaches the nearest key.
+        let keys = bounds.inset(by: Self.touchMargin)
+        let height = rows.isEmpty ? 0 : (keys.height - gap * CGFloat(rows.count - 1)) / CGFloat(rows.count)
+        // Two keys stacked in one column (↑ over ↓) are each a little under half a row.
+        let halfHeight = max(0, (height - 4) / 2)
         let unitWidth = (bounds.width - gap) / KeyboardLayout.rowUnits
-        var y = gap
-        for (index, row) in rows.enumerated() {
-            let height = unitHeight * CGFloat(weights[index])
+        var y = keys.minY
+        for row in rows {
             var x = gap / 2
             for cap in row {
                 let width = unitWidth * CGFloat(cap.spec.width)
-                cap.frame = CGRect(x: x + gap / 2, y: y, width: width - gap, height: height)
-                x += width
+                switch cap.spec.half {
+                case .full:
+                    cap.frame = CGRect(x: x + gap / 2, y: y, width: width - gap, height: height)
+                    x += width
+                case .top:
+                    // The key below it shares this column, so the column is not used up yet.
+                    cap.frame = CGRect(x: x + gap / 2, y: y, width: width - gap, height: halfHeight)
+                case .bottom:
+                    cap.frame = CGRect(x: x + gap / 2, y: y + height - halfHeight, width: width - gap, height: halfHeight)
+                    x += width
+                }
             }
             y += height + gap
         }
@@ -104,7 +119,7 @@ final class KeyboardUIView: UIView {
                 state.timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.beginTrackpad(id) }
                 }
-            case .layer, .trackpad, .spacer:
+            case .layer, .spacer:
                 break
             }
             self.touches[id] = state
@@ -159,8 +174,6 @@ final class KeyboardUIView: UIView {
                 }
             case .layer(let layer):
                 if !cancelled { showLayer(layer) }
-            case .trackpad:
-                if !cancelled { onShowTrackpad?() }
             case .spacer:
                 break
             }
@@ -259,9 +272,11 @@ final class KeyCapView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = bounds.insetBy(dx: 4, dy: 2)
-        let size = spec.isCharacter ? bounds.height * 0.45 : bounds.height * 0.34
-        label.font = .systemFont(ofSize: min(size, 28), weight: spec.isCharacter ? .regular : .medium)
+        label.frame = bounds.insetBy(dx: 4, dy: spec.half == .full ? 2 : 0)
+        // Half-height keys (↑ and ↓) size their label as if they filled the row, then fit their own height.
+        let rowHeight = spec.half == .full ? bounds.height : bounds.height * 2 + 4
+        let size = spec.isCharacter ? min(rowHeight * 0.5, 22) : min(max(rowHeight * 0.4, 15), 18)
+        label.font = .systemFont(ofSize: min(size, bounds.height * 0.8), weight: spec.isCharacter ? .regular : .medium)
         lockIndicator.frame = CGRect(x: bounds.midX - 8, y: bounds.maxY - 7, width: 16, height: 3)
     }
 

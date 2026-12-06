@@ -61,7 +61,8 @@ jobs:
   simulator:
     name: Phone app in the iPhone Duo simulator
     # The phone app's side of the device checklist, against a stand-in Mac: connecting, tap and
-    # drag, keyboard and trackpad, Disconnect, the background, a stranger without the key, the
+    # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the buttons not
+    # built yet, the More panel), Disconnect, the background, a stranger without the key, the
     # "update this device" message, and folding (PhoneSimTests/). The Mac's side and the USB
     # cable still need the real devices.
     runs-on: xcode-27
@@ -79,6 +80,10 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
+
+      # AXe moves the simulator's hinge and turns it for the fold test.
+      - name: Install AXe
+        run: brew install cameroncooke/axe/axe
 
       - name: Start the iPhone Duo simulator
         run: |
@@ -108,17 +113,29 @@ jobs:
       # No automatic rerun of failed tests: a rerun would hide a bug that fails only sometimes.
       # "test", not "test-without-building": the latter printed no test results at all
       # (2026-12-05). The build above is reused, so nothing is compiled again.
+      #
+      # The fold helper is started first, in this same step so it lives as long as the tests:
+      # a test runs inside the simulator and cannot start AXe on the Mac, so it asks the helper
+      # to (PhoneSimTests/FoldHelper.swift). Without it the fold test fails.
       - name: Run the simulator check
-        run: >
-          xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck
-          -destination "id=$SIM_UDID" -derivedDataPath build/dd
-          CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER=
-          -collect-test-diagnostics never -resultBundlePath build/check.xcresult
-          test
+        run: |
+          python3 PhoneSimTests/fold-helper.py --udid "$SIM_UDID" --screenshots build/screenshots > build/fold-helper.log 2>&1 &
+          helper=$!
+          sleep 2
+          kill -0 "$helper" || { echo "The fold helper did not start:"; cat build/fold-helper.log; exit 1; }
+          status=0
+          xcodebuild -project SidecarMini.xcodeproj -scheme SimulatorCheck \
+            -destination "id=$SIM_UDID" -derivedDataPath build/dd \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= \
+            -collect-test-diagnostics never -resultBundlePath build/check.xcresult \
+            test || status=$?
+          kill "$helper" || true
+          exit "$status"
 
       - name: Summarise the results
         if: always()
         run: |
+          echo "What the fold helper ran:"; cut -c1-200 build/fold-helper.log 2>/dev/null || echo "(no log)"
           [ -d build/check.xcresult ] || { echo "No results file: the tests did not start."; exit 0; }
           xcrun xcresulttool get test-results tests --path build/check.xcresult \
             | python3 -c "
@@ -136,12 +153,14 @@ jobs:
               walk(node)
           "
 
-      # Screenshots and logs, kept for a week.
+      # The results file and the pictures of the laptop deck that AXe took, kept for a week.
       - name: Keep the results file
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: simulator-check-results
-          path: build/check.xcresult
+          path: |
+            build/check.xcresult
+            build/screenshots
           retention-days: 7
           if-no-files-found: ignore

@@ -1,0 +1,16 @@
+{
+  "actions": [
+    "Unlock the iPhone Duo named \"Figure it Out\", open it out flat and hold or stand it upright with the fold running across the middle, unplug its cable, and keep it on the same Wi-Fi as the Mac with the Sidecar Mini app open on the Mac.",
+    "Allow the terminal you will use under System Settings > Privacy & Security > Accessibility, so the check can catch the phone's keys and clicks.",
+    "From a checkout that has this ticket's commit, run: xcodegen generate && python3 DeviceCheck/run.py --device \"Figure it Out\" and confirm every step, including A1 to A5, reads PASS.",
+    "If step A4 reports that no emoji picker opened, ask for Emoji to ship off: set DeckButton.emojiIsWired to false in SidecarKit/Sources/SidecarKit/DeckLayout.swift.",
+    "Push this work to GitHub and confirm the job \"Phone app in the iPhone Duo simulator\" passes; that is the simulator check the story names."
+  ],
+  "followup_review_recommended": true,
+  "parked_at": "2026-12-05",
+  "ref": "1.1",
+  "run_id": "20261205-203627-ee1b",
+  "source": "tickets",
+  "spec_file": "_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/tickets/story-type-and-point-on-layout-a-plan.md",
+  "story_key": "1.1"
+}

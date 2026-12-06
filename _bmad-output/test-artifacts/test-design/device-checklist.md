@@ -2,15 +2,15 @@
 
 This is the hands-on check that no automated test can do: it needs the real Mac, the real iPhone and a person. It is the test plan's row P1-002 (15 scenarios) plus the device scenarios of rows P1-003, P2-004 and P2-007, from `test-design-qa.md`.
 
-**Most of the phone's side runs on GitHub by itself.** The simulator check (`PhoneSimTests/`) runs on every change in the iPhone Duo simulator against a stand-in Mac: the phone's half of steps 2, 5, 6, 7, 8, 10, 11, 13a and 17, the phone's own listener for step 16, and the "update this device" message. It cannot see the Mac's side (the display, clicks landing, the picture), the USB cable or the real hinge sensor, so the steps below stay.
+**Most of the phone's side runs on GitHub by itself.** The simulator check (`PhoneSimTests/`) runs on every change in the iPhone Duo simulator against a stand-in Mac: the phone's half of steps 2, 5, 6, 7, 8, 10, 11, 13a and 17, the phone's own listener for step 16, the "update this device" message, and the laptop deck (layout A's button row, four-row keyboard, esc, tab, the Keyboard button's big trackpad, the buttons not built yet, the More panel and its sizes). It folds the simulator with AXe, a tool that runs on the Mac beside the simulator (`PhoneSimTests/fold-helper.py`). It cannot see the Mac's side (the display, clicks landing, the picture), the USB cable or the real hinge sensor, so the steps below stay.
 
-**Run the automated part first.** Steps 2, 7, 8, 10, 11, 13a (without the cable), 16 and 17 need no hands:
+**Run the automated part first.** Steps 2, 7, 8, 10, 11, 13a (without the cable), 16 and 17 need no hands, and neither do the laptop deck's steps A1 to A5 (tab with ⌘ and held esc, the Keyboard button's big trackpad and Click, More then "Connection and screen", Emoji, and the deck's sizes):
 
 ```bash
 python3 DeviceCheck/run.py --device "your iPhone's name"
 ```
 
-Have the Mac app open and the phone unlocked on the same Wi-Fi, cable unplugged. It takes about three minutes and prints Pass or Fail for each of those steps. The steps left for a person are 1, 3, 4, 5, 6, 9, 12, 13b, 14, 15 and 18, and the cable half of 13a: they need a cable plugged or pulled, the phone turned or folded, two fingers, the Mac's own menu, or a permission switched off. Do step 15 last: resetting the key stops both Wi-Fi and the cable until iCloud delivers the new key to the phone.
+Have the Mac app open and the phone unlocked, unfolded and upright on the same Wi-Fi, cable unplugged. It takes about six minutes and prints Pass or Fail for each of those steps. No test can bend the phone, so it sets "Laptop layout" to On for the deck's steps and puts the old setting back. The typing steps need the Accessibility permission for the terminal that runs it; without it they count as failed. The steps left for a person are 1, 3, 4, 5, 6, 9, 12, 13b, 14, 15 and 18, and the cable half of 13a: they need a cable plugged or pulled, the phone turned or folded, two fingers, the Mac's own menu, or a permission switched off. Do step 15 last: resetting the key stops both Wi-Fi and the cable until iCloud delivers the new key to the phone.
 
 **How to use it:** copy this file to `device-checklist-YYYY-MM-DD.md`, write Pass or Fail (and what you saw) in the Result column, and keep the copy. One filled-in copy per release is the evidence the plan asks for.
 
@@ -23,7 +23,7 @@ Have the Mac app open and the phone unlocked on the same Wi-Fi, cable unplugged.
 - [ ] Both devices use the same Apple Account with iCloud Keychain on, and are on the same Wi-Fi.
 - macOS version: ______ iOS version: ______ iPhone model: ______ Date: ______
 
-"Mac menu" below means the Sidecar Mini icon in the Mac's menu bar. "Phone controls" means the panel in the phone app with "Laptop layout" and "Disconnect"; while a picture is showing, a three-finger tap shows or hides it.
+"Mac menu" below means the Sidecar Mini icon in the Mac's menu bar. "Phone controls" means the panel in the phone app with "Laptop layout" and "Disconnect"; while a picture is showing, a three-finger tap shows or hides it. In the laptop layout the round "…" button on the picture is hidden: tap the "…" button at the right end of the row above the keyboard, then "Connection and screen".
 
 ## Connecting
 
@@ -39,7 +39,7 @@ Have the Mac app open and the phone unlocked on the same Wi-Fi, cable unplugged.
 | - | ------- | -------------- | ------ |
 | 4 | During a session, turn the phone sideways and back. | The picture refits to the new shape and the session carries on. (The plan also expects the Mac's log to say "resized in place"; the command to watch for it is below the table.) | |
 | 5 | Fold the phone, then unfold it. | The picture refits to the screen now in use. | |
-| 6 | Set "Laptop layout" to Auto in the phone controls. Hold the phone upright and bend it to about a right angle, like a small laptop. | The screen splits: the Mac's picture on the upper half, a keyboard on the lower half. Flattening it brings back the full picture. | |
+| 6 | Set "Laptop layout" to Auto in the phone controls. Hold the phone upright and bend it to about a right angle, like a small laptop. | The screen splits: the Mac's picture on the upper half; on the lower half a row of buttons, a four-row keyboard and a small trackpad. Flattening it brings back the full picture. | |
 
 To watch the Mac's log for step 4, run this in Terminal before turning the phone:
 
@@ -55,7 +55,7 @@ log stream --predicate 'eventMessage CONTAINS "resized in place"'
 | 8 | Put a finger on a window's title bar and drag. | The window moves with your finger and stops when you lift it. | |
 | 9 | Drag with two fingers over a long page, then tap once with two fingers. | The page scrolls. The two-finger tap opens the right-click menu. | |
 | 10 | In the laptop layout, type a few words into a text field with the on-screen keyboard. Select them and press ⌘ then C. | The words appear on the Mac. Pasting somewhere else shows they were copied. | |
-| 11 | Press the "Trackpad" key on the on-screen keyboard and move a finger on the trackpad. | The Mac's own cursor moves, and it can cross from the phone's display onto the Mac's other screen. The "Keyboard" button brings the keyboard back. | |
+| 11 | Move a finger on the small trackpad under the keys. Then tap the keyboard button in the row above the keys (third from the left) and move a finger on the big trackpad. | The Mac's own cursor moves, and it can cross from the phone's display onto the Mac's other screen. The keyboard button hides the keys for a big trackpad with "Click" and "Right-click", and turns blue; tapping it again brings the keys back. | |
 
 ## Display mode
 

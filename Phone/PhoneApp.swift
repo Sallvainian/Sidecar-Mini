@@ -62,6 +62,13 @@ final class PhoneModel: ObservableObject {
            let key = try? JSONDecoder().decode(HostKey.self, from: json) {
             Trust.save(key)
         }
+        // The same check starts each test from a fresh install's settings; the test that
+        // restarts the app leaves this out, so what was saved is read back.
+        if ProcessInfo.processInfo.environment["SIDECAR_TEST_RESET"] != nil {
+            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         #endif
         refreshKeys()
         startUSBListener()
@@ -379,6 +386,9 @@ private struct StreamScreen: View {
     @AppStorage(PhoneModel.edgeMarginKey) private var edgeMargin = PhoneModel.defaultEdgeMargin
     /// Follows the slider while dragging; only applied on release, since each change resizes the Mac display.
     @State private var draftMargin: Double?
+    /// The deck's More panel (layout picker, "Connection and screen") is open.
+    @State private var showsMore = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The keyboard and trackpad keep clear of the safe area; iOS reports no side insets on some
     /// screens even though the rounded corners still clip there, so every side gets at least `deckMargin`.
@@ -406,6 +416,8 @@ private struct StreamScreen: View {
             // the middle of the safe area.
             let half = geometry.size.height / 2
             let margin = CGFloat(edgeMargin)
+            let rowFits = geometry.size.width - deck.leading - deck.trailing
+                >= DeckButton.allCases.reduce(0) { $0 + $1.slotWidth }
             ZStack {
                 VStack(spacing: 0) {
                     // The margin keeps the Mac's corners clear of the screen's rounded corners.
@@ -419,16 +431,41 @@ private struct StreamScreen: View {
                         .frame(height: laptop ? half : geometry.size.height)
 
                     if laptop {
-                        InputDeck(session: session)
+                        InputDeck(session: session, showsMore: $showsMore)
+                            .overlay {
+                                if showsMore {
+                                    MorePanel(onClose: { showsMore = false },
+                                              onConnection: {
+                                                  showsMore = false
+                                                  withAnimation { model.showsControls = true }
+                                              })
+                                        .transition(slideUp)
+                                }
+                            }
+                            // The panel slides inside the deck, not over the margin below it.
+                            .clipped()
                             .padding(.leading, deck.leading)
                             .padding(.trailing, deck.trailing)
                             .padding(.bottom, deck.bottom)
                             .frame(height: half)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(slideUp)
                     }
                 }
 
-                if model.state == .streaming, !model.showsControls {
+                if laptop, showsMore {
+                    // While the More panel is open, a tap on the Mac picture closes it and goes
+                    // no further: the Mac gets no click.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showsMore = false }
+                        .accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, maxHeight: half)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+
+                // The deck has its own More button, so the floating one shows only without the
+                // deck, or on a phone too narrow for the deck's button row, where More is cut off.
+                if model.state == .streaming, !model.showsControls, !laptop || !rowFits {
                     // Half-way down the picture's right edge, clear of the Mac's menu bar and Dock.
                     controlsButton
                         .frame(maxWidth: .infinity, maxHeight: laptop ? half : .infinity, alignment: .trailing)
@@ -442,9 +479,19 @@ private struct StreamScreen: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .background(Color.black)
-            .animation(.easeInOut(duration: 0.25), value: laptop)
+            // With Reduce Motion the deck and the More panel appear without sliding.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
+            // The More panel closes when the deck goes away.
+            .onChange(of: laptop) { _, shown in
+                if !shown { showsMore = false }
+            }
         }
         .ignoresSafeArea()
+    }
+
+    private var slideUp: AnyTransition {
+        reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity)
     }
 
     /// Laptop layout needs the fold running across the screen (taller than wide), plus either

@@ -8,8 +8,14 @@ import AppKit
 // - Keys and trackpad moves: an event tap picks out the events the Mac app itself posted (they
 //   carry its process ID). Its key presses are written down and then dropped, so nothing the
 //   check types reaches a real app. The tap needs the Accessibility permission for the terminal
-//   this runs in; without it the line {"type":"keyTap","available":false} tells run.py to skip
-//   the typing steps.
+//   this runs in; without it the line {"type":"keyTap","available":false} tells run.py that
+//   the typing steps cannot run, which it counts as failed.
+// - One key is let through: control-command-space, which the phone's Emoji button sends to open
+//   the Mac's emoji picker. For the next three seconds every window that comes on screen is
+//   written down with its owner's name, so run.py can tell whether the picker opened.
+// - Clicks from the phone's trackpad land wherever the Mac's cursor is. One that falls outside
+//   the phone's display is written down and then dropped, so the check never clicks a real
+//   window; one on the phone's display goes through to the panel.
 //
 // usage: probe <log file> <process ID of the Mac app>
 
@@ -29,6 +35,32 @@ func record(_ type: String, _ fields: [String: Any] = [:]) {
 }
 
 var eventTap: CFMachPort?
+/// Windows on screen when control-command-space went through, and until when new ones are reported.
+var knownWindows: Set<Int> = []
+var watchWindowsUntil = Date.distantPast
+/// The key-up that belongs to a control-command-space that was let through.
+var emojiKeyIsDown = false
+
+let spaceKey: Int64 = 49
+
+/// The windows on screen now: number, owner's name, title (empty without Screen Recording) and layer.
+func onScreenWindows() -> [(id: Int, owner: String, name: String, layer: Int)] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { window in
+        guard let id = window[kCGWindowNumber as String] as? Int else { return nil }
+        return (id, window[kCGWindowOwnerName as String] as? String ?? "",
+                window[kCGWindowName as String] as? String ?? "", window[kCGWindowLayer as String] as? Int ?? 0)
+    }
+}
+
+/// The phone's display in the coordinates mouse events use: the one the Mac app created
+/// (`Host/VirtualDisplay.swift` gives it vendor number 0x5344).
+func phoneDisplayBounds() -> CGRect? {
+    var count: UInt32 = 0
+    var displays = [CGDirectDisplayID](repeating: 0, count: 16)
+    guard CGGetActiveDisplayList(16, &displays, &count) == .success else { return nil }
+    return displays.prefix(Int(count)).first { CGDisplayVendorNumber($0) == 0x5344 }.map(CGDisplayBounds)
+}
 
 func tapped(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, context: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -40,14 +72,37 @@ func tapped(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, context: 
     switch type {
     case .keyDown:
         let flags = event.flags
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        // The Emoji button's shortcut, and nothing else, reaches the Mac.
+        let isEmojiShortcut = keyCode == spaceKey && flags.contains(.maskControl) && flags.contains(.maskCommand)
+            && !flags.contains(.maskShift) && !flags.contains(.maskAlternate)
         record("keyDown", ["chars": NSEvent(cgEvent: event)?.charactersIgnoringModifiers ?? "",
-                           "keyCode": Int(event.getIntegerValueField(.keyboardEventKeycode)),
+                           "keyCode": Int(keyCode),
                            "command": flags.contains(.maskCommand), "shift": flags.contains(.maskShift),
                            "control": flags.contains(.maskControl), "option": flags.contains(.maskAlternate),
-                           "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0])
+                           "repeat": event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                           "passed": isEmojiShortcut])
+        guard isEmojiShortcut else { return nil }
+        knownWindows = Set(onScreenWindows().map(\.id))
+        watchWindowsUntil = Date().addingTimeInterval(3)
+        emojiKeyIsDown = true
+        return Unmanaged.passUnretained(event)
+    case .keyUp:
+        if emojiKeyIsDown, event.getIntegerValueField(.keyboardEventKeycode) == spaceKey {
+            emojiKeyIsDown = false
+            return Unmanaged.passUnretained(event)
+        }
         return nil
-    case .keyUp, .flagsChanged:
+    case .flagsChanged:
         return nil
+    case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
+        let onPhone = phoneDisplayBounds()?.contains(event.location) ?? false
+        record("hostClick", ["button": type == .leftMouseDown || type == .leftMouseUp ? "left" : "right",
+                             "down": type == .leftMouseDown || type == .rightMouseDown,
+                             "onPhone": onPhone, "x": Double(event.location.x), "y": Double(event.location.y)])
+        // On the phone's display the click goes on to the recording panel. Anywhere else it
+        // would click a real window, so it stops here.
+        return onPhone ? Unmanaged.passUnretained(event) : nil
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
         record("hostMove", ["dx": Int(event.getIntegerValueField(.mouseEventDeltaX)),
                             "dy": Int(event.getIntegerValueField(.mouseEventDeltaY))])
@@ -100,7 +155,8 @@ final class Probe: NSObject, NSApplicationDelegate {
         panel.hidesOnDeactivate = false
         record("started")
 
-        let mask = [CGEventType.keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        let mask = [CGEventType.keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDragged, .rightMouseDragged,
+                    .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp]
             .reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
         eventTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                      eventsOfInterest: mask, callback: tapped, userInfo: nil)
@@ -123,6 +179,12 @@ final class Probe: NSObject, NSApplicationDelegate {
     }
 
     private func tick() {
+        if Date() < watchWindowsUntil {
+            for window in onScreenWindows() where !knownWindows.contains(window.id) {
+                knownWindows.insert(window.id)
+                record("window", ["owner": window.owner, "name": window.name, "layer": window.layer, "id": window.id])
+            }
+        }
         if let screen = phoneScreen() {
             if hadScreen != true || panel.frame != screen.frame {
                 panel.setFrame(screen.frame, display: true)
