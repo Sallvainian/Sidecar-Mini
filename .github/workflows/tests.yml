@@ -68,11 +68,10 @@ jobs:
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
     #
-    # 90 minutes. Measured on run 47619295917 (2026-12-06, all 28 tests): 16 minutes before the
-    # first test starts and 19 for the tests, with 11 of them stopping at their first step. The
-    # 17 that ran to the end took 52 seconds each on average and the ones that fold take longer,
-    # so a run in which all 28 run to the end is expected to take about 50 minutes. A fold the
-    # helper has to check or ask AXe for again adds up to five minutes, usually well under one.
+    # 90 minutes. A run in which all 28 tests ran to the end took 42 minutes (run 47631138953,
+    # second attempt, 2026-12-06): 16 minutes before the first test starts and 25 for the tests.
+    # The limit is about twice that, because a fold the helper has to check or ask AXe for
+    # again adds up to five minutes, usually well under one.
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
