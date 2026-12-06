@@ -12,6 +12,8 @@ import Network
 /// The connection uses the Network framework, so App Transport Security does not apply.
 enum FoldHelper {
     struct Failure: Error, CustomStringConvertible {
+        /// How the error for a request AXe or the helper failed begins.
+        static let axeCouldNot = "AXe could not do"
         let description: String
     }
 
@@ -39,10 +41,11 @@ enum FoldHelper {
 
     /// Has AXe save a picture of the simulator's screen on the Mac, in the helper's screenshot
     /// folder, and returns where. A picture taken by the test itself comes out black on the
-    /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens.
+    /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens. The wait covers
+    /// the three times the helper may ask AXe for it, 70 s each.
     @discardableResult
     static func screenshot(_ name: String) throws -> String {
-        try ask("screenshot \(name)")
+        try ask("screenshot \(name)", timeout: 240)
     }
 
     /// Has AXe tap the simulator's screen at one exact point, in points. A tap by the test itself
@@ -129,6 +132,6 @@ enum FoldHelper {
         let reply = try result!.get()
         if reply == "ok" { return "" }
         if reply.hasPrefix("ok ") { return String(reply.dropFirst(3)) }
-        throw Failure(description: "AXe could not do \"\(line)\": \(reply)")
+        throw Failure(description: "\(Failure.axeCouldNot) \"\(line)\": \(reply)")
     }
 }

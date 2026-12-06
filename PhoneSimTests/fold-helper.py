@@ -44,7 +44,8 @@ asked for and can read the screens, the fold is done. When the hinge is there an
 stay unreadable, the helper first moves the hinge away, to the other end, so that the next try is
 a real move: AXe's own advice for a display report that stays wrong is to open and close the
 hinge once. The log keeps what AXe printed before an error message, whatever was asked: for a
-touch that is AXe's receipt, which says how much of the touch was sent. During a fold it also
+touch that is AXe's receipt, which says how much of the touch was sent and why it stopped, and
+that reason goes back to the test with AXe's message. During a fold it also
 keeps what the simulator itself reports about its screens (xcrun devicectl, and simctl io
 enumerate), and it keeps anything AXe says beside a reply that worked: a picture still comes out when AXe could not
 read the screens, with only a warning.
@@ -68,7 +69,7 @@ DEFAULT_PORT = 52031  # FoldHelper.swift uses the same number.
 # background process and 30 s more for that process to reply (HIDBroker.swift), so a shorter wait
 # here, as the 30 s until 2026-12-06, can stop an AXe that is still at work on a slow computer.
 AXE_WAIT = 70
-TRIES = 3  # How often a fold or a read of the screens is asked. FoldHelper.swift waits for all of them.
+TRIES = 3  # How often a fold, a read of the screens or a picture is asked. FoldHelper.swift waits for all of them.
 FOLD_WAIT = 300  # Seconds one fold may take with every look and second try. FoldHelper.swift waits longer.
 SETTLE_WAIT = 15  # Seconds the screens get to become readable once the hinge is at its angle.
 REPORTS = 6  # How many times the simulator's own report of its screens goes in the log.
@@ -104,6 +105,17 @@ def axe_arguments(words):
     if len(words) == 5 and words[0] == "two-finger-tap" and numbers:
         return ["gesture", "two-finger-tap", "-x", words[1], "-y", words[2], "--x2", words[3], "--y2", words[4]]
     return None
+
+
+def receipt_error(printed):
+    """Why AXe's receipt says the request stopped, or None when what AXe printed is not a receipt
+    with an error in it."""
+    try:
+        receipt = json.loads(printed)
+    except ValueError:
+        return None
+    error = receipt.get("error") if isinstance(receipt, dict) else None
+    return one_line(str(error))[:400] if error else None
 
 
 def unblock(message, udid):
@@ -182,9 +194,14 @@ class Axe:
         deleted = unblock(said, self.udid)
         print(f"[{time.monotonic() - started:.1f} s] {label!r}: AXe failed: {one_line(said or 'no answer')[:300]}"
               + (f"; deleted {', '.join(deleted)}" if deleted else ""), flush=True)
-        # AXe's receipt says how much of a touch was sent before the failure; its message does not.
+        # AXe's receipt says how much of a touch was sent before the failure and why it stopped;
+        # its message does not. The reason goes back to the test with the message: the test may
+        # run again after one of the reasons it knows (SimulatorCheckUITests.axeFailuresRunAgain).
         if done is not None and done.stderr and done.stdout.strip():
             print(f"    before that AXe printed: {one_line(done.stdout)[:1500]}", flush=True)
+            reason = receipt_error(done.stdout)
+            if reason:
+                said = f"{said.strip()} [AXe's receipt: {reason}]"
         if self.until is not None and done is not None:
             if report and self.reports < REPORTS and self.left() > 40:
                 self.reports += 1
@@ -288,9 +305,10 @@ class Axe:
             elif words[0] == "hinge":
                 worked, text = self.fold(arguments, line, float({"closed": 0, "open": 180}.get(words[1], words[1])))
             else:
-                # A read of the screens can be asked again without harm; a tap or a swipe cannot,
-                # the first may have landed.
-                tries = TRIES if words[0] == "displays" else 1
+                # A read of the screens or a picture can be asked again without harm; a tap or a
+                # swipe cannot, the first may have landed. AXe has failed a picture with the
+                # message it gives for a stopped touch (run 47644867916, third attempt).
+                tries = TRIES if words[0] in ("displays", "screenshot") else 1
                 for _ in range(tries):
                     worked, text = self.run(arguments, line)
                     if worked:

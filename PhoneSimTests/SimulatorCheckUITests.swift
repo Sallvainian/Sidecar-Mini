@@ -37,9 +37,15 @@ final class SimulatorCheckUITests: XCTestCase {
     /// (`-test-repetition-relaunch-enabled NO`).
     private static var notRunAgain: [String: String] = [:]
 
-    /// What AXe's failure says in the three kinds seen on GitHub's runners that do not depend on
+    /// What AXe's failure says in the four kinds seen on GitHub's runners that do not depend on
     /// what the test asked for: AXe could not read the screens after a fold (run 47631138953),
-    /// AXe gave no answer in time (runs 47606314755 and 47607233848), and AXe blocked input (run 47638381334).
+    /// AXe gave no answer in time (runs 47606314755 and 47607233848), AXe blocked input (run
+    /// 47638381334), and AXe stopped a tap after two of its events because its own reading of
+    /// the simulator's screens was more than half a second old (run 47644867916, third
+    /// attempt: 0.56 s). AXe 2.2.0 has no setting for that half second, and says the same of a
+    /// hinge reading that is too old or a reading it has not had yet. The last kind is told by
+    /// the reason in AXe's receipt, which the helper adds to its answer whatever was asked;
+    /// AXe's own message for it, "Input stopped", covers other reasons too.
     /// Every other failure of AXe or of the helper counts as the test's own, a point that AXe
     /// or the helper refuses for one: the test works its points out from where the app drew
     /// things. So does a turn AXe could not confirm, seen once, because nothing here shows that
@@ -47,6 +53,7 @@ final class SimulatorCheckUITests: XCTestCase {
     /// a second time and AXe has blocked input since, the answer is the blocked-input one.)
     private static let axeFailuresRunAgain = [
         "inconsistent screen layout", "AXe did not answer within", "Device input is quarantined",
+        "Native observation feed is stale",
     ]
 
     /// The tests AXe failed in, which get their other goes. At most three tests in one test
@@ -62,12 +69,18 @@ final class SimulatorCheckUITests: XCTestCase {
     }
 
     override func record(_ issue: XCTIssue) {
-        let axeSaid = (issue.associatedError as? FoldHelper.Failure)?.description
-        let axeFailed = axeSaid.map { said in Self.axeFailuresRunAgain.contains { said.contains($0) } } ?? false
+        // A warning, such as Xcode's note about a call on the main thread, fails nothing.
+        guard issue.isFailure else { return super.record(issue) }
+        // The helper's error, as thrown. Should it not come back as itself in this bundle, which
+        // no run has shown either way, what XCTest wrote of the thrown error holds the same text.
+        let thrown = (issue.associatedError as? FoldHelper.Failure)?.description
+        let written = issue.type == .thrownError && issue.compactDescription.contains(FoldHelper.Failure.axeCouldNot)
+            ? issue.compactDescription : nil
+        let axeFailed = (thrown ?? written).map { said in Self.axeFailuresRunAgain.contains { said.contains($0) } } ?? false
         if Self.notRunAgain[name] == nil {
             if !axeFailed {
                 Self.axeFailedIn.remove(name)
-                Self.notRunAgain[name] = "it failed for a reason other than the three AXe failures that are run again"
+                Self.notRunAgain[name] = "it failed for a reason other than the four AXe failures that are run again"
             } else if Self.axeFailedIn.contains(name) || Self.axeFailedIn.count < Self.mostTestsRunAgain {
                 Self.axeFailedIn.insert(name)
             } else {
@@ -75,7 +88,8 @@ final class SimulatorCheckUITests: XCTestCase {
             }
         }
         let next = Self.notRunAgain[name].map { "is not run again, because \($0)" } ?? "may run again, because AXe failed in it"
-        print("SIMCHECK \(name) failed and \(next): \(issue.compactDescription)")
+        let read = thrown != nil ? "the helper's error" : written != nil ? "the helper's error as XCTest wrote it" : "not the helper's error"
+        print("SIMCHECK \(name) failed and \(next) (\(read)): \(issue.compactDescription)")
         super.record(issue)
     }
 
