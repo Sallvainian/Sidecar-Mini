@@ -24,12 +24,70 @@ final class SimulatorCheckUITests: XCTestCase {
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
     private var panelTitle: XCUIElement { app.staticTexts["Layout"] }
 
+    // MARK: - Another go when AXe failed, never when the app did
+
+    /// On GitHub AXe now and then fails a fold or a touch whatever the app does. In run
+    /// 47638381334 (2026-12-06) it blocked one swipe after 72 commands that worked, and that
+    /// one failure failed the whole check. So the workflow has xcodebuild run a failed test
+    /// again, up to three times in all (`-retry-tests-on-failure` in
+    /// .github/workflows/tests.yml), and this class keeps that for the failures of AXe named
+    /// below only: a test that failed for any other reason is remembered here, with the reason,
+    /// and fails at once on its later goes, so a bug that shows only sometimes is not hidden.
+    /// The goes share this memory because they run in one process
+    /// (`-test-repetition-relaunch-enabled NO`).
+    private static var notRunAgain: [String: String] = [:]
+
+    /// What AXe's failure says in the three kinds seen on GitHub's runners that do not depend on
+    /// what the test asked for: AXe could not read the screens after a fold (run 47631138953),
+    /// AXe gave no answer in time (runs 47606314755 and 47607233848), and AXe blocked input (run 47638381334).
+    /// Every other failure of AXe or of the helper counts as the test's own, a point that AXe
+    /// or the helper refuses for one: the test works its points out from where the app drew
+    /// things. So does a turn AXe could not confirm, seen once, because nothing here shows that
+    /// the app has no part in it. (One way round is left: when the helper asks for such a turn
+    /// a second time and AXe has blocked input since, the answer is the blocked-input one.)
+    private static let axeFailuresRunAgain = [
+        "inconsistent screen layout", "AXe did not answer within", "Device input is quarantined",
+    ]
+
+    /// The tests AXe failed in, which get their other goes. At most three tests in one test
+    /// process can pass that way; one that then fails for another reason gives its place back.
+    /// One was the most seen in a run where AXe otherwise worked. A run in which AXe fails in
+    /// more tests than that is one where AXe is not working (11 tests in run 47631138953), and
+    /// that run should fail, and fail before the job's time limit.
+    private static var axeFailedIn: Set<String> = []
+    private static let mostTestsRunAgain = 3
+
+    struct NotRunAgain: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    override func record(_ issue: XCTIssue) {
+        let axeSaid = (issue.associatedError as? FoldHelper.Failure)?.description
+        let axeFailed = axeSaid.map { said in Self.axeFailuresRunAgain.contains { said.contains($0) } } ?? false
+        if Self.notRunAgain[name] == nil {
+            if !axeFailed {
+                Self.axeFailedIn.remove(name)
+                Self.notRunAgain[name] = "it failed for a reason other than the three AXe failures that are run again"
+            } else if Self.axeFailedIn.contains(name) || Self.axeFailedIn.count < Self.mostTestsRunAgain {
+                Self.axeFailedIn.insert(name)
+            } else {
+                Self.notRunAgain[name] = "AXe had already failed in \(Self.mostTestsRunAgain) other tests"
+            }
+        }
+        let next = Self.notRunAgain[name].map { "is not run again, because \($0)" } ?? "may run again, because AXe failed in it"
+        print("SIMCHECK \(name) failed and \(next): \(issue.compactDescription)")
+        super.record(issue)
+    }
+
     override func setUpWithError() throws {
         #if !targetEnvironment(simulator)
         // The app only takes the stand-in Mac's key in the simulator, and on a real phone that key
         // would sync through iCloud Keychain to the real Mac.
         throw XCTSkip("Simulator only")
         #endif
+        if let why = Self.notRunAgain[name] {
+            throw NotRunAgain(description: "this test is not run again: \(why)")
+        }
         continueAfterFailure = false
         mac = StandInMac()
         try mac.start()

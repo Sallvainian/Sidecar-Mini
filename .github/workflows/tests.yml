@@ -71,7 +71,10 @@ jobs:
     # 90 minutes. A run in which all 28 tests ran to the end took 42 minutes (run 47631138953,
     # second attempt, 2026-12-06): 16 minutes before the first test starts and 25 for the tests.
     # The limit is about twice that, because a fold the helper has to check or ask AXe for
-    # again adds up to five minutes, usually well under one.
+    # again adds up to five minutes, usually well under one, and a test run again after an AXe
+    # failure (at most 3 tests, twice each) adds about a minute a go, or up to ten when that go
+    # fails on a fold that stays stuck. A run that bad can reach the limit: it then ends
+    # failed, never passed.
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
@@ -131,7 +134,13 @@ jobs:
           sleep 10
           xcrun simctl terminate "$SIM_UDID" com.frankcottone.sidecarmini.phone
 
-      # No automatic rerun of failed tests: a rerun would hide a bug that fails only sometimes.
+      # A failed test is run again, up to three times in all, but only for the three failures
+      # of AXe that SimulatorCheckUITests names, and in at most three tests: AXe now and then
+      # fails a fold or a touch on these runners whatever the app does. A test that failed for
+      # any other reason fails at once on its later goes (SimulatorCheckUITests remembers it,
+      # which needs all goes in one process), so a rerun cannot hide a bug that fails only
+      # sometimes. The summary step puts a warning on the run for each test that passed only
+      # on a later go.
       # "test", not "test-without-building": the latter printed no test results at all
       # (2026-12-05). The build above is reused, so nothing is compiled again.
       #
@@ -150,6 +159,7 @@ jobs:
             -destination "id=$SIM_UDID" -derivedDataPath build/dd \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= \
             -collect-test-diagnostics never -resultBundlePath build/check.xcresult \
+            -retry-tests-on-failure -test-iterations 3 -test-repetition-relaunch-enabled NO \
             test || status=$?
           kill "$helper" || true
           exit "$status"
@@ -162,15 +172,25 @@ jobs:
           xcrun xcresulttool get test-results tests --path build/check.xcresult \
             | python3 -c "
           import json, sys
-          def walk(node, depth=0):
+          def messages(node, indent):
+              # A test that was run again lists each go, with that go's failure under it.
+              for child in node.get('children', []):
+                  if child.get('nodeType') == 'Failure Message':
+                      print(indent, child['name'])
+                  elif child.get('nodeType') == 'Repetition':
+                      print(indent, child.get('result', '?'), child['name'])
+                      messages(child, indent + '   ')
+          def walk(node):
               if node.get('nodeType') == 'Test Case':
                   print(node.get('result', '?'), node['name'])
+                  messages(node, '   ')
+                  goes = [c for c in node.get('children', []) if c.get('nodeType') == 'Repetition']
+                  if len(goes) > 1 and node.get('result') == 'Passed':
+                      print('::warning title=Simulator check::' + node['name'] + ' passed only on go ' + str(len(goes))
+                            + ': AXe failed in the earlier ones. Each go and its failure is in this log.')
+              else:
                   for child in node.get('children', []):
-                      if child.get('nodeType') == 'Failure Message':
-                          print('   ', child['name'])
-              for child in node.get('children', []):
-                  if node.get('nodeType') != 'Test Case':
-                      walk(child, depth + 1)
+                      walk(child)
           for node in json.load(sys.stdin).get('testNodes', []):
               walk(node)
           "

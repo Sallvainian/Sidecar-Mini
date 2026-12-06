@@ -43,9 +43,10 @@ reports as failed, the helper looks before it asks again. When AXe reads the hin
 asked for and can read the screens, the fold is done. When the hinge is there and the screens
 stay unreadable, the helper first moves the hinge away, to the other end, so that the next try is
 a real move: AXe's own advice for a display report that stays wrong is to open and close the
-hinge once. During a fold the log also keeps what AXe printed before an error and what the
-simulator itself reports about its screens (xcrun devicectl, and simctl io enumerate), and it
-keeps anything AXe says beside a reply that worked: a picture still comes out when AXe could not
+hinge once. The log keeps what AXe printed before an error message, whatever was asked: for a
+touch that is AXe's receipt, which says how much of the touch was sent. During a fold it also
+keeps what the simulator itself reports about its screens (xcrun devicectl, and simctl io
+enumerate), and it keeps anything AXe says beside a reply that worked: a picture still comes out when AXe could not
 read the screens, with only a warning.
 
 The screenshots are the record of how the laptop deck looked: a picture taken by the test itself
@@ -181,9 +182,10 @@ class Axe:
         deleted = unblock(said, self.udid)
         print(f"[{time.monotonic() - started:.1f} s] {label!r}: AXe failed: {one_line(said or 'no answer')[:300]}"
               + (f"; deleted {', '.join(deleted)}" if deleted else ""), flush=True)
+        # AXe's receipt says how much of a touch was sent before the failure; its message does not.
+        if done is not None and done.stderr and done.stdout.strip():
+            print(f"    before that AXe printed: {one_line(done.stdout)[:1500]}", flush=True)
         if self.until is not None and done is not None:
-            if done.stderr and done.stdout.strip():
-                print(f"    before that AXe printed: {one_line(done.stdout)[:1500]}", flush=True)
             if report and self.reports < REPORTS and self.left() > 40:
                 self.reports += 1
                 for line in simulator_report(self.udid, 10):
