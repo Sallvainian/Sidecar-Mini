@@ -68,10 +68,13 @@ jobs:
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
     #
-    # 60 minutes: the run before layouts B and C had tests took 27 in all, and B added six tests
-    # and C five.
+    # 90 minutes. Measured on run 47619295917 (2026-12-06, all 28 tests): 16 minutes before the
+    # first test starts and 19 for the tests, with 11 of them stopping at their first step. The
+    # 17 that ran to the end took 52 seconds each on average and the ones that fold take longer,
+    # so a run in which all 28 run to the end is expected to take about 50 minutes. A move the
+    # fold helper has to ask AXe for again adds up to a minute and a half each time.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -89,8 +92,20 @@ jobs:
       # AXe moves the simulator's hinge and turns it for the fold tests, takes the pictures of
       # the deck, and touches its screen at exact points: taps for layout B's touch areas, and
       # taps, swipes and two-finger taps for layout C's icons on the trackpad.
-      - name: Install AXe
-        run: brew install cameroncooke/axe/axe
+      #
+      # A fixed version, 2.2.0, the only one these tests have run with, so a newer AXe cannot
+      # change how the check behaves without a change here. The archive and its checksum are the
+      # ones AXe's Homebrew formula for 2.2.0 names, and it is signed "to run locally" with that
+      # formula's command, which an Apple silicon Mac needs before it runs the program.
+      - name: Install AXe 2.2.0
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/axe.tar.gz" https://github.com/cameroncooke/AXe/releases/download/v2.2.0/AXe-macOS-homebrew-v2.2.0.tar.gz
+          echo "66a8696752fe14266a111a231510ac233ce113ba39585aecf945b1e93ee899c1  $RUNNER_TEMP/axe.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/axe"
+          tar -xzf "$RUNNER_TEMP/axe.tar.gz" -C "$RUNNER_TEMP/axe"
+          codesign --force --sign - --timestamp=none "$RUNNER_TEMP/axe/Frameworks/FBControlCore.framework" "$RUNNER_TEMP/axe/Frameworks/FBSimulatorControl.framework" "$RUNNER_TEMP/axe/axe"
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/axe/axe" --version
 
       - name: Start the iPhone Duo simulator
         run: |
