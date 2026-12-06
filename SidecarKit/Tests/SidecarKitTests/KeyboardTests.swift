@@ -25,6 +25,7 @@ final class KeyboardTests: XCTestCase {
             (MacKey.control, kVK_Control), (MacKey.function, kVK_Function),
             (MacKey.leftArrow, kVK_LeftArrow), (MacKey.rightArrow, kVK_RightArrow),
             (MacKey.downArrow, kVK_DownArrow), (MacKey.upArrow, kVK_UpArrow),
+            (MacKey.volumeUp, kVK_VolumeUp), (MacKey.volumeDown, kVK_VolumeDown),
         ]
         for (ours, apple) in pairs {
             XCTAssertEqual(Int(ours), apple)

@@ -22,6 +22,9 @@ public enum MacKey {
     public static let control: UInt16 = 0x3B, function: UInt16 = 0x3F
     public static let leftArrow: UInt16 = 0x7B, rightArrow: UInt16 = 0x7C
     public static let downArrow: UInt16 = 0x7D, upArrow: UInt16 = 0x7E
+    /// The volume keys. A plain key event with these codes changes nothing on the Mac; the Mac
+    /// app turns them into the event a real volume key makes (`VolumeKey`).
+    public static let volumeUp: UInt16 = 0x48, volumeDown: UInt16 = 0x49
 }
 
 /// Which characters each key produces on a US keyboard, and whether Shift is needed.

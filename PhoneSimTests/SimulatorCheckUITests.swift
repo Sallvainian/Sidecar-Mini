@@ -1,3 +1,4 @@
+import ImageIO
 import Network
 import SidecarKit
 import XCTest
@@ -9,8 +10,9 @@ import XCTest
 /// picture), the USB cable, and the real hinge sensor. Those stay on the real devices
 /// (`DeviceCheck/run.py` and `device-checklist.md`).
 ///
-/// The fold test needs `PhoneSimTests/fold-helper.py` running on the Mac: it moves the
-/// simulator's hinge with AXe (see `FoldHelper`).
+/// The fold tests and the tests that touch exact points need `PhoneSimTests/fold-helper.py`
+/// running on the Mac: it moves the simulator's hinge, taps and swipes its screen and takes its
+/// picture with AXe (see `FoldHelper`). Without it those tests fail.
 final class SimulatorCheckUITests: XCTestCase {
     private let app = XCUIApplication()
     private var mac: StandInMac!
@@ -22,12 +24,84 @@ final class SimulatorCheckUITests: XCTestCase {
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
     private var panelTitle: XCUIElement { app.staticTexts["Layout"] }
 
+    // MARK: - Another go when AXe failed, never when the app did
+
+    /// On GitHub AXe now and then fails a fold or a touch whatever the app does. In run
+    /// 47638381334 (2026-12-06) it blocked one swipe after 72 commands that worked, and that
+    /// one failure failed the whole check. So the workflow has xcodebuild run a failed test
+    /// again, up to three times in all (`-retry-tests-on-failure` in
+    /// .github/workflows/tests.yml), and this class keeps that for the failures of AXe named
+    /// below only: a test that failed for any other reason is remembered here, with the reason,
+    /// and fails at once on its later goes, so a bug that shows only sometimes is not hidden.
+    /// The goes share this memory because they run in one process
+    /// (`-test-repetition-relaunch-enabled NO`).
+    private static var notRunAgain: [String: String] = [:]
+
+    /// What AXe's failure says in the four kinds seen on GitHub's runners that do not depend on
+    /// what the test asked for: AXe could not read the screens after a fold (run 47631138953),
+    /// AXe gave no answer in time (runs 47606314755 and 47607233848), AXe blocked input (run
+    /// 47638381334), and AXe stopped a tap after two of its events because its own reading of
+    /// the simulator's screens was more than half a second old (run 47644867916, third
+    /// attempt: 0.56 s). AXe 2.2.0 has no setting for that half second, and says the same of a
+    /// hinge reading that is too old or a reading it has not had yet. The last kind is told by
+    /// the reason in AXe's receipt, which the helper adds to its answer whatever was asked;
+    /// AXe's own message for it, "Input stopped", covers other reasons too.
+    /// Every other failure of AXe or of the helper counts as the test's own, a point that AXe
+    /// or the helper refuses for one: the test works its points out from where the app drew
+    /// things. So does a turn AXe could not confirm, seen once, because nothing here shows that
+    /// the app has no part in it. (One way round is left: when the helper asks for such a turn
+    /// a second time and AXe has blocked input since, the answer is the blocked-input one.)
+    private static let axeFailuresRunAgain = [
+        "inconsistent screen layout", "AXe did not answer within", "Device input is quarantined",
+        "Native observation feed is stale",
+    ]
+
+    /// The tests AXe failed in, which get their other goes. At most three tests in one test
+    /// process can pass that way; one that then fails for another reason gives its place back.
+    /// One was the most seen in a run where AXe otherwise worked. A run in which AXe fails in
+    /// more tests than that is one where AXe is not working (11 tests in run 47631138953), and
+    /// that run should fail, and fail before the job's time limit.
+    private static var axeFailedIn: Set<String> = []
+    private static let mostTestsRunAgain = 3
+
+    struct NotRunAgain: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    override func record(_ issue: XCTIssue) {
+        // A warning, such as Xcode's note about a call on the main thread, fails nothing.
+        guard issue.isFailure else { return super.record(issue) }
+        // The helper's error, as thrown. Should it not come back as itself in this bundle, which
+        // no run has shown either way, what XCTest wrote of the thrown error holds the same text.
+        let thrown = (issue.associatedError as? FoldHelper.Failure)?.description
+        let written = issue.type == .thrownError && issue.compactDescription.contains(FoldHelper.Failure.axeCouldNot)
+            ? issue.compactDescription : nil
+        let axeFailed = (thrown ?? written).map { said in Self.axeFailuresRunAgain.contains { said.contains($0) } } ?? false
+        if Self.notRunAgain[name] == nil {
+            if !axeFailed {
+                Self.axeFailedIn.remove(name)
+                Self.notRunAgain[name] = "it failed for a reason other than the four AXe failures that are run again"
+            } else if Self.axeFailedIn.contains(name) || Self.axeFailedIn.count < Self.mostTestsRunAgain {
+                Self.axeFailedIn.insert(name)
+            } else {
+                Self.notRunAgain[name] = "AXe had already failed in \(Self.mostTestsRunAgain) other tests"
+            }
+        }
+        let next = Self.notRunAgain[name].map { "is not run again, because \($0)" } ?? "may run again, because AXe failed in it"
+        let read = thrown != nil ? "the helper's error" : written != nil ? "the helper's error as XCTest wrote it" : "not the helper's error"
+        print("SIMCHECK \(name) failed and \(next) (\(read)): \(issue.compactDescription)")
+        super.record(issue)
+    }
+
     override func setUpWithError() throws {
         #if !targetEnvironment(simulator)
         // The app only takes the stand-in Mac's key in the simulator, and on a real phone that key
         // would sync through iCloud Keychain to the real Mac.
         throw XCTSkip("Simulator only")
         #endif
+        if let why = Self.notRunAgain[name] {
+            throw NotRunAgain(description: "this test is not run again: \(why)")
+        }
         continueAfterFailure = false
         mac = StandInMac()
         try mac.start()
@@ -171,8 +245,8 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-01, -02, -03, -05, -16, -18, -35. With Laptop layout "On" and fresh settings,
     /// layout A shows: the button row, the keyboard and the small trackpad from top to bottom,
-    /// and no floating … button. The buttons not built yet are faint, send nothing and open
-    /// nothing. With "Off" the deck goes and the floating … comes back.
+    /// and no floating … button. The buttons not built yet (Apps, Microphone, Displays) are
+    /// faint, send nothing and open nothing. With "Off" the deck goes and the floating … comes back.
     func testLayoutAShowsWithLaptopLayoutOnAndGoesWithOff() throws {
         connect()
         chooseLaptopLayout("On")
@@ -197,7 +271,7 @@ final class SimulatorCheckUITests: XCTestCase {
 
         // Unwired buttons and the empty desktop space: nothing reaches the Mac, nothing opens.
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone, .displays, .zoom, .extraKeys]
+        let off: [DeckButton] = [.apps, .microphone, .displays]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -376,9 +450,13 @@ final class SimulatorCheckUITests: XCTestCase {
     }
 
     /// E01-REQ-26, -27, -30, -31. More raises the panel over the deck with the picture still in
-    /// view: three pictures, A marked, B and C off. Done, a swipe down and a tap on the picture
-    /// close it, and that tap sends no click. "Connection and screen" opens today's controls.
-    func testTheMorePanel() {
+    /// view: three pictures, A marked, all three selectable. Done, a swipe down and a tap on the
+    /// picture close it, and that tap sends no click. "Connection and screen" opens today's controls.
+    func testTheMorePanel() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         chooseLaptopLayout("On")
         XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
@@ -401,14 +479,21 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertLessThan(pictures[0].maxX, pictures[1].minX + 1)
         XCTAssertLessThan(pictures[1].maxX, pictures[2].minX + 1)
 
-        // B is not built yet: a tap changes nothing, the panel stays, and the keys under the
-        // panel get nothing.
-        mac.clear()
-        app.buttons["layout-b"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(panelTitle.exists, "a tap on B closed the panel")
-        XCTAssertTrue(app.buttons["layout-a"].isSelected, "a tap on B changed the layout")
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertTrue(inputMessages.isEmpty, "the tap on B reached the Mac through the panel: \(inputMessages)")
+        // E01-REQ-32: the three-finger swipe's switch, off on fresh settings, below the pictures
+        // and above "Connection and screen", with the whole panel inside the deck.
+        let swipe = app.switches["swipe-setting"].firstMatch
+        XCTAssertTrue(swipe.exists, "no swipe switch in the More panel")
+        XCTAssertEqual(swipe.label, "Three-finger swipe for Undo and Redo")
+        XCTAssertEqual(swipe.value as? String, "0", "the swipe switch is not off on fresh settings")
+        let lastRow = app.buttons["Connection and screen"].frame
+        XCTAssertGreaterThanOrEqual(swipe.frame.minY, (pictures.map(\.maxY).max() ?? 0) - 1, "the swipe switch is not below the pictures")
+        XCTAssertLessThanOrEqual(swipe.frame.maxY, lastRow.minY + 1, "the swipe switch is not above Connection and screen")
+        XCTAssertLessThanOrEqual(lastRow.maxY, element("trackpad-pad").frame.maxY + 1, "the panel's last row is cut off below the deck")
+
+        // C is selectable: its picture is not drawn off. What a tap on it does is
+        // `testLayoutCIsChosenInTheMorePanelAndSurvivesARestart`.
+        XCTAssertTrue(app.buttons["layout-c"].isEnabled, "the C picture is drawn off")
+        XCTAssertFalse(app.buttons["layout-c"].isSelected, "the C picture is marked on fresh settings")
 
         // A tap on the picture closes the panel and the Mac gets no click.
         mac.clear()
@@ -447,6 +532,1161 @@ final class SimulatorCheckUITests: XCTestCase {
         app.buttons["Hide"].tap()
         XCTAssertTrue(deckMore.waitForExistence(timeout: 5))
         XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    // MARK: - Extra keys and Zoom
+
+    /// E01-REQ-16, -17, -18, -19, -22, -35. The six extra keys are hidden on a fresh start. A tap
+    /// on Extra keys shows them in the desktops' room, in order, and turns the button on; a
+    /// second tap hides them.
+    func testExtraKeysOpenInTheDesktopSpaceAndClose() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        chooseLaptopLayout("On")
+        let extra = element("deck-extra")
+        XCTAssertTrue(extra.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertTrue(extra.isEnabled, "Extra keys is drawn off")
+        XCTAssertFalse(extra.isSelected, "Extra keys reports on at launch")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) shows at launch")
+        }
+
+        mac.clear()
+        extra.tap()
+        XCTAssertTrue(element("extra-undo").waitForExistence(timeout: 5), "Extra keys did not show its keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
+        keepScreenshot("extra-keys")
+
+        // Six places in the room between tab and Emoji, where `DeckLayoutA.frames` puts them.
+        let deck = deckOnScreen()
+        let expected = DeckLayoutA.frames(deck: deck.size, keyboardHidden: false, extraKeysOpen: true)
+        let tab = element("key-⇥").frame, emoji = element("deck-emoji").frame
+        var left = tab.maxX
+        for key in ExtraKey.allCases {
+            let found = element(key.identifier)
+            XCTAssertTrue(found.exists, "no \(key.identifier)")
+            XCTAssertEqual(found.label, key.label, key.identifier)
+            XCTAssertTrue(found.isEnabled, "\(key.identifier) is drawn off")
+            let place = try XCTUnwrap(expected.extraKeys[key]).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            let frame = found.frame
+            let worst = max(abs(frame.minX - place.minX), abs(frame.minY - place.minY),
+                            abs(frame.width - place.width), abs(frame.height - place.height))
+            XCTAssertLessThanOrEqual(worst, 1, "\(key.identifier) is at \(frame), the design says \(place)")
+            XCTAssertGreaterThanOrEqual(frame.minX, left - 1, "\(key.identifier) is out of order")
+            left = frame.maxX
+        }
+        XCTAssertLessThanOrEqual(left, emoji.minX + 1, "the six keys run past the desktops' room")
+        // The buttons around them did not move, and opening sent the Mac nothing.
+        for button in DeckButton.allCases {
+            let place = try XCTUnwrap(expected.slots[button]).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            XCTAssertEqual(element(button.identifier).frame.minX, place.minX, accuracy: 1, "\(button.identifier) moved")
+        }
+        XCTAssertTrue(inputMessages.isEmpty, "opening Extra keys sent \(inputMessages)")
+
+        extra.tap()
+        XCTAssertTrue(waitUntilGone(element("extra-undo"), 5), "a second tap on Extra keys did not hide its keys")
+        XCTAssertFalse(extra.isSelected, "Extra keys still reports on")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) stayed")
+        }
+    }
+
+    /// E01-REQ-14, -20. With ⌘ latched, each of the six keys reaches the Mac with its own
+    /// modifiers and nothing else, and ⌘ is still latched for the next letter. Held for a
+    /// second, Undo repeats and Copy arrives once.
+    func testEachExtraKeySendsItsOwnShortcutAndKeepsALatch() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        chooseLaptopLayout("On")
+        openExtraKeys()
+
+        mac.clear()
+        element("key-⌘").tap()
+        for key in ExtraKey.allCases { element(key.identifier).tap() }
+        XCTAssertTrue(waitUntil(5) { self.keys.filter { !$0.isDown }.count >= 6 }, "the Mac got \(keys.count) key messages")
+        // Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Paste ⌘V, volume down 73 and volume up 72 with no modifier.
+        let codes: [UInt16] = [MacKey.z, MacKey.z, MacKey.c, MacKey.v, 73, 72]
+        let own: [KeyModifiers] = [.command, [.shift, .command], .command, .command, [], []]
+        XCTAssertEqual(keyDowns.map(\.keyCode), codes)
+        XCTAssertEqual(keyDowns.map(\.modifiers), own, "an extra key went down with something other than its own modifiers")
+        let ups = keys.filter { !$0.isDown }
+        XCTAssertEqual(ups.map(\.keyCode), codes)
+        XCTAssertEqual(ups.map(\.modifiers), own, "an extra key came up with something other than its own modifiers")
+        XCTAssertEqual(keys.count, 12, "a short tap on each key sent more than one press and one release")
+        // The latch was neither sent nor used up: the next letter carries it, the one after does not.
+        mac.clear()
+        element("key-a").tap()
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty }, "a never arrived")
+        XCTAssertEqual(keyDowns.first?.modifiers, .command, "the extra keys used up or dropped the latched ⌘")
+        mac.clear()
+        element("key-a").tap()
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty }, "the second a never arrived")
+        XCTAssertEqual(keyDowns.first?.modifiers, [], "⌘ was still latched after a letter used it")
+
+        // Held for a second: Undo is one press, then repeats from 0.45 s on at 25 a second.
+        mac.clear()
+        element("extra-undo").press(forDuration: 1.0)
+        XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.z && !$0.isDown } }, "Undo never came up")
+        let undos = keys.filter(\.isDown)
+        XCTAssertTrue(undos.allSatisfy { $0.keyCode == MacKey.z && $0.modifiers == .command }, "a held Undo sent \(undos)")
+        XCTAssertEqual(undos.first?.isRepeat, false, "the first Undo was marked as a repeat")
+        XCTAssertTrue(undos.dropFirst().allSatisfy(\.isRepeat), "a later Undo was not marked as a repeat")
+        XCTAssertTrue((5...30).contains(undos.count - 1), "Undo repeated \(undos.count - 1) times in a second; about 14 expected")
+
+        // Copy does not repeat, so a long press cannot copy or paste 25 times a second.
+        mac.clear()
+        element("extra-copy").press(forDuration: 1.0)
+        XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.c && !$0.isDown } }, "Copy never came up")
+        XCTAssertEqual(keys.map(\.keyCode), [MacKey.c, MacKey.c], "a held Copy sent \(keys)")
+        XCTAssertEqual(keys.map(\.isDown), [true, false])
+        XCTAssertEqual(keys.map(\.modifiers), [.command, .command])
+        XCTAssertEqual(keys.filter(\.isRepeat).count, 0, "a held Copy repeated")
+    }
+
+    /// E01-REQ-19, -21, -22. The six keys stay through a typed letter, the trackpad, hiding and
+    /// showing the keyboard, and the deck going away and coming back. After the app restarts
+    /// they are hidden again.
+    func testExtraKeysStayOpenUntilTheAppRestarts() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        chooseLaptopLayout("On")
+        openExtraKeys()
+        let undo = element("extra-undo"), extra = element("deck-extra")
+        let h = element("key-h")
+
+        mac.clear()
+        h.tap()
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty }, "h never arrived")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.h], "with the extra keys open, h sent \(keyDowns)")
+        XCTAssertTrue(undo.exists, "typing a letter hid the extra keys")
+        let pad = element("trackpad-pad")
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(undo.exists, "using the trackpad hid the extra keys")
+
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard button did not show the big trackpad")
+        XCTAssertTrue(undo.exists, "hiding the keyboard hid the extra keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys stopped reporting on with the keyboard hidden")
+        element("deck-keyboard").tap()
+        XCTAssertTrue(h.waitForExistence(timeout: 5), "the Keyboard button did not bring the keys back")
+        XCTAssertTrue(undo.exists, "showing the keyboard hid the extra keys")
+
+        // The deck goes away and comes back.
+        chooseLaptopLayout("Off")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button with Laptop layout off")
+        XCTAssertFalse(undo.exists, "the extra keys stayed without the deck")
+        chooseLaptopLayout("On")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the extra keys were closed when the deck came back")
+        XCTAssertTrue(extra.isSelected, "Extra keys does not report on after the deck came back")
+
+        // Restart without the reset, so Laptop layout is still "On": the deck shows, the keys do not.
+        app.terminate()
+        mac.clear()
+        app.launchEnvironment = mac.launchEnvironment
+        app.launch()
+        connect()
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck after a restart")
+        XCTAssertFalse(undo.exists, "the extra keys were still open after a restart")
+        XCTAssertFalse(element("deck-extra").isSelected, "Extra keys reports on after a restart")
+    }
+
+    /// E01-REQ-16, -17, -23, -24, -25. Zoom opens a pair over Emoji and Displays, both drawn
+    /// off. A touch on the pair changes nothing; a second tap on Zoom closes it; a touch on a
+    /// key, the trackpad or the picture closes it and still does its job; Extra keys opening and
+    /// the keyboard hiding close it.
+    func testTheZoomPairOpensAndClosesOnATouchOutside() throws {
+        connect()
+        chooseLaptopLayout("On")
+        let zoom = element("deck-zoom"), zoomOut = element("deck-zoom-out"), zoomIn = element("deck-zoom-in")
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertTrue(zoom.isEnabled, "Zoom is drawn off")
+        XCTAssertFalse(zoom.isSelected, "Zoom reports on at launch")
+        XCTAssertFalse(zoomIn.exists, "the Zoom pair shows at launch")
+
+        mac.clear()
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair")
+        XCTAssertTrue(zoomOut.exists, "no zoom out")
+        XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
+        XCTAssertEqual(zoomOut.label, "Zoom out")
+        XCTAssertEqual(zoomIn.label, "Zoom in")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
+        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        keepScreenshot("zoom-pair")
+
+        // An 88 × 38-pt capsule, its right edge on Zoom's left edge, over Emoji and Displays.
+        let deck = deckOnScreen()
+        let pair = DeckLayoutA.frames(deck: deck.size, keyboardHidden: false).zoomPair
+        let capsule = zoomOut.frame.union(zoomIn.frame)
+        let place = pair.capsule.offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        let worst = max(abs(capsule.minX - place.minX), abs(capsule.minY - place.minY),
+                        abs(capsule.width - place.width), abs(capsule.height - place.height))
+        XCTAssertLessThanOrEqual(worst, 1, "the Zoom pair is at \(capsule), the design says \(place)")
+        XCTAssertEqual(capsule.width, 88, accuracy: 1)
+        XCTAssertEqual(capsule.height, 38, accuracy: 1)
+        XCTAssertEqual(capsule.maxX, zoom.frame.minX, accuracy: 1, "the pair is not directly left of Zoom")
+        XCTAssertLessThan(zoomOut.frame.midX, zoomIn.frame.midX, "zoom out is not left of zoom in")
+        for covered in ["deck-emoji", "deck-displays"] {
+            let frame = element(covered).frame
+            XCTAssertTrue(capsule.minX <= frame.minX + 1 && frame.maxX <= capsule.maxX + 1, "the pair does not cover \(covered)")
+        }
+
+        // A touch on the pair: it stays, the Mac gets nothing, and Emoji under zoom out sends
+        // no control-command-space.
+        for half in [zoomIn, zoomOut] {
+            half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
+        XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on the Zoom pair sent \(inputMessages)")
+
+        // Sliding off Zoom before lifting does nothing: the pair stays open.
+        zoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: zoomOut.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(zoomIn.exists, "sliding off Zoom closed the pair")
+        XCTAssertTrue(inputMessages.isEmpty, "sliding off Zoom sent \(inputMessages)")
+
+        // A key closes the pair and still types.
+        element("key-h").tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a tap on key h did not close the pair")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on")
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty }, "the tap that closed the pair did not type h")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.h])
+
+        // A second tap on Zoom closes it.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair a second time")
+        zoom.tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a second tap on Zoom did not close the pair")
+
+        // The trackpad closes it and still moves the cursor.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        mac.clear()
+        let pad = element("trackpad-pad")
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a touch on the trackpad did not close the pair")
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 40 }, "the touch that closed the pair moved the cursor \(trackpadMoves) points")
+
+        // The Mac picture closes it and still clicks.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        mac.clear()
+        element("stream").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a touch on the picture did not close the pair")
+        XCTAssertTrue(waitUntil(5) { self.pointers.contains { $0.phase == .up } }, "the touch that closed the pair did not click the Mac")
+
+        // Extra keys opening closes it; the extra keys stay when Zoom opens again.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        element("deck-extra").tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "Extra keys opening did not close the pair")
+        XCTAssertTrue(element("extra-undo").waitForExistence(timeout: 5), "the tap that closed the pair did not open Extra keys")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on")
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open with the extra keys showing")
+        XCTAssertTrue(element("extra-undo").exists, "Zoom opening hid the extra keys")
+        keepScreenshot("zoom-pair-and-extra-keys")
+
+        // Hiding the keyboard closes it.
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard button did not show the big trackpad")
+        XCTAssertFalse(zoomIn.exists, "hiding the keyboard left the pair open")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on with the keyboard hidden")
+        XCTAssertTrue(element("extra-undo").exists, "hiding the keyboard hid the extra keys")
+    }
+
+    // MARK: - Layout B
+
+    /// E01-REQ-06, -10, -17, -18. Bent like a laptop and switched to layout B in the More panel,
+    /// the deck has no button row: the keyboard, 198 pt tall with rows of 45, above the trackpad
+    /// with a column of five 44 × 40 keys on each side, each part where EXPERIENCE.md puts it.
+    /// The Keyboard key swaps the keys for the big trackpad with Click and Right-click between
+    /// the columns, the columns stay where they were, and the key turns system blue.
+    ///
+    /// The hinge is moved and the pictures are taken by AXe through `FoldHelper`; with no helper
+    /// running this test fails.
+    func testLayoutBHasTheDesignSizesAtTheLaptopAngle() throws {
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 10), "no deck at 90 degrees")
+        chooseDeckLayout(.b)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch to layout B")
+        let h = element("key-h"), keyboardKey = element("deck-keyboard")
+        XCTAssertTrue(h.waitForExistence(timeout: 5), "layout B shows no keys")
+
+        // Let the panel's 0.25 s slide finish, then measure layout B against the design. AXe
+        // takes the pictures: one taken from inside the test comes out black on this simulator.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let before = try FoldHelper.screenshot("layout-b")
+        try checkLayoutBFrames(keysHidden: false, onTheDuoInnerScreen: true)
+        XCTAssertFalse(keyboardKey.isSelected, "the Keyboard key reports on with the keys showing")
+        XCTAssertEqual(keyboardKey.label, "Hide keyboard")
+        let columns = columnFrames()
+        let screen = app.windows.firstMatch.frame.size
+        let blueBefore = try shareOfSystemBlue(inPicture: before, at: columns[.keyboard] ?? .zero, screen: screen)
+        XCTAssertLessThanOrEqual(blueBefore, 0.2, "the Keyboard key reads blue with the keys showing")
+
+        keyboardKey.tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard key did not show the big trackpad")
+        XCTAssertTrue(app.buttons["Right-click"].exists, "no Right-click button after hiding the keys")
+        XCTAssertFalse(h.exists, "the keys stayed")
+        XCTAssertTrue(keyboardKey.isSelected, "the Keyboard key does not report on")
+        XCTAssertEqual(keyboardKey.label, "Show keyboard")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let after = try FoldHelper.screenshot("layout-b-big-trackpad")
+        try checkLayoutBFrames(keysHidden: true, onTheDuoInnerScreen: true)
+        // Every column button is exactly where it was.
+        for (button, was) in columns {
+            let now = element(button.identifier).frame
+            let moved = max(abs(now.minX - was.minX), abs(now.minY - was.minY),
+                            abs(now.width - was.width), abs(now.height - was.height))
+            XCTAssertLessThanOrEqual(moved, 0.5, "\(button.identifier) moved from \(was) to \(now) when the keys hid")
+        }
+        let blueAfter = try shareOfSystemBlue(inPicture: after, at: columns[.keyboard] ?? .zero, screen: screen)
+        XCTAssertGreaterThanOrEqual(blueAfter, 0.8, "the Keyboard key does not read system blue (#0A84FF) with the keys hidden")
+
+        keyboardKey.tap()
+        XCTAssertTrue(h.waitForExistence(timeout: 5), "the Keyboard key did not bring the keys back")
+        XCTAssertFalse(app.buttons["Click"].exists, "Click stayed with the keys showing")
+        XCTAssertFalse(keyboardKey.isSelected, "the Keyboard key still reports on")
+        try checkLayoutBFrames(keysHidden: false, onTheDuoInnerScreen: true)
+    }
+
+    /// E01-REQ-06 (touch areas), -18 (empty space). AXe taps the screen at exact points: in the
+    /// gap 5 pt above esc's key and in the gap below it, which both count as esc, and in the
+    /// middle of the empty desktop space on the trackpad, which is one click.
+    ///
+    /// With no helper running this test fails.
+    func testLayoutBTouchAreasAndEmptyDesktopSpaceTakeExactTaps() throws {
+        try FoldHelper.ask("ping")
+        // The fold across the screen, so AXe's points and the app's are the same way up.
+        try unfoldWithTheFoldAcross()
+        connect()
+        showLayoutB()
+
+        // First a tap whose result is known. If AXe measures the screen another way than the
+        // test does, this fails here and says so, not later as a wrong touch area.
+        let h = element("key-h").frame
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: h.midX, y: h.midY))
+        let turned = (try? FoldHelper.orientation()) ?? "unknown"
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty },
+                      "AXe tapped the middle of key h (\(h.midX), \(h.midY)) and no key arrived; the Mac got \(inputMessages). AXe's points are not the test's (AXe says the screen is turned \(turned))")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.h],
+                       "AXe tapped the middle of key h and another key arrived: AXe's points are not the test's (turned \(turned))")
+
+        // esc's key and the gaps that belong to it.
+        let esc = element("key-esc").frame, tab = element("key-⇥").frame
+        let gapBelow = tab.minY - esc.maxY
+        let gapAbove = esc.minY - element("key-123").frame.maxY
+        XCTAssertGreaterThanOrEqual(gapAbove, 7, "no 8-pt gap between the keys and esc")
+        XCTAssertGreaterThanOrEqual(gapBelow, 4, "too little room between esc and tab to tap in")
+        // 5 pt below on the design's 11.9-pt gap; on a shorter deck the gap is narrower, and the
+        // tap stays inside esc's half of it.
+        let below = min(5, gapBelow / 2 - 1)
+        for (place, y) in [("5 pt above", esc.minY - 5), ("\(below) pt below", esc.maxY + below)] {
+            mac.clear()
+            try FoldHelper.tap(CGPoint(x: esc.midX, y: y))
+            XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.escape && !$0.isDown } },
+                          "a tap \(place) esc's key did not reach the Mac as esc; it got \(inputMessages)")
+            XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.escape], "a tap \(place) esc's key")
+            XCTAssertTrue(inputMessages.allSatisfy {
+                if case .key(let key) = $0 { return key.keyCode == MacKey.escape }
+                return false
+            }, "a tap \(place) esc's key also sent \(inputMessages)")
+        }
+
+        // The empty desktop space: 8 pt inside the trackpad's top, left and right edges, 26 pt
+        // tall. Nothing is drawn there yet, so a tap in its middle is a trackpad tap: one click.
+        let pad = element("trackpad-pad").frame
+        let deck = deckBOnScreen(keysHidden: false)
+        let room = try XCTUnwrap(DeckLayoutB.frames(deck: deck.size, keyboardHidden: false).desktops)
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        XCTAssertEqual(room.minX, pad.minX + 8, accuracy: 1, "the desktop space's left edge")
+        XCTAssertEqual(room.minY, pad.minY + 8, accuracy: 1, "the desktop space's top")
+        XCTAssertEqual(room.width, pad.width - 16, accuracy: 1, "the desktop space's width")
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: room.midX, y: room.midY))
+        XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 },
+                      "a tap in the middle of the empty desktop space did not click; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(clicks(.down), 1, "the tap in the desktop space sent more than one press")
+        XCTAssertEqual(clicks(.up), 1, "the tap in the desktop space sent more than one release")
+        XCTAssertTrue(keys.isEmpty, "the tap in the desktop space sent keys: \(keys)")
+    }
+
+    /// E01-REQ-27, -28, -29. In the More panel B and C are selectable. A tap on B closes the
+    /// panel and puts the deck in layout B; the panel then marks B. B is still there after the
+    /// app restarts, and a tap on A brings layout A back.
+    func testLayoutBIsChosenInTheMorePanelAndSurvivesARestart() {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertFalse(deckIsLayoutB, "fresh settings do not start in layout A")
+        let a = app.buttons["layout-a"], b = app.buttons["layout-b"], c = app.buttons["layout-c"]
+
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel")
+        XCTAssertTrue(b.isEnabled, "the B picture is drawn off")
+        XCTAssertFalse(b.isSelected, "the B picture is marked before it was chosen")
+        // C is selectable too, and not marked: A is.
+        XCTAssertTrue(c.isEnabled, "the C picture is drawn off")
+        XCTAssertTrue(a.isSelected, "the A picture is not marked on fresh settings")
+        XCTAssertFalse(c.isSelected, "the C picture is marked")
+
+        // B: the panel closes and the deck is in layout B.
+        b.tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "a tap on B did not close the panel")
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch to layout B")
+        XCTAssertTrue(element("key-h").exists, "layout B shows no keys")
+        XCTAssertFalse(deckMore.isSelected, "the More key still reports on")
+        keepScreenshot("layout-b-chosen")
+
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout B")
+        XCTAssertTrue(deckMore.isSelected, "the More key does not report on while its panel is open")
+        XCTAssertTrue(b.isSelected, "the B picture is not marked while layout B shows")
+        XCTAssertFalse(a.isSelected, "the A picture is still marked")
+        XCTAssertFalse(c.isSelected, "the C picture is marked")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "Done did not close the panel")
+        XCTAssertTrue(deckIsLayoutB, "Done changed the layout")
+
+        // Restart without the reset: what was saved is read back.
+        app.terminate()
+        mac.clear()
+        app.launchEnvironment = mac.launchEnvironment
+        app.launch()
+        connect()
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck after a restart")
+        XCTAssertTrue(deckIsLayoutB, "layout B was not kept when the app restarted")
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel after a restart")
+        XCTAssertTrue(b.isSelected, "the B picture is not marked after a restart")
+
+        // A: back to layout A, panel closed.
+        a.tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "a tap on A did not close the panel")
+        XCTAssertTrue(waitUntil(5) { !self.deckIsLayoutB }, "the deck did not go back to layout A")
+        XCTAssertTrue(element("key-h").exists, "layout A's keys are gone after choosing A")
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout A")
+        XCTAssertTrue(a.isSelected, "the A picture is not marked after choosing A")
+        XCTAssertFalse(b.isSelected, "the B picture is still marked")
+    }
+
+    /// E01-REQ-12, -13, -16, -35 in layout B. The ten buttons carry the same identifiers and
+    /// VoiceOver labels as in A. tab goes down with a latched ⌘ and uses the latch up; esc
+    /// repeats while held; Emoji sends control-command-space; Apps, Microphone and Displays are
+    /// faint, send nothing and open nothing.
+    func testLayoutBEscTabEmojiAndTheButtonsNotBuiltYet() {
+        connect()
+        showLayoutB()
+        let a = element("key-a")
+        XCTAssertTrue(a.waitForExistence(timeout: 5), "layout B shows no keys")
+
+        // Labels and identifiers of EXPERIENCE.md, Accessibility Floor.
+        for button in DeckButton.allCases {
+            let found = element(button.identifier)
+            XCTAssertTrue(found.exists, "no \(button.identifier)")
+            XCTAssertEqual(found.label, button.label(), button.identifier)
+            XCTAssertFalse(found.isSelected, "\(button.identifier) reports on")
+        }
+
+        mac.clear()
+        element("key-⌘").tap()
+        element("key-⇥").tap()
+        a.tap()
+        XCTAssertTrue(waitUntil(5) { self.keyDowns.count >= 2 }, "the Mac got \(keyDowns.count) key presses")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.tab, MacKey.a])
+        XCTAssertEqual(keyDowns[0].modifiers, .command, "tab did not go down with ⌘ alone")
+        XCTAssertEqual(keyDowns[1].modifiers, [], "⌘ was still latched after tab")
+        XCTAssertTrue(keys.contains { $0.keyCode == MacKey.tab && !$0.isDown }, "tab never came up")
+
+        // Held for a second: one press, then repeats from 0.45 s on at 25 a second (about 14).
+        mac.clear()
+        element("key-esc").press(forDuration: 1.0)
+        XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.escape && !$0.isDown } }, "esc never came up")
+        let escapes = keys.filter { $0.keyCode == MacKey.escape && $0.isDown }
+        XCTAssertEqual(escapes.first?.isRepeat, false, "the first esc was marked as a repeat")
+        let repeats = escapes.dropFirst()
+        XCTAssertTrue(repeats.allSatisfy(\.isRepeat), "a later esc was not marked as a repeat")
+        XCTAssertTrue((5...30).contains(repeats.count), "esc repeated \(repeats.count) times in a second; about 14 expected")
+        mac.clear()
+        element("key-esc").tap()
+        XCTAssertTrue(waitUntil(5) { self.keys.count >= 2 }, "a tap on esc sent \(keys.count) messages")
+        XCTAssertEqual(keys.map(\.keyCode), [MacKey.escape, MacKey.escape])
+        XCTAssertEqual(keys.filter(\.isRepeat).count, 0, "a short tap on esc repeated")
+
+        // Emoji: space with control and command only, when the finger lifts.
+        mac.clear()
+        let emoji = element("deck-emoji")
+        if DeckButton.emojiIsWired {
+            XCTAssertTrue(emoji.isEnabled, "Emoji is drawn off")
+            emoji.tap()
+            XCTAssertTrue(waitUntil(5) { self.keys.count >= 2 }, "Emoji sent \(keys.count) messages")
+            XCTAssertEqual(keys.map(\.keyCode), [MacKey.space, MacKey.space])
+            XCTAssertEqual(keys.map(\.isDown), [true, false])
+            XCTAssertEqual(keys.map(\.modifiers), [[.control, .command], [.control, .command]])
+        } else {
+            // The fallback: the Mac's picker did not open from the phone, so Emoji ships off.
+            XCTAssertFalse(emoji.isEnabled, "Emoji is not drawn off")
+            emoji.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            XCTAssertTrue(keys.isEmpty, "Emoji is off but sent \(keys)")
+        }
+
+        // The buttons not built yet: nothing reaches the Mac, nothing opens.
+        mac.clear()
+        let off: [DeckButton] = [.apps, .microphone, .displays]
+        for button in off {
+            XCTAssertEqual(button.behaviour, .off)
+            let found = element(button.identifier)
+            XCTAssertFalse(found.isEnabled, "\(button.identifier) is not drawn off")
+            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "the buttons not built yet sent \(inputMessages)")
+        XCTAssertFalse(panelTitle.exists, "a button not built yet opened the More panel")
+        XCTAssertTrue(a.exists, "a button not built yet hid the keys")
+        for button in off {
+            XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
+        }
+    }
+
+    /// E01-REQ-17, -19, -20, -21, -35 in layout B. A tap on Extra keys shows the six keys at the
+    /// top of the trackpad, 44 × 36 pt each, in the desktops' place, and turns the key on. Undo
+    /// sends command-Z. Switched to layout A they sit in the row; back in B, on the trackpad.
+    /// A second tap hides them and the desktop space is trackpad again.
+    func testLayoutBExtraKeysShowOnTheTrackpadAndFollowTheLayout() throws {
+        connect()
+        showLayoutB()
+        let extra = element("deck-extra"), undo = element("extra-undo")
+        XCTAssertTrue(extra.isEnabled, "Extra keys is drawn off")
+        XCTAssertFalse(extra.isSelected, "Extra keys reports on at launch")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) shows at launch")
+        }
+
+        mac.clear()
+        extra.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Extra keys did not show its keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
+        keepScreenshot("layout-b-extra-keys")
+        try checkLayoutBExtraKeys()
+        XCTAssertTrue(inputMessages.isEmpty, "opening Extra keys sent \(inputMessages)")
+
+        // Undo sends command-Z, down and up, and nothing reaches the trackpad under it.
+        undo.tap()
+        XCTAssertTrue(waitUntil(5) { self.keys.count >= 2 }, "Undo sent \(keys.count) key messages")
+        XCTAssertEqual(keys.map(\.keyCode), [MacKey.z, MacKey.z])
+        XCTAssertEqual(keys.map(\.isDown), [true, false])
+        XCTAssertEqual(keys.map(\.modifiers), [.command, .command], "Undo went with something other than ⌘")
+        XCTAssertEqual(inputMessages.count, 2, "the tap on Undo also reached the trackpad: \(inputMessages)")
+
+        // In layout A the six keys sit in the row, where `DeckLayoutA.frames` puts them.
+        chooseDeckLayout(.a)
+        XCTAssertTrue(waitUntil(5) { !self.deckIsLayoutB }, "the deck did not switch to layout A")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the change to layout A closed the extra keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys stopped reporting on in layout A")
+        let deckA = deckOnScreen()
+        let inRow = DeckLayoutA.frames(deck: deckA.size, keyboardHidden: false, extraKeysOpen: true)
+        for key in ExtraKey.allCases {
+            let place = try XCTUnwrap(inRow.extraKeys[key]).offsetBy(dx: deckA.origin.x, dy: deckA.origin.y)
+            let frame = element(key.identifier).frame
+            let worst = max(abs(frame.minX - place.minX), abs(frame.minY - place.minY),
+                            abs(frame.width - place.width), abs(frame.height - place.height))
+            XCTAssertLessThanOrEqual(worst, 1, "in layout A \(key.identifier) is at \(frame), the design says \(place)")
+        }
+        XCTAssertLessThan(undo.frame.maxY, element("key-q").frame.minY, "in layout A the extra keys are not in the row above the keys")
+
+        // Back in layout B they are on the trackpad again.
+        chooseDeckLayout(.b)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch back to layout B")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the change to layout B closed the extra keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys stopped reporting on back in layout B")
+        try checkLayoutBExtraKeys()
+
+        // A second tap hides them; their place is the empty desktop space again, where a tap
+        // is a trackpad tap.
+        extra.tap()
+        XCTAssertTrue(waitUntilGone(undo, 5), "a second tap on Extra keys did not hide its keys")
+        XCTAssertFalse(extra.isSelected, "Extra keys still reports on")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) stayed")
+        }
+        mac.clear()
+        let pad = element("trackpad-pad")
+        // 21 pt down: the middle of the 26-pt space that starts 8 pt below the trackpad's top.
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0)).withOffset(CGVector(dx: 0, dy: 21)).tap()
+        XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 }, "a tap in the desktop space did not click after the extra keys closed")
+        XCTAssertTrue(keys.isEmpty, "a tap where Copy was still sent \(keys)")
+    }
+
+    /// E01-REQ-16, -17, -23, -24, -25, -35 in layout B. Zoom opens an 88 × 38-pt pair directly
+    /// left of the magnifier, over the trackpad's right edge, both halves drawn off. A touch on
+    /// the pair changes nothing and does not reach the trackpad under it. A finger sliding on
+    /// the trackpad closes the pair and still moves the pointer. The pair is in the same place
+    /// with the keys hidden, and a change of layout leaves it closed.
+    func testLayoutBZoomPairOpensOverTheTrackpadAndCloses() throws {
+        connect()
+        showLayoutB()
+        let zoom = element("deck-zoom"), zoomOut = element("deck-zoom-out"), zoomIn = element("deck-zoom-in")
+        let pad = element("trackpad-pad")
+        XCTAssertTrue(zoom.isEnabled, "Zoom is drawn off")
+        XCTAssertFalse(zoom.isSelected, "Zoom reports on at launch")
+        XCTAssertFalse(zoomIn.exists, "the Zoom pair shows at launch")
+
+        mac.clear()
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair")
+        XCTAssertTrue(zoomOut.exists, "no zoom out")
+        XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
+        XCTAssertEqual(zoomOut.label, "Zoom out")
+        XCTAssertEqual(zoomIn.label, "Zoom in")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
+        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        keepScreenshot("layout-b-zoom-pair")
+        let capsule = try checkLayoutBZoomPair(keysHidden: false)
+
+        // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
+        for half in [zoomIn, zoomOut] {
+            half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
+        XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on the Zoom pair sent \(inputMessages)")
+
+        // One finger sliding on the trackpad's left half closes the pair and still moves the pointer.
+        mac.clear()
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.6)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a touch on the trackpad did not close the pair")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on")
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 40 }, "the touch that closed the pair moved the pointer \(trackpadMoves) points")
+
+        // A second tap on Zoom closes it.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair a second time")
+        zoom.tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a second tap on Zoom did not close the pair")
+
+        // Hiding the keys closes it; opened again, it is where it was.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard key did not show the big trackpad")
+        XCTAssertFalse(zoomIn.exists, "hiding the keys left the pair open")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on with the keys hidden")
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair with the keys hidden")
+        let capsuleHidden = try checkLayoutBZoomPair(keysHidden: true)
+        let moved = max(abs(capsuleHidden.minX - capsule.minX), abs(capsuleHidden.minY - capsule.minY))
+        XCTAssertLessThanOrEqual(moved, 0.5, "with the keys hidden the pair is at \(capsuleHidden), with them showing at \(capsule)")
+        element("deck-keyboard").tap()
+        XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the Keyboard key did not bring the keys back")
+        XCTAssertFalse(zoomIn.exists, "showing the keys left the pair open")
+
+        // After a change of layout the pair is closed, in A and back in B.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        chooseDeckLayout(.a)
+        XCTAssertTrue(waitUntil(5) { !self.deckIsLayoutB }, "the deck did not switch to layout A")
+        XCTAssertFalse(zoomIn.exists, "the pair is open after the change to layout A")
+        XCTAssertFalse(zoom.isSelected, "Zoom reports on after the change to layout A")
+        chooseDeckLayout(.b)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch back to layout B")
+        XCTAssertFalse(zoomIn.exists, "the pair is open after the change back to layout B")
+        XCTAssertFalse(zoom.isSelected, "Zoom reports on after the change back to layout B")
+    }
+
+    // MARK: - Layout C
+
+    /// E01-REQ-07, -10, -16, -17, -18. Bent like a laptop and switched to layout C in the More
+    /// panel, the deck has no button row and nothing beside the trackpad: the keyboard, 202 pt
+    /// tall with rows of 46, above a trackpad 625 pt wide with five icons along each side, each
+    /// with a 44 × 44 touch area 12 pt in from the trackpad's edge, each part where
+    /// EXPERIENCE.md puts it. An icon is a plain picture with no box. The icons not built yet
+    /// send nothing. The Keyboard icon swaps the keys for the big trackpad with its icons and
+    /// Click and Right-click below, and turns system blue.
+    ///
+    /// The hinge is moved and the pictures are taken by AXe through `FoldHelper`; with no helper
+    /// running this test fails.
+    func testLayoutCHasTheDesignSizesAtTheLaptopAngle() throws {
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 10), "no deck at 90 degrees")
+        chooseDeckLayout(.c)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutC }, "the deck did not switch to layout C")
+        let h = element("key-h"), keyboardIcon = element("deck-keyboard"), zoom = element("deck-zoom")
+        XCTAssertTrue(h.waitForExistence(timeout: 5), "layout C shows no keys")
+
+        // Let the panel's 0.25 s slide finish, then measure layout C against the design. AXe
+        // takes the pictures: one taken from inside the test comes out black on this simulator.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let before = try FoldHelper.screenshot("layout-c")
+        try checkLayoutCFrames(keysHidden: false, onTheDuoInnerScreen: true)
+        XCTAssertFalse(keyboardIcon.isSelected, "the Keyboard icon reports on with the keys showing")
+        XCTAssertEqual(keyboardIcon.label, "Hide keyboard")
+        // A plain icon: in the picture, the magnifier's touch area is bare trackpad except for
+        // the picture in its middle. Before the tap nothing in the Keyboard icon reads blue.
+        let screen = app.windows.firstMatch.frame.size
+        let turn = try checkIconIsPlain(inPicture: before, touchArea: zoom.frame, screen: screen, name: "deck-zoom")
+        // The keyboard symbol is wider than it is tall, so it would spill out of its 23-pt
+        // picture if the symbols were not scaled to fit. At rest it is white, like the magnifier.
+        _ = try checkIconIsPlain(inPicture: before, touchArea: keyboardIcon.frame, screen: screen, name: "deck-keyboard")
+        let blueBefore = try bluePixels(inPicture: before, in: middle(of: keyboardIcon.frame, side: 23), screen: screen, turn: turn)
+        XCTAssertEqual(blueBefore, 0, "the Keyboard icon reads blue with the keys showing")
+
+        // The icons not built yet: faint, and a tap reaches neither the Mac nor the trackpad.
+        mac.clear()
+        let off: [DeckButton] = [.apps, .microphone, .displays]
+        for button in off {
+            XCTAssertEqual(button.behaviour, .off)
+            let found = element(button.identifier)
+            XCTAssertFalse(found.isEnabled, "\(button.identifier) is not drawn off")
+            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "the icons not built yet sent \(inputMessages)")
+        XCTAssertFalse(panelTitle.exists, "an icon not built yet opened the More panel")
+        XCTAssertTrue(h.exists, "an icon not built yet hid the keys")
+        for button in off {
+            XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
+        }
+
+        keyboardIcon.tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard icon did not show the big trackpad")
+        XCTAssertTrue(app.buttons["Right-click"].exists, "no Right-click button after hiding the keys")
+        XCTAssertFalse(h.exists, "the keys stayed")
+        XCTAssertTrue(keyboardIcon.isSelected, "the Keyboard icon does not report on")
+        XCTAssertEqual(keyboardIcon.label, "Show keyboard")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let after = try FoldHelper.screenshot("layout-c-big-trackpad")
+        try checkLayoutCFrames(keysHidden: true, onTheDuoInnerScreen: true)
+        // The magnifier is still a plain icon at its new place, and the Keyboard icon's picture
+        // now reads system blue.
+        let turnAfter = try checkIconIsPlain(inPicture: after, touchArea: zoom.frame, screen: screen, name: "deck-zoom, keys hidden")
+        let blueAfter = try bluePixels(inPicture: after, in: middle(of: keyboardIcon.frame, side: 23), screen: screen, turn: turnAfter)
+        XCTAssertGreaterThanOrEqual(blueAfter, 30,
+                                    "the Keyboard icon's middle 23 × 23 pt does not read system blue (#0A84FF) with the keys hidden: \(blueAfter) blue pixels")
+
+        keyboardIcon.tap()
+        XCTAssertTrue(h.waitForExistence(timeout: 5), "the Keyboard icon did not bring the keys back")
+        XCTAssertFalse(app.buttons["Click"].exists, "Click stayed with the keys showing")
+        XCTAssertFalse(keyboardIcon.isSelected, "the Keyboard icon still reports on")
+        XCTAssertEqual(keyboardIcon.label, "Hide keyboard")
+        try checkLayoutCFrames(keysHidden: false, onTheDuoInnerScreen: true)
+    }
+
+    /// E01-REQ-08, -09, -16, -18. AXe touches the screen at exact points. A tap 2 pt inside
+    /// esc's touch area is esc; 2 pt outside it is a trackpad click. A finger that starts on the
+    /// trackpad and slides across esc only moves the pointer. A tap on Apps, and a finger that
+    /// starts on Apps and slides into the trackpad, send nothing at all. A tap in the empty
+    /// desktop space is one click, and two fingers between the icons one right-click. A finger
+    /// that slides off More before lifting does not open the panel.
+    ///
+    /// With no helper running this test fails.
+    func testLayoutCIconsTakeOnlyTheTouchesThatStartOnThem() throws {
+        try FoldHelper.ask("ping")
+        // The fold across the screen, so AXe's points and the app's are the same way up.
+        try unfoldWithTheFoldAcross()
+        connect()
+        showLayoutC()
+        try requireAXePointsMatchTheTests()
+
+        let esc = element("key-esc").frame, pad = element("trackpad-pad").frame
+        XCTAssertEqual(esc.width, 44, accuracy: 1, "esc's touch area")
+        XCTAssertEqual(esc.height, 44, accuracy: 1, "esc's touch area")
+        XCTAssertGreaterThanOrEqual(esc.minX - pad.minX, 11, "no trackpad left of esc to tap on")
+
+        // 2 pt inside esc's touch area, at its left and right edges: esc, and nothing else.
+        for (place, x) in [("2 pt inside its right edge", esc.maxX - 2), ("2 pt inside its left edge", esc.minX + 2)] {
+            mac.clear()
+            try FoldHelper.tap(CGPoint(x: x, y: esc.midY))
+            XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.escape && !$0.isDown } },
+                          "a tap on esc's touch area, \(place), did not reach the Mac as esc; it got \(inputMessages)")
+            XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.escape], "a tap on esc's touch area, \(place)")
+            XCTAssertTrue(inputMessages.allSatisfy {
+                if case .key(let key) = $0 { return key.keyCode == MacKey.escape }
+                return false
+            }, "a tap on esc's touch area, \(place), also sent \(inputMessages)")
+        }
+        // 2 pt outside it, on the trackpad: one click and no esc.
+        for (place, x) in [("2 pt right of it", esc.maxX + 2), ("2 pt left of it", esc.minX - 2)] {
+            mac.clear()
+            try FoldHelper.tap(CGPoint(x: x, y: esc.midY))
+            XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 },
+                          "a tap \(place) esc's touch area did not click; the Mac got \(inputMessages)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            XCTAssertEqual(clicks(.down), 1, "a tap \(place) esc's touch area sent more than one press")
+            XCTAssertEqual(clicks(.up), 1, "a tap \(place) esc's touch area sent more than one release")
+            XCTAssertTrue(keys.isEmpty, "a tap \(place) esc's touch area sent keys: \(keys)")
+        }
+
+        // A finger that starts on the trackpad 10 pt right of the left icons and slides left
+        // across esc: pointer moves only.
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: esc.maxX + 10, y: esc.midY), to: CGPoint(x: esc.minX - 6, y: esc.midY))
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves < -20 },
+                      "a slide across esc moved the pointer \(trackpadMoves) points; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(keys.isEmpty, "a slide that started on the trackpad pressed a key on its way: \(keys)")
+        XCTAssertTrue(onlyPointerMoves, "a slide across esc sent more than pointer moves: \(inputMessages)")
+
+        // Apps is not built yet. A tap on it, and a finger that starts on it and slides 100 pt
+        // into the trackpad, send nothing: no click and no pointer move.
+        let apps = element("deck-apps").frame
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: apps.midX, y: apps.midY))
+        try FoldHelper.swipe(from: CGPoint(x: apps.midX, y: apps.midY), to: CGPoint(x: apps.midX + 100, y: apps.midY))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "a touch that started on Apps sent \(inputMessages)")
+        XCTAssertFalse(panelTitle.exists, "a touch on Apps opened the More panel")
+
+        // The empty desktop space, 8 pt below the trackpad's top between the two columns of
+        // icons. Nothing is drawn there yet, so a tap in its middle is a trackpad tap: one click.
+        let deck = deckCOnScreen(keysHidden: false)
+        let room = try XCTUnwrap(DeckLayoutC.frames(deck: deck.size, keyboardHidden: false).desktops)
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        XCTAssertEqual(room.minY, pad.minY + 8, accuracy: 1, "the desktop space's top")
+        XCTAssertEqual(room.minX, esc.maxX, accuracy: 1, "the desktop space's left edge")
+        XCTAssertEqual(room.width, pad.width - 112, accuracy: 1, "the desktop space's width")
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: room.midX, y: room.midY))
+        XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 },
+                      "a tap in the middle of the empty desktop space did not click; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(clicks(.down), 1, "the tap in the desktop space sent more than one press")
+        XCTAssertEqual(clicks(.up), 1, "the tap in the desktop space sent more than one release")
+        XCTAssertTrue(keys.isEmpty, "the tap in the desktop space sent keys: \(keys)")
+
+        // Two fingers in the trackpad's middle, between the icon columns: one right-click.
+        mac.clear()
+        try FoldHelper.twoFingerTap(CGPoint(x: pad.midX - 25, y: pad.midY), CGPoint(x: pad.midX + 25, y: pad.midY))
+        XCTAssertTrue(waitUntil(5) { self.rightClicks(.up) >= 1 },
+                      "a two-finger tap on the trackpad did not right-click; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(rightClicks(.down), 1, "the two-finger tap sent more than one right press")
+        XCTAssertEqual(rightClicks(.up), 1, "the two-finger tap sent more than one right release")
+        XCTAssertEqual(clicks(.down), 0, "the two-finger tap also sent a left click")
+        XCTAssertTrue(keys.isEmpty, "the two-finger tap sent keys: \(keys)")
+
+        // A finger that starts on More and slides 40 pt right before lifting: no panel, and the
+        // trackpad it crossed got nothing. A tap at the same point does open the panel.
+        let more = element("deck-more").frame
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: more.midX, y: more.midY), to: CGPoint(x: more.midX + 40, y: more.midY))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(panelTitle.exists, "sliding off More opened the panel")
+        XCTAssertFalse(deckMore.isSelected, "More reports on after a finger slid off it")
+        XCTAssertTrue(inputMessages.isEmpty, "the slide that started on More sent \(inputMessages)")
+        try FoldHelper.tap(CGPoint(x: more.midX, y: more.midY))
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "a tap in the middle of More did not open the panel")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "Done did not close the panel")
+    }
+
+    /// E01-REQ-27, -28, -29. In the More panel C is selectable. A tap on it closes the panel and
+    /// puts the deck in layout C; the panel then marks C with the outline and tick. C is still
+    /// there after the app restarts, and a tap on A brings layout A back.
+    func testLayoutCIsChosenInTheMorePanelAndSurvivesARestart() {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertFalse(deckIsLayoutC, "fresh settings do not start in layout A")
+        let a = app.buttons["layout-a"], b = app.buttons["layout-b"], c = app.buttons["layout-c"]
+
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel")
+        XCTAssertTrue(c.isEnabled, "the C picture is drawn off")
+        XCTAssertEqual(c.label, DeckLayoutChoice.c.title)
+        XCTAssertFalse(c.isSelected, "the C picture is marked before it was chosen")
+        XCTAssertTrue(a.isSelected, "the A picture is not marked on fresh settings")
+
+        // C: the panel closes and the deck is in layout C.
+        c.tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "a tap on C did not close the panel")
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutC }, "the deck did not switch to layout C")
+        XCTAssertTrue(element("key-h").exists, "layout C shows no keys")
+        XCTAssertFalse(deckMore.isSelected, "the More icon still reports on")
+        keepScreenshot("layout-c-chosen")
+
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout C")
+        XCTAssertTrue(deckMore.isSelected, "the More icon does not report on while its panel is open")
+        XCTAssertTrue(c.isSelected, "the C picture is not marked while layout C shows")
+        XCTAssertFalse(a.isSelected, "the A picture is still marked")
+        XCTAssertFalse(b.isSelected, "the B picture is marked")
+        keepScreenshot("layout-c-marked")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "Done did not close the panel")
+        XCTAssertTrue(deckIsLayoutC, "Done changed the layout")
+
+        // Restart without the reset: what was saved is read back.
+        app.terminate()
+        mac.clear()
+        app.launchEnvironment = mac.launchEnvironment
+        app.launch()
+        connect()
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck after a restart")
+        XCTAssertTrue(deckIsLayoutC, "layout C was not kept when the app restarted")
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel after a restart")
+        XCTAssertTrue(c.isSelected, "the C picture is not marked after a restart")
+
+        // B from C, then A: each switch closes the panel and draws that layout.
+        b.tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "a tap on B did not close the panel")
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB && !self.deckIsLayoutC }, "the deck did not switch from C to layout B")
+        chooseDeckLayout(.a)
+        XCTAssertTrue(waitUntil(5) { !self.deckIsLayoutB && !self.deckIsLayoutC }, "the deck did not go back to layout A")
+        XCTAssertTrue(element("key-h").exists, "layout A's keys are gone after choosing A")
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel in layout A")
+        XCTAssertTrue(a.isSelected, "the A picture is not marked after choosing A")
+        XCTAssertFalse(c.isSelected, "the C picture is still marked")
+    }
+
+    /// E01-REQ-09, -17, -19, -23, -24, -35 in layout C. A tap on Extra keys shows the six keys
+    /// at the top of the trackpad, 44 × 36 pt each, in the desktops' place, and turns the icon
+    /// on; each sends its own shortcut. A finger that starts in the trackpad's middle and slides
+    /// up across them only moves the pointer. A second tap hides them. Zoom opens an 88 × 38-pt
+    /// pair directly left of the magnifier icon, over the trackpad; a finger sliding on the
+    /// trackpad closes it and still moves the pointer; with the keys hidden the pair follows
+    /// the icon to its new place.
+    ///
+    /// The slide across the six keys is AXe's; with no helper running this test fails.
+    func testLayoutCExtraKeysAndZoomPairShowOnTheTrackpad() throws {
+        try FoldHelper.ask("ping")
+        try unfoldWithTheFoldAcross()
+        connect()
+        showLayoutC()
+        try requireAXePointsMatchTheTests()
+        let extra = element("deck-extra"), undo = element("extra-undo")
+        let pad = element("trackpad-pad")
+        XCTAssertTrue(extra.isEnabled, "Extra keys is drawn off")
+        XCTAssertFalse(extra.isSelected, "Extra keys reports on at launch")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) shows at launch")
+        }
+
+        mac.clear()
+        extra.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Extra keys did not show its keys")
+        XCTAssertTrue(extra.isSelected, "Extra keys does not report on while its keys show")
+        keepScreenshot("layout-c-extra-keys")
+        try checkLayoutCExtraKeys()
+        XCTAssertTrue(inputMessages.isEmpty, "opening Extra keys sent \(inputMessages)")
+
+        // Each of the six sends its own shortcut, down and up, and nothing reaches the trackpad
+        // under it: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Paste ⌘V, volume down 73 and volume up 72.
+        for key in ExtraKey.allCases { element(key.identifier).tap() }
+        XCTAssertTrue(waitUntil(5) { self.keys.filter { !$0.isDown }.count >= 6 }, "the Mac got \(keys.count) key messages")
+        let codes: [UInt16] = [MacKey.z, MacKey.z, MacKey.c, MacKey.v, 73, 72]
+        let own: [KeyModifiers] = [.command, [.shift, .command], .command, .command, [], []]
+        XCTAssertEqual(keyDowns.map(\.keyCode), codes)
+        XCTAssertEqual(keyDowns.map(\.modifiers), own, "an extra key went down with something other than its own modifiers")
+        XCTAssertEqual(inputMessages.count, 12, "the taps on the six keys also reached the trackpad: \(inputMessages)")
+
+        // A finger that starts in the trackpad's middle and slides up across the six keys, over
+        // Copy, to the trackpad's top: pointer moves only, no shortcut.
+        let copy = element("extra-copy").frame
+        XCTAssertLessThan(copy.maxY, pad.frame.midY - 20, "the trackpad's middle is not clear of the six keys")
+        mac.clear()
+        try FoldHelper.swipe(from: CGPoint(x: copy.midX, y: pad.frame.midY), to: CGPoint(x: copy.midX, y: pad.frame.minY + 2))
+        XCTAssertTrue(waitUntil(5) { self.trackpadMovesDown < -20 },
+                      "a slide up across the six keys moved the pointer \(trackpadMovesDown) points; the Mac got \(inputMessages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(keys.isEmpty, "a slide that started on the trackpad pressed an extra key on its way: \(keys)")
+        XCTAssertTrue(onlyPointerMoves, "a slide across the six keys sent more than pointer moves: \(inputMessages)")
+        XCTAssertTrue(undo.exists, "a slide on the trackpad hid the extra keys")
+
+        // A second tap hides them; their place is the empty desktop space again, where a tap
+        // is a trackpad tap.
+        extra.tap()
+        XCTAssertTrue(waitUntilGone(undo, 5), "a second tap on Extra keys did not hide its keys")
+        XCTAssertFalse(extra.isSelected, "Extra keys still reports on")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) stayed")
+        }
+        mac.clear()
+        // 21 pt down: the middle of the 26-pt space that starts 8 pt below the trackpad's top.
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0)).withOffset(CGVector(dx: 0, dy: 21)).tap()
+        XCTAssertTrue(waitUntil(5) { self.clicks(.up) >= 1 }, "a tap in the desktop space did not click after the extra keys closed")
+        XCTAssertTrue(keys.isEmpty, "a tap where Copy was still sent \(keys)")
+
+        // The Zoom pair.
+        let zoom = element("deck-zoom"), zoomOut = element("deck-zoom-out"), zoomIn = element("deck-zoom-in")
+        XCTAssertTrue(zoom.isEnabled, "Zoom is drawn off")
+        XCTAssertFalse(zoom.isSelected, "Zoom reports on at launch")
+        XCTAssertFalse(zoomIn.exists, "the Zoom pair shows at launch")
+        mac.clear()
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair")
+        XCTAssertTrue(zoomOut.exists, "no zoom out")
+        XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
+        XCTAssertEqual(zoomOut.label, "Zoom out")
+        XCTAssertEqual(zoomIn.label, "Zoom in")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
+        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        keepScreenshot("layout-c-zoom-pair")
+        try checkLayoutCZoomPair(keysHidden: false)
+
+        // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
+        for half in [zoomIn, zoomOut] {
+            half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
+        XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on the Zoom pair sent \(inputMessages)")
+
+        // One finger sliding on the trackpad's middle closes the pair and still moves the pointer.
+        mac.clear()
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a touch on the trackpad did not close the pair")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on")
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 40 }, "the touch that closed the pair moved the pointer \(trackpadMoves) points")
+
+        // A second tap on Zoom closes it.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair a second time")
+        zoom.tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a second tap on Zoom did not close the pair")
+
+        // Hiding the keys closes it. Opened again, it is left of the magnifier's new place on
+        // the big trackpad.
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard icon did not show the big trackpad")
+        XCTAssertFalse(zoomIn.exists, "hiding the keys left the pair open")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on with the keys hidden")
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair with the keys hidden")
+        try checkLayoutCZoomPair(keysHidden: true)
+        element("deck-keyboard").tap()
+        XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the Keyboard icon did not bring the keys back")
+        XCTAssertFalse(zoomIn.exists, "showing the keys left the pair open")
+    }
+
+    /// E01-REQ-08, -35 in layout C. The ten icons carry the same identifiers and VoiceOver
+    /// labels as in A, and each one's element is its 44 × 44 touch area. tab goes down with a
+    /// latched ⌘ and uses the latch up; esc goes down at the touch and repeats while held; Emoji
+    /// sends control-command-space when the finger lifts.
+    func testLayoutCIconsCarryTheSameNamesAndEscTabEmojiWork() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        showLayoutC()
+        let a = element("key-a")
+        XCTAssertTrue(a.waitForExistence(timeout: 5), "layout C shows no keys")
+
+        // Labels and identifiers of EXPERIENCE.md, Accessibility Floor.
+        for button in DeckButton.allCases {
+            let found = element(button.identifier)
+            XCTAssertTrue(found.exists, "no \(button.identifier)")
+            XCTAssertEqual(found.label, button.label(), button.identifier)
+            XCTAssertFalse(found.isSelected, "\(button.identifier) reports on")
+            XCTAssertEqual(found.isEnabled, button.behaviour != .off, "\(button.identifier) drawn on or off wrongly")
+            XCTAssertEqual(found.frame.width, 44, accuracy: 1, "\(button.identifier)'s element is not its touch area")
+            XCTAssertEqual(found.frame.height, 44, accuracy: 1, "\(button.identifier)'s element is not its touch area")
+        }
+
+        mac.clear()
+        element("key-⌘").tap()
+        element("key-⇥").tap()
+        a.tap()
+        XCTAssertTrue(waitUntil(5) { self.keyDowns.count >= 2 }, "the Mac got \(keyDowns.count) key presses")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.tab, MacKey.a])
+        XCTAssertEqual(keyDowns[0].modifiers, .command, "tab did not go down with ⌘ alone")
+        XCTAssertEqual(keyDowns[1].modifiers, [], "⌘ was still latched after tab")
+        XCTAssertTrue(keys.contains { $0.keyCode == MacKey.tab && !$0.isDown }, "tab never came up")
+
+        // Held for a second: one press, then repeats from 0.45 s on at 25 a second (about 14).
+        mac.clear()
+        element("key-esc").press(forDuration: 1.0)
+        XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.escape && !$0.isDown } }, "esc never came up")
+        let escapes = keys.filter { $0.keyCode == MacKey.escape && $0.isDown }
+        XCTAssertEqual(escapes.first?.isRepeat, false, "the first esc was marked as a repeat")
+        let repeats = escapes.dropFirst()
+        XCTAssertTrue(repeats.allSatisfy(\.isRepeat), "a later esc was not marked as a repeat")
+        XCTAssertTrue((5...30).contains(repeats.count), "esc repeated \(repeats.count) times in a second; about 14 expected")
+        XCTAssertTrue(inputMessages.allSatisfy {
+            if case .key = $0 { return true }
+            return false
+        }, "a held esc also reached the trackpad under it: \(inputMessages)")
+        mac.clear()
+        element("key-esc").tap()
+        XCTAssertTrue(waitUntil(5) { self.keys.count >= 2 }, "a tap on esc sent \(keys.count) messages")
+        XCTAssertEqual(keys.map(\.keyCode), [MacKey.escape, MacKey.escape])
+        XCTAssertEqual(keys.filter(\.isRepeat).count, 0, "a short tap on esc repeated")
+
+        // Emoji: space with control and command only, when the finger lifts, and no click from
+        // the trackpad under the icon.
+        mac.clear()
+        let emoji = element("deck-emoji")
+        if DeckButton.emojiIsWired {
+            emoji.tap()
+            XCTAssertTrue(waitUntil(5) { self.keys.count >= 2 }, "Emoji sent \(keys.count) messages")
+            XCTAssertEqual(keys.map(\.keyCode), [MacKey.space, MacKey.space])
+            XCTAssertEqual(keys.map(\.isDown), [true, false])
+            XCTAssertEqual(keys.map(\.modifiers), [[.control, .command], [.control, .command]])
+            XCTAssertEqual(inputMessages.count, 2, "the tap on Emoji also reached the trackpad: \(inputMessages)")
+        } else {
+            // The fallback: the Mac's picker did not open from the phone, so Emoji ships off.
+            emoji.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            XCTAssertTrue(inputMessages.isEmpty, "Emoji is off but sent \(inputMessages)")
+        }
+
+        // Sliding off Keyboard, Emoji or More before lifting does nothing. The finger slides
+        // onto the keyboard, and neither a key nor the trackpad gets it.
+        mac.clear()
+        let away = element("key-g").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for identifier in ["deck-keyboard", "deck-emoji", "deck-more"] {
+            element(identifier).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.2, thenDragTo: away, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "sliding off an icon sent \(inputMessages)")
+        XCTAssertTrue(a.exists, "sliding off the Keyboard icon hid the keys")
+        XCTAssertFalse(panelTitle.exists, "sliding off the More icon opened the panel")
+        XCTAssertFalse(element("deck-keyboard").isSelected)
+        XCTAssertFalse(deckMore.isSelected)
     }
 
     // MARK: - Fold
@@ -584,6 +1824,30 @@ final class SimulatorCheckUITests: XCTestCase {
         }
     }
 
+    /// How far the trackpad moved the pointer down; a slide up the trackpad gives a negative number.
+    private var trackpadMovesDown: Float {
+        mac.messages.reduce(0) { total, message in
+            if case .relativePointer(let move) = message, move.kind == .move { return total + move.dy }
+            return total
+        }
+    }
+
+    private func rightClicks(_ kind: RelativePointerKind) -> Int {
+        mac.messages.filter {
+            if case .relativePointer(let event) = $0 { return event.kind == kind && event.button == .right }
+            return false
+        }.count
+    }
+
+    /// Whether everything the touches sent the Mac is a pointer move from the trackpad: no key,
+    /// no click, no scroll.
+    private var onlyPointerMoves: Bool {
+        inputMessages.allSatisfy {
+            if case .relativePointer(let event) = $0 { return event.kind == .move }
+            return false
+        }
+    }
+
     private func tapMac() {
         XCTAssertTrue(macList.waitForExistence(timeout: 10), "the phone app did not show its list of Macs")
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", mac.name)).firstMatch
@@ -706,6 +1970,612 @@ final class SimulatorCheckUITests: XCTestCase {
         }
     }
 
+    // MARK: Layout B
+
+    /// Picks a layout in the More panel and waits for the panel to close.
+    private func chooseDeckLayout(_ choice: DeckLayoutChoice) {
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel")
+        app.buttons[choice.identifier].tap()
+        XCTAssertTrue(waitUntilGone(panelTitle, 5), "a tap on \(choice.identifier) did not close the panel")
+    }
+
+    /// Laptop layout "On", then layout B from the More panel.
+    private func showLayoutB() {
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        chooseDeckLayout(.b)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutB }, "the deck did not switch to layout B")
+    }
+
+    /// In layout B esc and Apps are in one column, at the deck's left edge. In layout A they are
+    /// in one row, with Microphone and Keyboard between them.
+    private var deckIsLayoutB: Bool {
+        let esc = element("key-esc"), apps = element("deck-apps")
+        guard esc.exists, apps.exists else { return false }
+        return abs(esc.frame.minX - apps.frame.minX) < 1 && esc.frame.maxY <= apps.frame.minY + 1
+    }
+
+    /// Where layout B's deck is on screen: its left and right edges from esc and More, its top
+    /// 6 pt above the keys (or above the big trackpad), its bottom from the trackpad or the
+    /// click buttons.
+    private func deckBOnScreen(keysHidden: Bool) -> (origin: CGPoint, size: CGSize) {
+        let esc = element("key-esc").frame, more = element("deck-more").frame, pad = element("trackpad-pad").frame
+        let top = (keysHidden ? pad.minY : element("key-q").frame.minY) - DeckLayoutB.topGap
+        let bottom = keysHidden ? app.buttons["Click"].frame.maxY : pad.maxY
+        return (CGPoint(x: esc.minX, y: top), CGSize(width: more.maxX - esc.minX, height: bottom - top))
+    }
+
+    /// Each of the ten buttons' frames on screen.
+    private func columnFrames() -> [DeckButton: CGRect] {
+        Dictionary(uniqueKeysWithValues: DeckButton.allCases.map { ($0, element($0.identifier).frame) })
+    }
+
+    /// Compares layout B's parts on screen with `DeckLayoutB.frames`, within 1 pt, for the deck
+    /// read from the screen (`deckBOnScreen`). The extra keys must be closed.
+    /// `onTheDuoInnerScreen` also requires the deck itself to be where EXPERIENCE.md puts it on
+    /// the iPhone Duo held like a laptop, and each part to have the design's own number. The
+    /// phone may keep more than 16 pt free at the bottom for the home bar (the simulator keeps
+    /// 34); then only the trackpad is shorter, by the difference, and the buttons beside it sit
+    /// closer together.
+    private func checkLayoutBFrames(keysHidden: Bool, onTheDuoInnerScreen: Bool = false) throws {
+        func frame(_ identifier: String) -> CGRect { element(identifier).frame }
+        func check(_ found: CGRect, _ expected: CGRect, _ name: String) {
+            let worst = max(abs(found.minX - expected.minX), abs(found.minY - expected.minY),
+                            abs(found.width - expected.width), abs(found.height - expected.height))
+            XCTAssertLessThanOrEqual(worst, 1, "\(name) is at \(found), the design says \(expected)")
+        }
+        let pad = frame("trackpad-pad")
+        let (origin, deck) = deckBOnScreen(keysHidden: keysHidden)
+        print("SIMCHECK layout B deck at \(origin), size \(deck), keys hidden \(keysHidden)")
+        var shorter: CGFloat = 0
+        if onTheDuoInnerScreen {
+            let window = app.windows.firstMatch.frame
+            check(window, CGRect(x: 0, y: 0, width: 669, height: 951), "the screen")
+            let kept = window.height - (origin.y + deck.height)
+            print("SIMCHECK the phone keeps \(kept) pt free under the deck; the design assumes 16")
+            XCTAssertGreaterThanOrEqual(kept, 15, "the deck comes closer than 16 pt to the bottom")
+            XCTAssertLessThanOrEqual(kept, 35, "more room under the deck than a home bar needs")
+            shorter = max(0, kept - 16)
+            check(CGRect(origin: origin, size: deck), CGRect(x: 16, y: 475.5, width: 637, height: 459.5 - shorter),
+                  "the deck on the iPhone Duo")
+        }
+        let expected = DeckLayoutB.frames(deck: deck, keyboardHidden: keysHidden)
+        func onScreen(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: origin.x, dy: origin.y) }
+
+        // The two columns, in the design's order from top to bottom.
+        for button in DeckButton.allCases {
+            check(frame(button.identifier), onScreen(try XCTUnwrap(expected.buttons[button])), button.identifier)
+        }
+        let left = ["key-esc", "key-⇥", "deck-apps", "deck-mic", "deck-keyboard"].map(frame)
+        let right = ["deck-emoji", "deck-displays", "deck-zoom", "deck-extra", "deck-more"].map(frame)
+        XCTAssertEqual(DeckLayoutB.leftColumn.map(\.identifier), ["key-esc", "key-⇥", "deck-apps", "deck-mic", "deck-keyboard"])
+        XCTAssertEqual(DeckLayoutB.rightColumn.map(\.identifier), ["deck-emoji", "deck-displays", "deck-zoom", "deck-extra", "deck-more"])
+        for (name, column) in [("left", left), ("right", right)] {
+            for (above, below) in zip(column, column.dropFirst()) {
+                XCTAssertLessThanOrEqual(above.maxY, below.minY + 0.5, "the \(name) column is out of order or overlaps: \(column)")
+            }
+            XCTAssertTrue(column.allSatisfy { abs($0.width - 44) <= 1 }, "a button of the \(name) column is not 44 pt wide: \(column)")
+        }
+        XCTAssertTrue(left.allSatisfy { abs($0.minX - origin.x) <= 1 }, "the left column is not at the deck's left edge")
+        XCTAssertTrue(right.allSatisfy { abs($0.maxX - (origin.x + deck.width)) <= 1 }, "the right column is not at the deck's right edge")
+
+        // The trackpad between them, 6 pt from each, and the desktops' empty room at its top.
+        check(pad, onScreen(expected.trackpad), "the trackpad")
+        XCTAssertEqual(pad.minX - left[0].maxX, 6, accuracy: 1, "the gap between the left column and the trackpad")
+        XCTAssertEqual(right[0].minX - pad.maxX, 6, accuracy: 1, "the gap between the trackpad and the right column")
+        check(onScreen(try XCTUnwrap(expected.desktops)),
+              CGRect(x: pad.minX + 8, y: pad.minY + 8, width: pad.width - 16, height: min(26, max(0, pad.height - 8))),
+              "the desktop space")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) shows in the desktop space")
+        }
+        XCTAssertFalse(element("deck-zoom-in").exists, "the Zoom pair is open")
+        if onTheDuoInnerScreen {
+            // Five 44 × 40 keys from 212 pt down to the deck's bottom, 11.875 pt apart on the
+            // design's deck and closer on a shorter one.
+            for column in [left, right] {
+                XCTAssertTrue(column.allSatisfy { abs($0.height - 40) <= 1 }, "a column button is not 40 pt tall: \(column)")
+                XCTAssertEqual(column[0].minY, 475.5 + 212, accuracy: 1, "the first button's top")
+                XCTAssertEqual(column[4].maxY, 475.5 + 459.5 - shorter, accuracy: 1, "the last button's bottom")
+                for (above, below) in zip(column, column.dropFirst()) {
+                    XCTAssertEqual(below.minY - above.maxY, 11.875 - shorter / 4, accuracy: 1, "the gap between two buttons")
+                }
+            }
+            XCTAssertEqual(left[0].minX, 16, accuracy: 1, "the left column's left edge")
+            XCTAssertEqual(right[0].minX, 16 + 593, accuracy: 1, "the right column's left edge")
+            XCTAssertEqual(pad.width, 537, accuracy: 1, "the trackpad's width")
+            XCTAssertEqual(pad.width - 16, 521, accuracy: 1, "the desktop space's width")
+        }
+
+        if keysHidden {
+            XCTAssertFalse(element("key-q").exists, "the keys show with the keyboard hidden")
+            let clicks = try XCTUnwrap(expected.clickButtons)
+            check(app.buttons["Click"].frame, onScreen(clicks.left), "Click")
+            check(app.buttons["Right-click"].frame, onScreen(clicks.right), "Right-click")
+            XCTAssertEqual(app.buttons["Click"].frame.height, 48, accuracy: 1, "Click's height")
+            XCTAssertEqual(app.buttons["Click"].frame.minY - pad.maxY, 6, accuracy: 1, "the gap above Click")
+            // Click and Right-click lie between the columns.
+            XCTAssertGreaterThanOrEqual(app.buttons["Click"].frame.minX, left[0].maxX + 5, "Click is not right of the left column")
+            XCTAssertLessThanOrEqual(app.buttons["Right-click"].frame.maxX, right[0].minX - 5, "Right-click is not left of the right column")
+            if onTheDuoInnerScreen {
+                check(pad, CGRect(x: 66, y: 475.5 + 6, width: 537, height: 399.5 - shorter), "the big trackpad")
+            }
+            return
+        }
+        XCTAssertFalse(app.buttons["Click"].exists, "the small trackpad has a Click button")
+        let keyboard = onScreen(try XCTUnwrap(expected.keyboard))
+        for (index, key) in ["key-q", "key-a", "key-z", "key-space"].enumerated() {
+            let row = DeckLayoutA.keyboardRow(index, height: DeckLayoutB.keyboardHeight)
+            let found = frame(key)
+            XCTAssertEqual(found.minY, keyboard.minY + row.y, accuracy: 1, "the top of keyboard row \(index + 1)")
+            XCTAssertEqual(found.height, row.height, accuracy: 1, "the height of keyboard row \(index + 1)")
+            XCTAssertEqual(found.height, 45, accuracy: 1, "the height of keyboard row \(index + 1)")
+        }
+        let q = frame("key-q"), p = frame("key-p"), space = frame("key-space")
+        XCTAssertEqual(q.width, keyboard.width / 10 - 6, accuracy: 1, "a letter key's width")
+        XCTAssertEqual(q.minX, keyboard.minX + 6, accuracy: 1, "the first key's left edge")
+        XCTAssertEqual(p.maxX, keyboard.maxX - 6, accuracy: 1, "the last key's right edge")
+        XCTAssertEqual(frame("key-→").maxX, p.maxX, accuracy: 1, "the bottom row's right edge")
+        XCTAssertEqual(space.maxY, keyboard.maxY, accuracy: 1, "the keyboard's height")
+        // No button row: the keys start 6 pt below the deck's top, and every button is below them.
+        for button in DeckButton.allCases {
+            XCTAssertGreaterThanOrEqual(frame(button.identifier).minY, space.maxY + 7,
+                                        "\(button.identifier) is not below the keyboard")
+        }
+        XCTAssertGreaterThanOrEqual(pad.minY - space.maxY, 7, "the gap between the keys and the trackpad")
+        if onTheDuoInnerScreen {
+            XCTAssertEqual(q.width, 58, accuracy: 1, "a letter key's width")
+            XCTAssertEqual(q.height, 45, accuracy: 1, "a letter key's height")
+            check(keyboard, CGRect(x: 16, y: 475.5 + 6, width: 637, height: 198), "the keyboard")
+            check(pad, CGRect(x: 66, y: 475.5 + 212, width: 537, height: 247.5 - shorter), "the small trackpad")
+        }
+    }
+
+    /// With the keys showing and the extra keys open in layout B: six keys, 44 × 36 pt, 8 pt
+    /// below the trackpad's top, centred, in order, in the desktops' place, each where
+    /// `DeckLayoutB.frames` puts it within 1 pt, with its VoiceOver label.
+    private func checkLayoutBExtraKeys() throws {
+        let deck = deckBOnScreen(keysHidden: false)
+        let expected = DeckLayoutB.frames(deck: deck.size, keyboardHidden: false, extraKeysOpen: true)
+        let room = try XCTUnwrap(DeckLayoutB.frames(deck: deck.size, keyboardHidden: false).desktops)
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        let pad = element("trackpad-pad").frame
+        var frames: [CGRect] = []
+        for key in ExtraKey.allCases {
+            let found = element(key.identifier)
+            XCTAssertTrue(found.exists, "no \(key.identifier)")
+            XCTAssertEqual(found.label, key.label, key.identifier)
+            XCTAssertTrue(found.isEnabled, "\(key.identifier) is drawn off")
+            let place = try XCTUnwrap(expected.extraKeys[key]).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            let frame = found.frame
+            let worst = max(abs(frame.minX - place.minX), abs(frame.minY - place.minY),
+                            abs(frame.width - place.width), abs(frame.height - place.height))
+            XCTAssertLessThanOrEqual(worst, 1, "\(key.identifier) is at \(frame), the design says \(place)")
+            XCTAssertEqual(frame.width, 44, accuracy: 1, "\(key.identifier)'s width")
+            XCTAssertEqual(frame.height, 36, accuracy: 1, "\(key.identifier)'s height")
+            XCTAssertEqual(frame.minY, pad.minY + 8, accuracy: 1, "\(key.identifier) is not 8 pt below the trackpad's top")
+            XCTAssertGreaterThanOrEqual(frame.minX, (frames.last?.maxX ?? room.minX) - 1, "\(key.identifier) is out of order or outside the desktop space")
+            frames.append(frame)
+        }
+        let first = try XCTUnwrap(frames.first), last = try XCTUnwrap(frames.last)
+        XCTAssertLessThanOrEqual(last.maxX, room.maxX + 1, "the six keys run past the desktop space")
+        XCTAssertEqual(first.minX - pad.minX, pad.maxX - last.maxX, accuracy: 1, "the six keys are not centred on the trackpad")
+        for (before, after) in zip(frames, frames.dropFirst()) {
+            XCTAssertEqual(after.minX - before.minX, 50, accuracy: 1, "the six keys are not 50 pt apart")
+        }
+    }
+
+    /// The open Zoom pair in layout B: an 88 × 38-pt capsule where `DeckLayoutB.frames` puts it,
+    /// its right edge 4 pt left of the Zoom key, centred on that key, over the trackpad's right
+    /// edge, zoom out on the left. Returns the capsule's frame on screen.
+    private func checkLayoutBZoomPair(keysHidden: Bool) throws -> CGRect {
+        let deck = deckBOnScreen(keysHidden: keysHidden)
+        let place = DeckLayoutB.frames(deck: deck.size, keyboardHidden: keysHidden).zoomPair.capsule
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        let zoom = element("deck-zoom").frame, pad = element("trackpad-pad").frame
+        let zoomOut = element("deck-zoom-out").frame, zoomIn = element("deck-zoom-in").frame
+        let capsule = zoomOut.union(zoomIn)
+        let worst = max(abs(capsule.minX - place.minX), abs(capsule.minY - place.minY),
+                        abs(capsule.width - place.width), abs(capsule.height - place.height))
+        XCTAssertLessThanOrEqual(worst, 1, "the Zoom pair is at \(capsule), the design says \(place)")
+        XCTAssertEqual(capsule.width, 88, accuracy: 1)
+        XCTAssertEqual(capsule.height, 38, accuracy: 1)
+        XCTAssertEqual(zoom.minX - capsule.maxX, 4, accuracy: 1, "the pair is not directly left of the Zoom key")
+        XCTAssertEqual(capsule.midY, zoom.midY, accuracy: 1, "the pair is not level with the Zoom key")
+        XCTAssertLessThan(zoomOut.midX, zoomIn.midX, "zoom out is not left of zoom in")
+        XCTAssertLessThan(capsule.minX, pad.maxX, "the pair does not lie over the trackpad")
+        XCTAssertGreaterThanOrEqual(capsule.maxX, pad.maxX - 1, "the pair does not reach the trackpad's right edge")
+        XCTAssertGreaterThanOrEqual(capsule.minY, pad.minY - 1, "the pair starts above the trackpad")
+        return capsule
+    }
+
+    /// How much of a place on screen reads system blue (#0A84FF) in a picture AXe saved: the
+    /// share of a grid of points inside `frame`, in the strips above and below the icon in its
+    /// middle, from 0 to 1. `frame` and `screen` are in the app's points.
+    ///
+    /// AXe's picture may be turned against the app, so the place is looked up under each
+    /// quarter turn and the bluest reading is returned: a blue key reads blue under the right
+    /// turn, and a key that is not blue reads blue under none.
+    private func shareOfSystemBlue(inPicture path: String, at frame: CGRect, screen: CGSize) throws -> Double {
+        let picture = try Picture(path: path)
+        XCTAssertGreaterThan(frame.width, 20, "no place to sample")
+        XCTAssertGreaterThan(frame.height, 20, "no place to sample")
+        var points: [CGPoint] = []
+        for row in [0.125, 0.175, 0.225, 0.775, 0.825, 0.875] {
+            for column in stride(from: 0.15, through: 0.85, by: 0.0875) {
+                points.append(CGPoint(x: frame.minX + frame.width * column, y: frame.minY + frame.height * row))
+            }
+        }
+        var shares: [Double] = []
+        for turn in 0..<4 {
+            var blue = 0
+            for point in points {
+                // Where the point is, as a share of the screen, then as a share of the picture.
+                let x = point.x / screen.width, y = point.y / screen.height
+                let (u, v): (CGFloat, CGFloat) = switch turn {
+                case 0: (x, y)
+                case 1: (1 - y, x)
+                case 2: (1 - x, 1 - y)
+                default: (y, 1 - x)
+                }
+                // #0A84FF is red 10, green 132, blue 255. A picture saved in the screen's wider
+                // colour range reads the same blue with more red (about 52), so red gets more
+                // room. The key's grey (56 or 148 on all three) is far outside on blue.
+                if let colour = picture.colour(atShare: CGPoint(x: u, y: v)),
+                   colour.red <= 75, abs(colour.green - 0x84) <= 35, colour.blue >= 215 {
+                    blue += 1
+                }
+            }
+            shares.append(Double(blue) / Double(points.count))
+        }
+        print("SIMCHECK blue at \(frame) in \(path) (\(picture.width)x\(picture.height) pixels), by quarter turn: \(shares)")
+        return shares.max() ?? 0
+    }
+
+    // MARK: Layout C
+
+    /// Laptop layout "On", then layout C from the More panel.
+    private func showLayoutC() {
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        chooseDeckLayout(.c)
+        XCTAssertTrue(waitUntil(5) { self.deckIsLayoutC }, "the deck did not switch to layout C")
+    }
+
+    /// In layout C esc and Apps are in one column on the trackpad itself. In layout B they are
+    /// in one column beside the trackpad, and in layout A in one row above the keys.
+    private var deckIsLayoutC: Bool {
+        let esc = element("key-esc"), apps = element("deck-apps"), pad = element("trackpad-pad")
+        guard esc.exists, apps.exists, pad.exists else { return false }
+        return pad.frame.insetBy(dx: -1, dy: -1).contains(esc.frame)
+            && abs(esc.frame.minX - apps.frame.minX) < 1 && esc.frame.maxY <= apps.frame.minY + 1
+    }
+
+    /// Where layout C's deck is on screen: its left and right edges 6 pt outside the trackpad's,
+    /// its top 6 pt above the keys (or above the big trackpad), its bottom from the trackpad or
+    /// the click buttons.
+    private func deckCOnScreen(keysHidden: Bool) -> (origin: CGPoint, size: CGSize) {
+        let pad = element("trackpad-pad").frame
+        let side = DeckLayoutA.trackpadInset
+        let top = (keysHidden ? pad.minY : element("key-q").frame.minY) - DeckLayoutC.topGap
+        let bottom = keysHidden ? app.buttons["Click"].frame.maxY : pad.maxY
+        return (CGPoint(x: pad.minX - side, y: top), CGSize(width: pad.width + side * 2, height: bottom - top))
+    }
+
+    /// A square of `side` points in the middle of `frame`.
+    private func middle(of frame: CGRect, side: CGFloat) -> CGRect {
+        CGRect(x: frame.midX - side / 2, y: frame.midY - side / 2, width: side, height: side)
+    }
+
+    /// A tap by AXe whose result is known: the middle of key h. If AXe measures the screen
+    /// another way than the test does, the test fails here and says so, not later as a wrong
+    /// touch. The keys must be showing.
+    private func requireAXePointsMatchTheTests() throws {
+        let h = element("key-h").frame
+        mac.clear()
+        try FoldHelper.tap(CGPoint(x: h.midX, y: h.midY))
+        let turned = (try? FoldHelper.orientation()) ?? "unknown"
+        XCTAssertTrue(waitUntil(5) { !self.keyDowns.isEmpty },
+                      "AXe tapped the middle of key h (\(h.midX), \(h.midY)) and no key arrived; the Mac got \(inputMessages). AXe's points are not the test's (AXe says the screen is turned \(turned))")
+        XCTAssertEqual(keyDowns.map(\.keyCode), [MacKey.h],
+                       "AXe tapped the middle of key h and another key arrived: AXe's points are not the test's (turned \(turned))")
+        // Wait for h to come up, so its release is not counted with the next touch.
+        XCTAssertTrue(waitUntil(5) { self.keys.contains { $0.keyCode == MacKey.h && !$0.isDown } }, "h never came up")
+    }
+
+    /// Compares layout C's parts on screen with `DeckLayoutC.frames`, within 1 pt, for the deck
+    /// read from the screen (`deckCOnScreen`). An icon's element is its touch area. The extra
+    /// keys and the Zoom pair must be closed. `onTheDuoInnerScreen` also requires the deck
+    /// itself to be where EXPERIENCE.md puts it on the iPhone Duo held like a laptop, and each
+    /// part to have the design's own number. The phone may keep more than 16 pt free at the
+    /// bottom for the home bar (the simulator keeps 34); then only the trackpad is shorter, by
+    /// the difference, and the icons on it sit closer together.
+    private func checkLayoutCFrames(keysHidden: Bool, onTheDuoInnerScreen: Bool = false) throws {
+        func frame(_ identifier: String) -> CGRect { element(identifier).frame }
+        func check(_ found: CGRect, _ expected: CGRect, _ name: String) {
+            let worst = max(abs(found.minX - expected.minX), abs(found.minY - expected.minY),
+                            abs(found.width - expected.width), abs(found.height - expected.height))
+            XCTAssertLessThanOrEqual(worst, 1, "\(name) is at \(found), the design says \(expected)")
+        }
+        let pad = frame("trackpad-pad")
+        let (origin, deck) = deckCOnScreen(keysHidden: keysHidden)
+        print("SIMCHECK layout C deck at \(origin), size \(deck), keys hidden \(keysHidden)")
+        var shorter: CGFloat = 0
+        if onTheDuoInnerScreen {
+            let window = app.windows.firstMatch.frame
+            check(window, CGRect(x: 0, y: 0, width: 669, height: 951), "the screen")
+            let kept = window.height - (origin.y + deck.height)
+            print("SIMCHECK the phone keeps \(kept) pt free under the deck; the design assumes 16")
+            XCTAssertGreaterThanOrEqual(kept, 15, "the deck comes closer than 16 pt to the bottom")
+            XCTAssertLessThanOrEqual(kept, 35, "more room under the deck than a home bar needs")
+            shorter = max(0, kept - 16)
+            check(CGRect(origin: origin, size: deck), CGRect(x: 16, y: 475.5, width: 637, height: 459.5 - shorter),
+                  "the deck on the iPhone Duo")
+        }
+        let expected = DeckLayoutC.frames(deck: deck, keyboardHidden: keysHidden)
+        func onScreen(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: origin.x, dy: origin.y) }
+
+        // The ten icons, in the design's order from top to bottom. Each element is its icon's
+        // touch area.
+        for button in DeckButton.allCases {
+            check(frame(button.identifier), onScreen(try XCTUnwrap(expected.touchAreas[button])), button.identifier)
+        }
+        let left = ["key-esc", "key-⇥", "deck-apps", "deck-mic", "deck-keyboard"].map(frame)
+        let right = ["deck-emoji", "deck-displays", "deck-zoom", "deck-extra", "deck-more"].map(frame)
+        XCTAssertEqual(DeckLayoutC.leftIcons.map(\.identifier), ["key-esc", "key-⇥", "deck-apps", "deck-mic", "deck-keyboard"])
+        XCTAssertEqual(DeckLayoutC.rightIcons.map(\.identifier), ["deck-emoji", "deck-displays", "deck-zoom", "deck-extra", "deck-more"])
+        for (name, column) in [("left", left), ("right", right)] {
+            for (above, below) in zip(column, column.dropFirst()) {
+                XCTAssertLessThanOrEqual(above.maxY, below.minY + 0.5, "the \(name) icons are out of order or overlap: \(column)")
+                // Evenly spaced: every step from one icon to the next is the first step.
+                XCTAssertEqual(below.minY - above.minY, column[1].minY - column[0].minY, accuracy: 1,
+                               "the \(name) icons are not evenly spaced: \(column)")
+            }
+            XCTAssertTrue(column.allSatisfy { abs($0.width - 44) <= 1 && abs($0.height - 44) <= 1 },
+                          "a touch area of the \(name) icons is not 44 × 44: \(column)")
+            XCTAssertTrue(column.allSatisfy { pad.insetBy(dx: -1, dy: -1).contains($0) }, "a \(name) icon is not on the trackpad: \(column)")
+        }
+        // The touch areas are 12 pt in from the trackpad's left and right edges.
+        XCTAssertTrue(left.allSatisfy { abs($0.minX - pad.minX - 12) <= 1 }, "the left icons are not 12 pt in from the trackpad's edge: \(left)")
+        XCTAssertTrue(right.allSatisfy { abs(pad.maxX - $0.maxX - 12) <= 1 }, "the right icons are not 12 pt in from the trackpad's edge: \(right)")
+
+        // The trackpad, as wide as the deck less 6 pt on each side, with nothing beside it, and
+        // the desktops' empty room at its top between the two columns of icons.
+        check(pad, onScreen(expected.trackpad), "the trackpad")
+        let room = onScreen(try XCTUnwrap(expected.desktops))
+        check(room, CGRect(x: pad.minX + 56, y: pad.minY + 8, width: pad.width - 112, height: min(26, max(0, pad.height - 8))),
+              "the desktop space")
+        XCTAssertEqual(room.minX, left[0].maxX, accuracy: 1, "the desktop space does not start where the left icons end")
+        XCTAssertEqual(room.maxX, right[0].minX, accuracy: 1, "the desktop space does not end where the right icons start")
+        for key in ExtraKey.allCases {
+            XCTAssertFalse(element(key.identifier).exists, "\(key.identifier) shows in the desktop space")
+        }
+        XCTAssertFalse(element("deck-zoom-in").exists, "the Zoom pair is open")
+        if onTheDuoInnerScreen {
+            // The design's own numbers. The trackpad starts 216 pt down with the keys showing
+            // and 6 pt down without, and is 243.5 or 399.5 pt tall on the design's deck. Less
+            // 8 pt free at its top and bottom, its height is split into five bands with a
+            // 44-pt touch area in the middle of each; on a trackpad under 236 pt the free
+            // strips shrink first.
+            let padTop = 475.5 + (keysHidden ? 6 : 216)
+            let padHeight = (keysHidden ? 399.5 : 243.5) - shorter
+            let strip = min(8, max(0, (padHeight - 220) / 2))
+            let band = (padHeight - strip * 2) / 5
+            for (x, column) in [(CGFloat(34), left), (CGFloat(591), right)] {
+                for (index, area) in column.enumerated() {
+                    check(area, CGRect(x: x, y: padTop + strip + band * CGFloat(index) + (band - 44) / 2, width: 44, height: 44),
+                          "icon \(index + 1) of the column at x \(x)")
+                }
+            }
+            XCTAssertEqual(pad.width, 625, accuracy: 1, "the trackpad's width")
+            XCTAssertEqual(room.width, 513, accuracy: 1, "the desktop space's width")
+        }
+
+        if keysHidden {
+            XCTAssertFalse(element("key-q").exists, "the keys show with the keyboard hidden")
+            let clicks = try XCTUnwrap(expected.clickButtons)
+            let click = app.buttons["Click"].frame, rightClick = app.buttons["Right-click"].frame
+            check(click, onScreen(clicks.left), "Click")
+            check(rightClick, onScreen(clicks.right), "Right-click")
+            XCTAssertEqual(click.height, 48, accuracy: 1, "Click's height")
+            XCTAssertEqual(click.minY - pad.maxY, 6, accuracy: 1, "the gap above Click")
+            // Click and Right-click lie under the trackpad, from its left edge to its right.
+            XCTAssertEqual(click.minX, pad.minX, accuracy: 1, "Click does not start at the trackpad's left edge")
+            XCTAssertEqual(rightClick.maxX, pad.maxX, accuracy: 1, "Right-click does not end at the trackpad's right edge")
+            // Every icon is on the big trackpad, above Click and Right-click.
+            for button in DeckButton.allCases {
+                XCTAssertLessThanOrEqual(frame(button.identifier).maxY, pad.maxY + 1, "\(button.identifier) is not on the big trackpad")
+            }
+            if onTheDuoInnerScreen {
+                check(pad, CGRect(x: 22, y: 475.5 + 6, width: 625, height: 399.5 - shorter), "the big trackpad")
+                check(click, CGRect(x: 22, y: 475.5 + 411.5 - shorter, width: 309.5, height: 48), "Click")
+                check(rightClick, CGRect(x: 16 + 321.5, y: 475.5 + 411.5 - shorter, width: 309.5, height: 48), "Right-click")
+            }
+            return
+        }
+        XCTAssertFalse(app.buttons["Click"].exists, "the small trackpad has a Click button")
+        let keyboard = onScreen(try XCTUnwrap(expected.keyboard))
+        for (index, key) in ["key-q", "key-a", "key-z", "key-space"].enumerated() {
+            let row = DeckLayoutA.keyboardRow(index, height: DeckLayoutC.keyboardHeight)
+            let found = frame(key)
+            XCTAssertEqual(found.minY, keyboard.minY + row.y, accuracy: 1, "the top of keyboard row \(index + 1)")
+            XCTAssertEqual(found.height, row.height, accuracy: 1, "the height of keyboard row \(index + 1)")
+            XCTAssertEqual(found.height, 46, accuracy: 1, "the height of keyboard row \(index + 1)")
+        }
+        let q = frame("key-q"), p = frame("key-p"), space = frame("key-space")
+        XCTAssertEqual(q.width, keyboard.width / 10 - 6, accuracy: 1, "a letter key's width")
+        XCTAssertEqual(q.minX, keyboard.minX + 6, accuracy: 1, "the first key's left edge")
+        XCTAssertEqual(p.maxX, keyboard.maxX - 6, accuracy: 1, "the last key's right edge")
+        XCTAssertEqual(frame("key-→").maxX, p.maxX, accuracy: 1, "the bottom row's right edge")
+        XCTAssertEqual(space.maxY, keyboard.maxY, accuracy: 1, "the keyboard's height")
+        // No button row: the keys start 6 pt below the deck's top, and every icon is below them.
+        for button in DeckButton.allCases {
+            XCTAssertGreaterThanOrEqual(frame(button.identifier).minY, space.maxY + 7,
+                                        "\(button.identifier) is not below the keyboard")
+        }
+        XCTAssertGreaterThanOrEqual(pad.minY - space.maxY, 7, "the gap between the keys and the trackpad")
+        if onTheDuoInnerScreen {
+            XCTAssertEqual(q.width, 58, accuracy: 1, "a letter key's width")
+            XCTAssertEqual(q.height, 46, accuracy: 1, "a letter key's height")
+            check(keyboard, CGRect(x: 16, y: 475.5 + 6, width: 637, height: 202), "the keyboard")
+            check(pad, CGRect(x: 22, y: 475.5 + 216, width: 625, height: 243.5 - shorter), "the small trackpad")
+        }
+    }
+
+    /// With the keys showing and the extra keys open in layout C: six keys, 44 × 36 pt, 8 pt
+    /// below the trackpad's top, centred, in order, in the desktops' place between the two
+    /// columns of icons, each where `DeckLayoutC.frames` puts it within 1 pt, with its
+    /// VoiceOver label.
+    private func checkLayoutCExtraKeys() throws {
+        let deck = deckCOnScreen(keysHidden: false)
+        let expected = DeckLayoutC.frames(deck: deck.size, keyboardHidden: false, extraKeysOpen: true)
+        let room = try XCTUnwrap(DeckLayoutC.frames(deck: deck.size, keyboardHidden: false).desktops)
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        let pad = element("trackpad-pad").frame
+        var frames: [CGRect] = []
+        for key in ExtraKey.allCases {
+            let found = element(key.identifier)
+            XCTAssertTrue(found.exists, "no \(key.identifier)")
+            XCTAssertEqual(found.label, key.label, key.identifier)
+            XCTAssertTrue(found.isEnabled, "\(key.identifier) is drawn off")
+            let place = try XCTUnwrap(expected.extraKeys[key]).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            let frame = found.frame
+            let worst = max(abs(frame.minX - place.minX), abs(frame.minY - place.minY),
+                            abs(frame.width - place.width), abs(frame.height - place.height))
+            XCTAssertLessThanOrEqual(worst, 1, "\(key.identifier) is at \(frame), the design says \(place)")
+            XCTAssertEqual(frame.width, 44, accuracy: 1, "\(key.identifier)'s width")
+            XCTAssertEqual(frame.height, 36, accuracy: 1, "\(key.identifier)'s height")
+            XCTAssertEqual(frame.minY, pad.minY + 8, accuracy: 1, "\(key.identifier) is not 8 pt below the trackpad's top")
+            XCTAssertGreaterThanOrEqual(frame.minX, (frames.last?.maxX ?? room.minX) - 1, "\(key.identifier) is out of order or outside the desktop space")
+            frames.append(frame)
+        }
+        let first = try XCTUnwrap(frames.first), last = try XCTUnwrap(frames.last)
+        XCTAssertLessThanOrEqual(last.maxX, room.maxX + 1, "the six keys run past the desktop space")
+        XCTAssertEqual(first.minX - pad.minX, pad.maxX - last.maxX, accuracy: 1, "the six keys are not centred on the trackpad")
+        for (before, after) in zip(frames, frames.dropFirst()) {
+            XCTAssertEqual(after.minX - before.minX, 50, accuracy: 1, "the six keys are not 50 pt apart")
+        }
+        // Between the two columns of icons, which did not move.
+        XCTAssertGreaterThanOrEqual(first.minX, element("key-esc").frame.maxX - 1, "the six keys reach the left icons")
+        XCTAssertLessThanOrEqual(last.maxX, element("deck-emoji").frame.minX + 1, "the six keys reach the right icons")
+        for button in DeckButton.allCases {
+            let place = try XCTUnwrap(expected.touchAreas[button]).offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+            let frame = element(button.identifier).frame
+            XCTAssertLessThanOrEqual(max(abs(frame.minX - place.minX), abs(frame.minY - place.minY)), 1,
+                                     "\(button.identifier) moved when the extra keys opened")
+        }
+    }
+
+    /// The open Zoom pair in layout C: an 88 × 38-pt capsule where `DeckLayoutC.frames` puts it,
+    /// its right edge 2 pt left of the magnifier icon's touch area, centred on it, over the
+    /// trackpad, zoom out on the left. Returns the capsule's frame on screen.
+    @discardableResult
+    private func checkLayoutCZoomPair(keysHidden: Bool) throws -> CGRect {
+        let deck = deckCOnScreen(keysHidden: keysHidden)
+        let place = DeckLayoutC.frames(deck: deck.size, keyboardHidden: keysHidden).zoomPair.capsule
+            .offsetBy(dx: deck.origin.x, dy: deck.origin.y)
+        let zoom = element("deck-zoom").frame, pad = element("trackpad-pad").frame
+        let zoomOut = element("deck-zoom-out").frame, zoomIn = element("deck-zoom-in").frame
+        let capsule = zoomOut.union(zoomIn)
+        let worst = max(abs(capsule.minX - place.minX), abs(capsule.minY - place.minY),
+                        abs(capsule.width - place.width), abs(capsule.height - place.height))
+        XCTAssertLessThanOrEqual(worst, 1, "the Zoom pair is at \(capsule), the design says \(place)")
+        XCTAssertEqual(capsule.width, 88, accuracy: 1)
+        XCTAssertEqual(capsule.height, 38, accuracy: 1)
+        XCTAssertEqual(zoom.minX - capsule.maxX, 2, accuracy: 1, "the pair is not directly left of the magnifier's touch area")
+        XCTAssertEqual(capsule.midY, zoom.midY, accuracy: 1, "the pair is not level with the magnifier")
+        XCTAssertLessThan(zoomOut.midX, zoomIn.midX, "zoom out is not left of zoom in")
+        XCTAssertTrue(pad.insetBy(dx: -1, dy: -1).contains(capsule), "the pair does not lie over the trackpad: \(capsule) on \(pad)")
+        return capsule
+    }
+
+    /// Every pixel of a place on screen in a picture AXe saved, with the point it is at. `rect`
+    /// and `screen` are in the app's points; the iPhone Duo draws 3 pixels to a point. `turn`
+    /// is how many quarter turns AXe's picture is turned against the app.
+    private func pixels(of picture: Picture, in rect: CGRect, screen: CGSize, turn: Int)
+        -> [(point: CGPoint, colour: (red: Int, green: Int, blue: Int))] {
+        var found: [(point: CGPoint, colour: (red: Int, green: Int, blue: Int))] = []
+        let step: CGFloat = 1.0 / 3
+        var y = rect.minY + step / 2
+        while y < rect.maxY {
+            var x = rect.minX + step / 2
+            while x < rect.maxX {
+                // Where the point is, as a share of the screen, then as a share of the picture.
+                let across = x / screen.width, down = y / screen.height
+                let (u, v): (CGFloat, CGFloat) = switch turn {
+                case 0: (across, down)
+                case 1: (1 - down, across)
+                case 2: (1 - across, 1 - down)
+                default: (down, 1 - across)
+                }
+                if let colour = picture.colour(atShare: CGPoint(x: u, y: v)) {
+                    found.append((CGPoint(x: x, y: y), colour))
+                }
+                x += step
+            }
+            y += step
+        }
+        return found
+    }
+
+    /// E01-REQ-07: an icon of layout C is a plain picture with no box. In a picture AXe saved,
+    /// the icon's 44 × 44 touch area must hold nothing brighter than the trackpad (#333333)
+    /// outside its middle 27 × 27 pt, and something brighter inside it: the 23-pt picture, with
+    /// 2 pt to spare on each side.
+    ///
+    /// AXe's picture may be turned against the app, so the place is looked up under each quarter
+    /// turn. Only the right turn finds bare trackpad around a picture; that turn is returned,
+    /// for the other readings of the same picture. If no turn fits, the test fails.
+    private func checkIconIsPlain(inPicture path: String, touchArea: CGRect, screen: CGSize, name: String) throws -> Int {
+        let picture = try Picture(path: path)
+        XCTAssertEqual(touchArea.width, 44, accuracy: 1, "\(name)'s touch area")
+        XCTAssertEqual(touchArea.height, 44, accuracy: 1, "\(name)'s touch area")
+        let inside = middle(of: touchArea, side: 27)
+        // The trackpad is 51 on red, green and blue. A pixel is "the trackpad" within 14 of
+        // that, and "brighter" from 40 above it on all three (an icon at rest is about 163).
+        let trackpad = 51, slack = 14, brighter = 40
+        var readings: [String] = []
+        var fits: [Int] = []
+        for turn in 0..<4 {
+            var aroundDarkest = 255, aroundBrightest = 0, aroundCount = 0, insideBrightest = 0
+            for (point, colour) in pixels(of: picture, in: touchArea, screen: screen, turn: turn) {
+                let low = min(colour.red, colour.green, colour.blue), high = max(colour.red, colour.green, colour.blue)
+                if inside.contains(point) {
+                    insideBrightest = max(insideBrightest, low)
+                } else {
+                    aroundDarkest = min(aroundDarkest, low)
+                    aroundBrightest = max(aroundBrightest, high)
+                    aroundCount += 1
+                }
+            }
+            readings.append("turn \(turn): around the middle \(aroundDarkest) to \(aroundBrightest) over \(aroundCount) pixels, brightest in the middle \(insideBrightest)")
+            if aroundCount > 0, aroundDarkest >= trackpad - slack, aroundBrightest <= trackpad + slack,
+               insideBrightest >= trackpad + brighter {
+                fits.append(turn)
+            }
+        }
+        print("SIMCHECK plain icon \(name) at \(touchArea) in \(path) (\(picture.width)x\(picture.height) pixels): \(readings)")
+        return try XCTUnwrap(fits.first,
+                             "\(name) is not a plain picture on bare trackpad: outside the middle 27 × 27 pt of its touch area the picture should read the trackpad's \(trackpad) and inside it something brighter. Read: \(readings)")
+    }
+
+    /// How many pixels of a place on screen read system blue (#0A84FF) in a picture AXe saved,
+    /// under the quarter turn `checkIconIsPlain` found for that picture.
+    private func bluePixels(inPicture path: String, in rect: CGRect, screen: CGSize, turn: Int) throws -> Int {
+        let picture = try Picture(path: path)
+        // #0A84FF is red 10, green 132, blue 255. A picture saved in the screen's wider colour
+        // range reads the same blue with more red (about 52), and the edge of a thin line is
+        // mixed with the trackpad under it, so each gets room. No grey passes: blue must be
+        // far above red.
+        let blue = pixels(of: picture, in: rect, screen: screen, turn: turn).filter {
+            $0.colour.blue >= 180 && $0.colour.red <= 90 && abs($0.colour.green - 0x84) <= 45
+                && $0.colour.blue - $0.colour.red >= 110
+        }.count
+        print("SIMCHECK \(blue) blue pixels at \(rect) in \(path), quarter turn \(turn)")
+        return blue
+    }
+
     /// Waits up to 10 s for the phone app to report `angle` (within 6 degrees) and fails the test
     /// with what it read instead, naming the simulated hinge as the cause. A failure, not a skip:
     /// a skip would hide a fold the app really missed.
@@ -736,6 +2606,30 @@ final class SimulatorCheckUITests: XCTestCase {
         openControls()
         app.segmentedControls.firstMatch.buttons[setting].tap()
         app.buttons["Hide"].tap()
+    }
+
+    /// Taps Extra keys and waits for its six keys.
+    private func openExtraKeys() {
+        let extra = element("deck-extra")
+        XCTAssertTrue(extra.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        extra.tap()
+        XCTAssertTrue(element("extra-volume-up").waitForExistence(timeout: 5), "Extra keys did not show its keys")
+    }
+
+    /// Where the deck is on screen with the keys showing, read the way `checkLayoutAFrames`
+    /// reads it: from the first and last buttons, 6 pt above the row, down to the trackpad.
+    private func deckOnScreen() -> (origin: CGPoint, size: CGSize) {
+        let apps = element("deck-apps").frame, more = element("deck-more").frame
+        let origin = CGPoint(x: apps.minX, y: apps.minY - DeckLayoutA.topGap)
+        return (origin, CGSize(width: more.maxX - apps.minX, height: element("trackpad-pad").frame.maxY - origin.y))
+    }
+
+    /// Keeps a picture of the screen with the results. AXe takes it through the fold helper,
+    /// because a picture the test takes itself comes out black on the iPhone Duo simulator. The
+    /// pictures are a record, not a check: with no helper running there is none.
+    private func keepScreenshot(_ name: String) {
+        attachScreenshot(name)
+        if let picture = try? FoldHelper.screenshot(name) { print("SIMCHECK screenshot \(picture)") }
     }
 
     /// Flat open with the fold running across the screen (the app taller than wide), the only
@@ -788,5 +2682,46 @@ final class SimulatorCheckUITests: XCTestCase {
     private func waitUntilGone(_ element: XCUIElement, _ seconds: TimeInterval) -> Bool {
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
         return XCTWaiter.wait(for: [gone], timeout: seconds) == .completed
+    }
+}
+
+/// A picture AXe saved on the Mac, read into plain sRGB pixels so a colour can be compared with
+/// the design's. The simulator shares the Mac's files, so the test reads the file where AXe
+/// wrote it.
+private struct Picture {
+    let width: Int
+    let height: Int
+    /// Red, green, blue, alpha for each pixel, rows from the top.
+    private let pixels: [UInt8]
+
+    init(path: String) throws {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0 else {
+            throw FoldHelper.Failure(description: "the test could not read the picture AXe saved at \(path)")
+        }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else {
+            throw FoldHelper.Failure(description: "the test could not draw the picture AXe saved at \(path)")
+        }
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+    }
+
+    /// The colour at a place given as a share of the picture's width and height, from its top
+    /// left corner; nil outside the picture.
+    func colour(atShare point: CGPoint) -> (red: Int, green: Int, blue: Int)? {
+        guard point.x >= 0, point.x < 1, point.y >= 0, point.y < 1 else { return nil }
+        let index = (Int(point.y * CGFloat(height)) * width + Int(point.x * CGFloat(width))) * 4
+        return (Int(pixels[index]), Int(pixels[index + 1]), Int(pixels[index + 2]))
     }
 }

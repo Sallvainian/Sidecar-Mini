@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Folds and turns the iPhone Duo simulator from a test, through AXe.
+/// Folds, turns, taps and swipes the iPhone Duo simulator from a test, through AXe.
 ///
 /// AXe runs on the Mac and a test runs inside the simulator, so the test cannot start it. The two
 /// take turns through `PhoneSimTests/fold-helper.py`, which must be running on the Mac: the test
@@ -12,37 +12,66 @@ import Network
 /// The connection uses the Network framework, so App Transport Security does not apply.
 enum FoldHelper {
     struct Failure: Error, CustomStringConvertible {
+        /// How the error for a request AXe or the helper failed begins.
+        static let axeCouldNot = "AXe could not do"
         let description: String
     }
 
     /// The same number as `DEFAULT_PORT` in fold-helper.py.
     static let port: UInt16 = 52031
 
-    /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled.
+    /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled. The
+    /// helper asks AXe up to three times and looks at the hinge and the screens after a try AXe
+    /// reports as failed, for 300 s in all (`FOLD_WAIT` in fold-helper.py) and a little more
+    /// for what it writes in its log, hence the longer wait.
     static func setHinge(_ angle: String) throws {
-        try ask("hinge \(angle)")
+        try ask("hinge \(angle)", timeout: 360)
     }
 
     static func setHinge(_ degrees: Double) throws {
         try setHinge(String(Int(degrees.rounded())))
     }
 
-    /// "left" or "right". Returns when the screen has reached the new orientation.
+    /// "left" or "right". Returns when the screen has reached the new orientation. The helper
+    /// reads the orientation before the turn and after one AXe could not confirm, and may ask up
+    /// to three times, 70 s for each of those: 490 s at the very longest.
     static func rotate(_ direction: String) throws {
-        try ask("rotate \(direction)")
+        try ask("rotate \(direction)", timeout: 520)
     }
 
     /// Has AXe save a picture of the simulator's screen on the Mac, in the helper's screenshot
     /// folder, and returns where. A picture taken by the test itself comes out black on the
-    /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens.
+    /// iPhone Duo simulator. `name` is lower-case letters, digits and hyphens. The wait covers
+    /// the three times the helper may ask AXe for it, 70 s each.
     @discardableResult
     static func screenshot(_ name: String) throws -> String {
-        try ask("screenshot \(name)")
+        try ask("screenshot \(name)", timeout: 240)
+    }
+
+    /// Has AXe tap the simulator's screen at one exact point, in points. A tap by the test itself
+    /// goes to an element; this one goes to a place, such as the gap beside a key.
+    static func tap(_ point: CGPoint) throws {
+        try ask(String(format: "tap %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(point.x), Double(point.y)))
+    }
+
+    /// Has AXe slide one finger across the simulator's screen in a straight line, in points,
+    /// taking one second. The touch starts at `start`, which is what decides who gets it, and
+    /// lifts at `end`. Returns when the finger has lifted.
+    static func swipe(from start: CGPoint, to end: CGPoint) throws {
+        try ask(String(format: "swipe %.2f %.2f %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(start.x), Double(start.y), Double(end.x), Double(end.y)))
+    }
+
+    /// Has AXe tap the simulator's screen with two fingers at once, one at each point, in points.
+    static func twoFingerTap(_ first: CGPoint, _ second: CGPoint) throws {
+        try ask(String(format: "two-finger-tap %.2f %.2f %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(first.x), Double(first.y), Double(second.x), Double(second.y)))
     }
 
     /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).
     static func orientation() throws -> String {
-        let reply = try ask("displays")
+        let reply = try ask("displays", timeout: 240)
         guard let json = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any],
               let panel = json["activePanel"] as? [String: Any],
               let orientation = panel["currentOrientation"] as? String else {
@@ -51,9 +80,10 @@ enum FoldHelper {
         return orientation
     }
 
-    /// Sends one line and waits for the helper's one-line answer. Returns what follows "ok".
+    /// Sends one line and waits for the helper's one-line answer. Returns what follows "ok". The
+    /// wait is longer than the 70 s the helper gives AXe for one command.
     @discardableResult
-    static func ask(_ line: String, timeout: TimeInterval = 45) throws -> String {
+    static func ask(_ line: String, timeout: TimeInterval = 90) throws -> String {
         let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         let lock = NSLock()
         let done = DispatchSemaphore(value: 0)
@@ -102,6 +132,6 @@ enum FoldHelper {
         let reply = try result!.get()
         if reply == "ok" { return "" }
         if reply.hasPrefix("ok ") { return String(reply.dropFirst(3)) }
-        throw Failure(description: "AXe could not do \"\(line)\": \(reply)")
+        throw Failure(description: "\(Failure.axeCouldNot) \"\(line)\": \(reply)")
     }
 }

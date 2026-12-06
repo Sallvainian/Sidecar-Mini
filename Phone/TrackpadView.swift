@@ -3,10 +3,17 @@ import UIKit
 
 /// A laptop-style trackpad: one finger moves the cursor, tap clicks, two-finger tap right-clicks,
 /// two-finger drag scrolls, and tap-then-drag drags. The big trackpad (keys hidden) adds two click
-/// buttons along the bottom, to hold a button with one finger and move with another.
+/// buttons along the bottom, to hold a button with one finger and move with another. With the
+/// More panel's switch on, three fingers sliding left send Undo and sliding right send Redo.
 final class TrackpadUIView: UIView {
     var onPointer: ((RelativePointerEvent) -> Void)?
     var onScroll: ((ScrollEvent) -> Void)?
+    /// The three-finger swipe's Undo and Redo.
+    var onKey: ((KeyEvent) -> Void)?
+    /// The More panel's switch. Off: three fingers start nothing, exactly as without the swipe.
+    var swipeEnabled = false {
+        didSet { swipe.isEnabled = swipeEnabled }
+    }
     /// Off: the pad fills the height (the small trackpad under the keys). On: Click and
     /// Right-click sit below the pad (the big trackpad).
     var showsButtons = false {
@@ -28,6 +35,16 @@ final class TrackpadUIView: UIView {
     private var dragArmedUntil: CFTimeInterval = 0
     private var isDragging = false
     private let haptics = UIImpactFeedbackGenerator(style: .light)
+    private let swipe = UIPanGestureRecognizer()
+    /// One slide sends one shortcut, however far the fingers go on.
+    private var swipeHasFired = false
+    private let swipePill = SwipePillView()
+    private var swipePillTimer: Timer?
+
+    /// How far three fingers slide sideways before the swipe counts. The design gives no number.
+    private static let swipeDistance: CGFloat = 40
+    /// How long "Undo" or "Redo" stays on the trackpad.
+    private static let swipePillTime: TimeInterval = 0.6
 
     init(modifiers: ModifierState) {
         self.modifiers = modifiers
@@ -41,6 +58,8 @@ final class TrackpadUIView: UIView {
         pad.accessibilityLabel = "Trackpad"
         pad.accessibilityTraits = .allowsDirectInteraction
         addSubview(pad)
+        swipePill.alpha = 0
+        pad.addSubview(swipePill)
         for button in [leftButton, rightButton] {
             button.onChange = { [weak self] button, isDown in
                 guard let self else { return }
@@ -64,11 +83,13 @@ final class TrackpadUIView: UIView {
         let width = max(0, bounds.width - inset * 2)
         guard showsButtons else {
             pad.frame = CGRect(x: inset, y: 0, width: width, height: bounds.height)
+            swipePill.center = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
             return
         }
         let gap = DeckLayoutA.clickButtonGap
         let buttonHeight = DeckLayoutA.clickButtonHeight
         pad.frame = CGRect(x: inset, y: 0, width: width, height: max(0, bounds.height - buttonHeight - gap))
+        swipePill.center = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
         let half = max(0, (bounds.width - inset * 3) / 2)
         leftButton.frame = CGRect(x: inset, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
         rightButton.frame = CGRect(x: inset * 2 + half, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
@@ -83,7 +104,12 @@ final class TrackpadUIView: UIView {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let rightTap = UITapGestureRecognizer(target: self, action: #selector(rightTapped))
         rightTap.numberOfTouchesRequired = 2
-        [move, scroll, tap, rightTap].forEach(pad.addGestureRecognizer)
+        // Exactly three fingers, and only while the switch is on.
+        swipe.addTarget(self, action: #selector(swiped))
+        swipe.minimumNumberOfTouches = 3
+        swipe.maximumNumberOfTouches = 3
+        swipe.isEnabled = swipeEnabled
+        [move, scroll, tap, rightTap, swipe].forEach(pad.addGestureRecognizer)
     }
 
     @objc private func moved(_ gesture: UIPanGestureRecognizer) {
@@ -135,6 +161,81 @@ final class TrackpadUIView: UIView {
         onPointer?(RelativePointerEvent(kind: .down, button: button, modifiers: modifiers.active))
         onPointer?(RelativePointerEvent(kind: .up, button: button, modifiers: modifiers.active))
         modifiers.consume()
+    }
+
+    // MARK: - Three-finger swipe
+
+    /// Fires once per slide, when the fingers have gone `swipeDistance` sideways and further
+    /// sideways than up or down: left is Undo, right is Redo.
+    @objc private func swiped(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            swipeHasFired = false
+            fallthrough
+        case .changed:
+            let slide = gesture.translation(in: pad)
+            guard !swipeHasFired, abs(slide.x) >= Self.swipeDistance, abs(slide.x) > abs(slide.y) else { return }
+            swipeHasFired = true
+            sendSwipe(slide.x < 0 ? .undo : .redo)
+        default:
+            break
+        }
+    }
+
+    /// The same shortcut as the extra key of that name, down and up at once, with only its own
+    /// modifiers: a latched ⌘ or ⇧ is neither added nor used up.
+    private func sendSwipe(_ key: ExtraKey) {
+        onKey?(KeyEvent(keyCode: key.keyCode, isDown: true, modifiers: key.modifiers))
+        onKey?(KeyEvent(keyCode: key.keyCode, isDown: false, modifiers: key.modifiers))
+        haptics.impactOccurred()
+
+        swipePill.show(key)
+        swipePill.center = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+        swipePill.alpha = 1
+        swipePillTimer?.invalidate()
+        swipePillTimer = Timer.scheduledTimer(withTimeInterval: Self.swipePillTime, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                UIView.animate(withDuration: 0.15) { self.swipePill.alpha = 0 }
+            }
+        }
+    }
+}
+
+/// "Undo" or "Redo" with its arrow, shown in the middle of the trackpad after a three-finger swipe.
+private final class SwipePillView: UIView {
+    private let icon = UIImageView()
+    private let label = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        backgroundColor = UIColor(white: 0, alpha: 0.55)
+        layer.cornerRadius = 22
+        layer.cornerCurve = .continuous
+        icon.tintColor = .white
+        icon.contentMode = .center
+        label.font = .systemFont(ofSize: 20, weight: .semibold)
+        label.textColor = .white
+        addSubview(icon)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Sets the word and arrow and sizes the pill around them: 22 pt at each side, 10 pt above
+    /// and below, a 22-pt arrow and 8 pt between it and the word.
+    func show(_ key: ExtraKey) {
+        let symbols = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        icon.image = UIImage(systemName: key == .undo ? "arrow.uturn.backward" : "arrow.uturn.forward",
+                             withConfiguration: symbols)
+        label.text = key.label
+        let text = label.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: 24))
+        let height = max(22, text.height.rounded(.up))
+        bounds = CGRect(x: 0, y: 0, width: 22 + 22 + 8 + text.width.rounded(.up) + 22, height: height + 20)
+        icon.frame = CGRect(x: 22, y: bounds.midY - 11, width: 22, height: 22)
+        label.frame = CGRect(x: icon.frame.maxX + 8, y: 10, width: text.width.rounded(.up), height: height)
     }
 }
 
