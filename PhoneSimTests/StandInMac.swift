@@ -8,7 +8,8 @@ import SidecarKit
 /// It makes a key of its own, which the test hands to the phone app when it launches it
 /// (`launchEnvironment`), advertises itself on Bonjour like the Mac app, and records every
 /// message the phone sends. It shows no picture: it sends one empty video frame,
-/// which is enough for the phone app to treat the session as streaming.
+/// which is enough for the phone app to treat the session as streaming. After that it sends
+/// only what a test tells it to (`send`).
 final class StandInMac {
     enum Event {
         case message(Message)
@@ -83,6 +84,12 @@ final class StandInMac {
         lock.lock()
         recorded.removeAll()
         lock.unlock()
+    }
+
+    /// Sends the connected phone a message, as the Mac app would: its desktop list, for one.
+    /// With no phone connected nothing is sent.
+    func send(_ message: Message) {
+        queue.async { self.channel?.send(message) }
     }
 
     private func accept(_ connection: NWConnection) {

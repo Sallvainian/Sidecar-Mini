@@ -27,6 +27,106 @@ final class WireTests: XCTestCase {
         XCTAssertNil(try Message.decode(type: 200, payload: Data([1, 2, 3])))
     }
 
+    /// INV-1: the desktop list is a new message, code 11. It encodes as that code and decodes
+    /// to the same value, with and without a current desktop.
+    func testTheDesktopListIsCode11AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.desktops.rawValue, 11)
+        let withCurrent = DesktopList(ids: [11, 12, 13, 14], current: 12)
+        let withoutCurrent = DesktopList(ids: [11, 12, 13, 14])
+        for list in [withCurrent, withoutCurrent, DesktopList(ids: [.max, 0], current: .max), DesktopList(ids: [])] {
+            XCTAssertEqual(Message.desktops(list).encoded().0, .desktops, "\(list)")
+            try roundTrip(.desktops(list))
+        }
+
+        // The payload is the JSON the design gives: {"ids":[11,12,13,14],"current":12}.
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Message.desktops(withCurrent).encoded().1) as? [String: Any])
+        XCTAssertEqual(sent["ids"] as? [Int], [11, 12, 13, 14])
+        XCTAssertEqual(sent["current"] as? Int, 12)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(try Message.decode(type: 11, payload: Data(#"{"ids":[11,12,13,14],"current":12}"#.utf8)),
+                       .desktops(withCurrent))
+        // No current desktop: the field is left out, and a null reads the same.
+        XCTAssertEqual(try Message.decode(type: 11, payload: Data(#"{"ids":[11,12,13,14]}"#.utf8)), .desktops(withoutCurrent))
+        XCTAssertEqual(try Message.decode(type: 11, payload: Data(#"{"ids":[11,12,13,14],"current":null}"#.utf8)),
+                       .desktops(withoutCurrent))
+        // A later version may add optional fields: this one skips what it does not know.
+        XCTAssertEqual(try Message.decode(type: 11, payload: Data(#"{"ids":[11,12,13,14],"current":12,"names":["Work"]}"#.utf8)),
+                       .desktops(withCurrent))
+    }
+
+    /// Desktop N is `ids[N - 1]`, and the current desktop's number is its place in the list.
+    func testTheCurrentDesktopsNumberCountsFromOne() {
+        XCTAssertEqual(DesktopList(ids: [11, 12, 13, 14], current: 12).currentNumber, 2)
+        XCTAssertEqual(DesktopList(ids: [11, 12, 13, 14], current: 11).currentNumber, 1)
+        XCTAssertEqual(DesktopList(ids: [11, 12, 13, 14], current: 14).currentNumber, 4)
+        XCTAssertNil(DesktopList(ids: [11, 12, 13, 14]).currentNumber)
+        XCTAssertNil(DesktopList(ids: [11, 12, 13, 14], current: 99).currentNumber, "a current desktop that is not in the list")
+        XCTAssertNil(DesktopList(ids: [], current: 1).currentNumber)
+    }
+
+    /// INV-1: bad JSON in a desktop list throws, as it does for hello.
+    func testABadDesktopListThrows() {
+        for bad in ["", "not json", "{}", #"{"ids":"four"}"#, #"{"ids":[1,-2]}"#, #"{"ids":[1,2],"current":"two"}"#] {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.desktops.rawValue, payload: Data(bad.utf8)), bad)
+            XCTAssertThrowsError(try Message.decode(type: MessageType.hello.rawValue, payload: Data(bad.utf8)), bad)
+        }
+    }
+
+    /// INV-1: the desktop request is a new message, code 12, the next free number. A request
+    /// for id 13 encodes as that code with the payload `{"id":13}` and decodes to the same
+    /// value.
+    func testTheDesktopRequestIsCode12AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.desktopRequest.rawValue, 12)
+        let request = DesktopRequest(id: 13)
+        let (type, payload) = Message.desktopRequest(request).encoded()
+        XCTAssertEqual(type, .desktopRequest)
+        XCTAssertEqual(String(decoding: payload, as: UTF8.self), #"{"id":13}"#)
+        XCTAssertEqual(Message.desktopRequest(request).framed()[4], 12)
+        XCTAssertEqual(try Message.decode(type: 12, payload: Data(#"{"id":13}"#.utf8)), .desktopRequest(request))
+        for id: UInt64 in [0, 13, 1 << 40, .max] { try roundTrip(.desktopRequest(DesktopRequest(id: id))) }
+        // A later version may add optional fields: this one skips what it does not know.
+        XCTAssertEqual(try Message.decode(type: 12, payload: Data(#"{"id":13,"screen":"phone"}"#.utf8)), .desktopRequest(request))
+    }
+
+    /// INV-1: bad JSON in a desktop request throws, as it does for hello.
+    func testABadDesktopRequestThrows() {
+        for bad in ["", "not json", "{}", "13", #"{"id":"thirteen"}"#, #"{"id":-13}"#, #"{"id":13.5}"#, #"{"id":null}"#, #"{"ids":[13]}"#] {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.desktopRequest.rawValue, payload: Data(bad.utf8)), bad)
+            XCTAssertThrowsError(try Message.decode(type: MessageType.hello.rawValue, payload: Data(bad.utf8)), bad)
+        }
+    }
+
+    /// INV-1 and INV-2: adding codes 11 and 12 left codes 1 to 10 as they were, each message
+    /// still encodes under its own code, the next code is still unknown, and the format
+    /// version is still 1: both apps skip a code they do not know, so no version raise is
+    /// needed.
+    func testCodes1To10AreUnchangedAndTheVersionIsStill1() throws {
+        let codes: [(MessageType, UInt8)] = [
+            (.hello, 1), (.screenChanged, 2), (.videoFormat, 3), (.videoFrame, 4), (.pointer, 5), (.scroll, 6),
+            (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
+            (.desktopRequest, 12),
+        ]
+        for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
+        let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
+        let messages: [(Message, MessageType)] = [
+            (.hello(screen), .hello), (.screenChanged(screen), .screenChanged),
+            (.videoFormat(VideoFormat(sps: Data([1]), pps: Data([2]))), .videoFormat),
+            (.videoFrame(VideoFrame(captureTime: 1, isKeyframe: false, data: Data([3]))), .videoFrame),
+            (.pointer(PointerEvent(phase: .down, x: 0.5, y: 0.5)), .pointer), (.scroll(ScrollEvent(dx: 1, dy: 2)), .scroll),
+            (.keyframeRequest, .keyframeRequest), (.key(KeyEvent(keyCode: 4, isDown: true)), .key),
+            (.relativePointer(RelativePointerEvent(kind: .move, dx: 1, dy: 2)), .relativePointer),
+            (.refused(Refusal(hostName: "Mac")), .refused),
+            (.desktops(DesktopList(ids: [11, 12], current: 12)), .desktops),
+        ]
+        for (message, type) in messages {
+            XCTAssertEqual(message.encoded().0, type, "\(message)")
+            try roundTrip(message)
+        }
+        XCTAssertNil(try Message.decode(type: 13, payload: Data(#"{"id":1}"#.utf8)), "code 13 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 0, payload: Data()))
+        XCTAssertEqual(Wire.protocolVersion, 1)
+    }
+
     func testTruncatedPayloadThrows() {
         XCTAssertThrowsError(try Message.decode(type: MessageType.pointer.rawValue, payload: Data([1, 0, 0])))
         XCTAssertThrowsError(try Message.decode(type: MessageType.videoFormat.rawValue, payload: Data([0, 9, 1])))

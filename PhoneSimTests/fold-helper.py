@@ -22,6 +22,8 @@ Lines it understands, and what it runs:
                                  axe gesture two-finger-tap -x <x1> -y <y1> --x2 <x2> --y2 <y2>
                                  --udid <UDID> --verbose
     screenshot <name>            axe screenshot --udid <UDID> --output <folder>/<name>.png
+    screens-back                 axe displays --udid <UDID> --verbose, once every two seconds until
+                                 it works, for up to 150 s
 
 It answers each with one line: "ok", then what AXe printed (JSON, on one line), or "error" and
 why. Install AXe with `brew install cameroncooke/axe/axe`.
@@ -72,6 +74,7 @@ AXE_WAIT = 70
 TRIES = 3  # How often a fold, a read of the screens or a picture is asked. FoldHelper.swift waits for all of them.
 FOLD_WAIT = 300  # Seconds one fold may take with every look and second try. FoldHelper.swift waits longer.
 SETTLE_WAIT = 15  # Seconds the screens get to become readable once the hinge is at its angle.
+SCREENS_BACK_WAIT = 150  # Seconds "screens-back" waits for AXe to read the screens again. FoldHelper.swift waits longer.
 REPORTS = 6  # How many times the simulator's own report of its screens goes in the log.
 
 
@@ -262,6 +265,29 @@ class Axe:
         finally:
             self.until = None
 
+    def screens_back(self):
+        """Waits until AXe can read the simulator's screens again, and says how long that took.
+
+        For a test that could get no picture in three asks: on GitHub the simulator has stopped
+        answering AXe for two minutes at a time (run 47706241523, 2026-12-06: a picture failed
+        after 11 s, 74 s and 28 s), and the test's own reads of the screen then took up to 20 s
+        each for a while. The test asks this before it gives up its go, so that its next go
+        starts on a simulator that answers. It is an answer either way, never an error: the
+        test's go is over in both cases."""
+        started = time.monotonic()
+        self.until = started + SCREENS_BACK_WAIT
+        try:
+            while True:
+                worked, _ = self.run(["displays", "--udid", self.udid, "--verbose"], "displays, after no picture")
+                waited = time.monotonic() - started
+                if worked:
+                    return f"AXe could read the simulator's screens again after {waited:.0f} s"
+                if self.left() <= 2:
+                    return f"AXe could still not read the simulator's screens after {waited:.0f} s"
+                time.sleep(2)
+        finally:
+            self.until = None
+
     def orientation(self):
         """How the screen in use is turned ("rot0", "rot90", ...), or None when AXe cannot say."""
         worked, text = self.run(["displays", "--udid", self.udid, "--verbose"], "displays, for a turn")
@@ -290,6 +316,11 @@ class Axe:
         words = line.split()
         if words == ["ping"]:
             return "ok"
+        if words == ["screens-back"]:
+            try:
+                return "ok " + self.screens_back()
+            except FileNotFoundError:
+                return f"error {self.program} is not installed (brew install cameroncooke/axe/axe)"
         picture = None
         if len(words) == 2 and words[0] == "screenshot" and re.fullmatch(r"[a-z0-9-]{1,60}", words[1]):
             picture = os.path.join(self.screenshots, words[1] + ".png")

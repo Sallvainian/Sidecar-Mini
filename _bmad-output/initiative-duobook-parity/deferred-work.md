@@ -53,3 +53,43 @@ source_spec: `tickets/epic-laptop-deck/tickets/story-layout-c-icons-on-the-track
 severity: low
 reason: AGENTS.md line 27 lists "the laptop deck's sizes, buttons and extra keys (DeckLayout.swift)". This change adds SidecarKit/Sources/SidecarKit/DeckTouchRule.swift with 11 logic tests and edited only the simulator-check sentence on line 22. The workflow defers any review fix that edits an agent instruction file. Fix: add "the rule for which touches press an icon in layout C (DeckTouchRule.swift)" to that list.
 status: open
+
+### DW-8: The simulator tests for the desktop strip (four tests, plus the checks the review added to them) compile but have never run; GitHub runs them when this work is pushed.
+origin: spec-deferred 72a3d2042ea4
+location: PhoneSimTests/SimulatorCheckUITests.swift (MARK: Desktop strip)
+source_spec: `tickets/epic-desktop-strip/tickets/story-see-the-phone-screen-s-desktops-in-the-strip-plan.md`
+severity: medium
+reason: No simulator test may run on the user's Mac, and this run does not push. Unproven until the first GitHub run of the job "Phone app in the iPhone Duo simulator": the tray (an identifier on a view that is not an accessibility element) and tiles scrolled out of the tray are in the screen snapshot; the grey and pill readings hold within 10 and 14; AXe's 140-pt slide scrolls the strip at least 40 pt; a second connection to the stand-in Mac inside one test works; the job still fits its 90-minute limit with 32 tests. What settles it: that job passing, or its failure messages. (declared severity: medium (unverified))
+status: open
+
+### DW-9: No test runs a session the Mac opens (USB cable, or "Connect to phone" in the Mac's menu), so the strip on that path is unchecked.
+origin: spec-deferred 64d2e792077e
+location: Phone/PhoneApp.swift (accept, incomingStateChanged); PhoneSimTests/StandInMac.swift
+source_spec: `tickets/epic-desktop-strip/tickets/story-see-the-phone-screen-s-desktops-in-the-strip-plan.md`
+severity: medium
+reason: Pre-existing: the stand-in Mac only listens and cannot dial the phone, so no feature is tested over a Mac-opened session. This change adds code on that path (Phone/PhoneApp.swift: the list of a waiting connection is kept in the session and copied when it becomes the session on screen). The session's own handling is now tested over localhost (RefusalDeliveryTests.testAClientSessionHandsOnEachDesktopListTheHostSends); the phone app's hand-over is not.
+status: open
+
+### DW-10: Nothing tests that a phone that reconnects is sent the unchanged desktop list again; the reset lives in the Mac app, which no test builds.
+origin: spec-deferred 7287f2194178
+location: Host/HostController.swift (promote, sendDesktopsIfChanged)
+source_spec: `tickets/epic-desktop-strip/tickets/story-see-the-phone-screen-s-desktops-in-the-strip-plan.md`
+severity: medium
+reason: Pre-existing limit: no test target builds Host/. `desktopRule = DesktopSendRule()` in HostController.promote is the only thing that makes a second session get the list when nothing changed on the Mac. If it were lost, the strip would stay empty after a reconnect until a desktop changed. For the user to try on the real Mac: disconnect and connect again, the strip fills again.
+status: open
+
+### DW-11: AGENTS.md's Policy line names Host/CGVirtualDisplay.h as the private Apple API; Host/DesktopReader.swift now uses two more private functions, looked up by name with no header.
+origin: spec-deferred bca8ba57e114
+location: AGENTS.md (Policy)
+source_spec: `tickets/epic-desktop-strip/tickets/story-see-the-phone-screen-s-desktops-in-the-strip-plan.md`
+severity: low
+reason: The Policy line reads "The Mac host uses private Apple API (`Host/CGVirtualDisplay.h`) ... Declare only selectors confirmed present at runtime, as that header describes." A reader of Policy alone would not learn of the second place or its different rule (lookup by name at each use). The fix edits an agent-context file, so it is left for the user.
+status: open
+
+### DW-12: A touch that only stops a strip that is still gliding after a flick may also count as a tap on the tile under the finger, and so ask the Mac for a desktop the user did not choose.
+origin: spec-deferred 358920a7a538
+location: Phone/DesktopStripView.swift (init: the tap recogniser; tapped)
+source_spec: `tickets/epic-desktop-strip/tickets/story-tap-a-tile-to-switch-desktop-plan.md`
+severity: medium
+reason: Not shown to happen: no simulator test may run on the user's Mac, and no test flicks the strip and then touches it. By reading, the tap recogniser sits on the scrolling view and `tapped` checks only that the tap ended, that the strip shows and that a list is drawn; nothing tells a touch that stops a glide from a tap. Whether iOS reports that touch as a tap is the open question. It needs more desktops than fit (about seven or more in layout A's row), a flick, and a touch while the tiles still move. If true: the Mac goes to a desktop the user only touched to stop the strip; the strip then shows where the Mac really is. What settles it: on the phone, or in a simulator test on GitHub, flick a strip of sixteen desktops, touch it once while it glides, and see whether the stand-in Mac (or the real Mac) receives a desktop request. If it does, the fix is to ignore a tap whose touch began while the strip was gliding. (declared severity: medium (unverified))
+status: open

@@ -8,6 +8,10 @@ import UIKit
 /// And in layout C: the keyboard above a trackpad as wide as layout A's, with the ten buttons
 /// drawn on it as plain icons, five along each side.
 ///
+/// In both, the Mac's desktops show at the top of the trackpad, in the room the layout keeps for
+/// them, while the six extra keys are closed; the trackpad view draws them there, and a tap on
+/// a grey tile asks the Mac for that desktop.
+///
 /// One UIKit view holds all three parts, placed from `DeckLayoutB.frames` or `DeckLayoutC.frames`.
 /// The buttons view lies on top over the whole deck and takes only the touches that land on a
 /// button, an extra key or the open Zoom pair (`DeckButtonRowView.point(inside:with:)`); UIKit
@@ -38,6 +42,15 @@ final class SideButtonDeckView: UIView {
         didSet {
             guard keysHidden != oldValue else { return }
             showOrHideKeys()
+        }
+    }
+
+    /// Whether the six extra keys show at the top of the trackpad, in the desktops' place.
+    var extraKeysOpen = false {
+        didSet {
+            buttons.extraKeysOpen = extraKeysOpen
+            guard extraKeysOpen != oldValue else { return }
+            setNeedsLayout()
         }
     }
 
@@ -82,10 +95,12 @@ final class SideButtonDeckView: UIView {
         super.layoutSubviews()
         // The same rectangles the tests compare with the design.
         let frames = layout == .c
-            ? DeckLayoutC.frames(deck: bounds.size, keyboardHidden: keysHidden)
-            : DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden)
+            ? DeckLayoutC.frames(deck: bounds.size, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
+            : DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
         buttons.frame = bounds
         trackpad.frame = frames.trackpadArea
+        // The desktops' room, as the trackpad view measures it; none while the extra keys have it.
+        trackpad.desktopRoom = frames.desktops?.offsetBy(dx: -frames.trackpadArea.minX, dy: -frames.trackpadArea.minY)
         if let keys = frames.keyboard {
             // The view also takes the gap strips above and below the keys; see `touchMargin`.
             let margin = KeyboardUIView.touchMargin
@@ -108,6 +123,8 @@ struct SideButtonDeck: UIViewRepresentable {
     let onButtons: Set<DeckButton>
     let extraKeysOpen: Bool
     let zoomPairOpen: Bool
+    /// The desktops the Mac reported; nil until it has.
+    let desktops: DesktopList?
     let act: (DeckButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
     let closeZoomPair: () -> Void
@@ -117,6 +134,7 @@ struct SideButtonDeck: UIViewRepresentable {
         view.onKey = { [session] in session.send($0) }
         view.onPointer = { [session] in session.send($0) }
         view.trackpad.onScroll = { [session] in session.send($0) }
+        view.trackpad.onDesktopRequest = { [session] in session.send($0) }
         update(view)
         return view
     }
@@ -129,7 +147,8 @@ struct SideButtonDeck: UIViewRepresentable {
         view.keysHidden = keysHidden
         view.trackpad.swipeEnabled = swipeEnabled
         view.buttons.onButtons = onButtons
-        view.buttons.extraKeysOpen = extraKeysOpen
+        view.extraKeysOpen = extraKeysOpen
+        view.trackpad.desktops = desktops
         view.buttons.zoomPairOpen = zoomPairOpen
         view.buttons.onAction = act
         view.buttons.onTouchOutsideZoomPair = closeZoomPair

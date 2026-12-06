@@ -64,12 +64,17 @@ jobs:
     # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the buttons not
     # built yet, the More panel; layout B's side keys, sizes, touch areas, extra keys and Zoom
     # pair; layout C's icons on the trackpad, sizes, the rule that only a touch that starts on
-    # an icon presses it, extra keys and Zoom pair; and switching between A, B and C),
+    # an icon presses it, extra keys and Zoom pair; switching between A, B and C; and the
+    # desktop strip: the desktops the stand-in Mac reports, in layout A's row and on the
+    # trackpad, scrolling, fading and keeping the current one in view, and a tap on a tile
+    # asking the stand-in Mac for that desktop),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
     #
     # 90 minutes. A run in which all 28 tests ran to the end took 42 minutes (run 47631138953,
     # second attempt, 2026-12-06): 16 minutes before the first test starts and 25 for the tests.
+    # The five desktop-strip tests came after that run, 33 tests in all, and no run with them
+    # has been timed yet.
     # The limit is about twice that, because a fold the helper has to check or ask AXe for
     # again adds up to five minutes, usually well under one, and a test run again after an AXe
     # failure (at most 3 tests, twice each) adds about a minute a go, or up to ten when that go
@@ -134,7 +139,7 @@ jobs:
           sleep 10
           xcrun simctl terminate "$SIM_UDID" com.frankcottone.sidecarmini.phone
 
-      # A failed test is run again, up to three times in all, but only for the four failures
+      # A failed test is run again, up to three times in all, but only for the six failures
       # of AXe that SimulatorCheckUITests names, and in at most three tests: AXe now and then
       # fails a fold or a touch on these runners whatever the app does. A test that failed for
       # any other reason fails at once on its later goes (SimulatorCheckUITests remembers it,

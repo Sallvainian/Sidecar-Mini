@@ -20,6 +20,12 @@ import UIKit.UIGestureRecognizerSubclass
 /// the trackpad. There it takes only the touches that land on one of those and lets every other
 /// touch through to the keyboard or trackpad beneath. The touch rules are the same in both.
 ///
+/// In layout A the row also holds the desktop strip (`DesktopStripView`), in the room between
+/// tab and Emoji, once the Mac has reported its desktops and while the extra keys are closed. A
+/// touch that starts on the strip scrolls it, or, lifted without sliding from a grey tile, asks
+/// the Mac for that desktop (`onDesktopRequest`); until then the room is empty and a touch
+/// there does nothing.
+///
 /// And it draws layout C, again over the whole deck: the ten buttons are plain icons on the
 /// trackpad itself, five along each side, with the six extra keys and the Zoom pair between
 /// them. `DeckTouchRule` says which touches are the view's: one that starts on an icon, an extra
@@ -40,6 +46,18 @@ final class DeckButtonRowView: UIView {
             for (button, view) in views { view.isOn = onButtons.contains(button) }
         }
     }
+    /// Layout A only: the desktops the Mac reported, drawn in the desktops' room; nil until it
+    /// has. In layouts B and C the desktops are on the trackpad, which draws them itself.
+    var desktops: DesktopList? {
+        didSet {
+            guard desktops != oldValue else { return }
+            strip?.list = desktops
+            setNeedsLayout()
+        }
+    }
+    /// Layout A only: a grey tile of the desktop strip was tapped. The request goes to the Mac
+    /// alone: no key with it, and a latched modifier is neither sent nor used up.
+    var onDesktopRequest: ((DesktopRequest) -> Void)?
     /// Whether the six extra keys show in the desktops' room.
     var extraKeysOpen = false {
         didSet {
@@ -86,6 +104,8 @@ final class DeckButtonRowView: UIView {
     private var views: [DeckButton: DeckButtonView] = [:]
     private var extraViews: [ExtraKey: ExtraKeyView] = [:]
     private let zoomPair = ZoomPairView()
+    /// Layout A only: the desktop strip in the row.
+    private let strip: DesktopStripView?
     private var touches: [ObjectIdentifier: TouchState] = [:]
     private let haptics = UIImpactFeedbackGenerator(style: .light)
     private let touchDowns = TouchDownObserver()
@@ -93,6 +113,7 @@ final class DeckButtonRowView: UIView {
     init(modifiers: ModifierState, layout: DeckLayoutChoice = .a) {
         self.modifiers = modifiers
         self.layout = layout
+        strip = layout == .a ? DesktopStripView(home: .row) : nil
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
@@ -114,7 +135,11 @@ final class DeckButtonRowView: UIView {
             extraViews[key] = view
             addSubview(view)
         }
-        // Last, so it is drawn over Emoji and Displays.
+        if let strip {
+            strip.onRequest = { [weak self] in self?.onDesktopRequest?($0) }
+            addSubview(strip)
+        }
+        // Last, so it is drawn over Emoji and Displays, and over the end of the desktop strip.
         zoomPair.isHidden = true
         addSubview(zoomPair)
         touchDowns.onTouchDown = { [weak self] touch in self?.sawTouchDown(touch) }
@@ -173,6 +198,12 @@ final class DeckButtonRowView: UIView {
         let rowTop = Self.touchMargin - frames.buttonRow.minY
         zoomPair.frame = pair.capsule.offsetBy(dx: 0, dy: rowTop)
         zoomPair.layout(pair.buttons.mapValues { $0.offsetBy(dx: -pair.capsule.minX, dy: -pair.capsule.minY) })
+        // The desktop strip, in the room between tab and Emoji and as tall as this view, so the
+        // gaps above and below its tray are the strip's too. While the six extra keys have the
+        // room the desktops are on the trackpad instead.
+        let slot = frames.desktopSlot
+        let room = CGRect(x: slot.minX, y: Self.touchMargin, width: slot.width, height: height)
+        strip?.layOut(in: extraKeysOpen ? nil : room, top: 0, bottom: bounds.height)
     }
 
     /// The observer that sees touches outside the row lives on the window, so it comes and goes
@@ -220,6 +251,16 @@ final class DeckButtonRowView: UIView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard layout != .a else { return super.point(inside: point, with: event) }
         return target(at: point) != nil
+    }
+
+    /// Layout A's desktop strip takes the touches that start on it, to scroll or as a tap on a
+    /// tile. Where the row has something of its own at that point the touch stays the row's:
+    /// the open Zoom pair lies over the strip's right end, and a touch on the pair belongs to
+    /// the pair.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        if let strip, let hit, hit.isDescendant(of: strip), target(at: point) != nil { return self }
+        return hit
     }
 
     /// Every touch-down in the window passes here before its own view gets it. While the Zoom

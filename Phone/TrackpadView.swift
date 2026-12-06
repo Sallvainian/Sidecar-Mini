@@ -5,6 +5,12 @@ import UIKit
 /// two-finger drag scrolls, and tap-then-drag drags. The big trackpad (keys hidden) adds two click
 /// buttons along the bottom, to hold a button with one finger and move with another. With the
 /// More panel's switch on, three fingers sliding left send Undo and sliding right send Redo.
+///
+/// The desktop strip (`DesktopStripView`) lies at the top of the pad when the deck gives it room
+/// there: in layout A while the extra keys are open, and in layouts B and C while they are
+/// closed. It is a view beside the pad, not inside it, so a touch that starts on the strip
+/// never reaches the pad's gestures, and every other touch is a trackpad touch as before. A tap
+/// on one of its grey tiles asks the Mac for that desktop (`onDesktopRequest`) and is no click.
 final class TrackpadUIView: UIView {
     var onPointer: ((RelativePointerEvent) -> Void)?
     var onScroll: ((ScrollEvent) -> Void)?
@@ -24,9 +30,30 @@ final class TrackpadUIView: UIView {
             setNeedsLayout()
         }
     }
+    /// The desktops the Mac reported; nil until it has, and then the strip's room stays bare
+    /// trackpad.
+    var desktops: DesktopList? {
+        didSet {
+            guard desktops != oldValue else { return }
+            strip.list = desktops
+            setNeedsLayout()
+        }
+    }
+    /// A grey tile of the desktop strip was tapped. The request goes to the Mac alone: no
+    /// click with it, and a latched modifier is neither sent nor used up.
+    var onDesktopRequest: ((DesktopRequest) -> Void)?
+    /// The room the deck keeps for the desktops on the pad, in this view's coordinates; nil
+    /// while the desktops are not on the trackpad.
+    var desktopRoom: CGRect? {
+        didSet {
+            guard desktopRoom != oldValue else { return }
+            setNeedsLayout()
+        }
+    }
     let modifiers: ModifierState
 
     private let pad = UIView()
+    private let strip = DesktopStripView(home: .trackpad)
     private let leftButton = ClickButtonView(button: .left, title: "Click")
     private let rightButton = ClickButtonView(button: .right, title: "Right-click")
     private var tracker = PointerTracker()
@@ -60,6 +87,9 @@ final class TrackpadUIView: UIView {
         addSubview(pad)
         swipePill.alpha = 0
         pad.addSubview(swipePill)
+        // Over the pad and beside it, so it gets the touches that start on it.
+        strip.onRequest = { [weak self] in self?.onDesktopRequest?($0) }
+        addSubview(strip)
         for button in [leftButton, rightButton] {
             button.onChange = { [weak self] button, isDown in
                 guard let self else { return }
@@ -84,6 +114,7 @@ final class TrackpadUIView: UIView {
         guard showsButtons else {
             pad.frame = CGRect(x: inset, y: 0, width: width, height: bounds.height)
             swipePill.center = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+            layOutStrip()
             return
         }
         let gap = DeckLayoutA.clickButtonGap
@@ -93,6 +124,13 @@ final class TrackpadUIView: UIView {
         let half = max(0, (bounds.width - inset * 3) / 2)
         leftButton.frame = CGRect(x: inset, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
         rightButton.frame = CGRect(x: inset * 2 + half, y: pad.frame.maxY + gap, width: half, height: buttonHeight)
+        layOutStrip()
+    }
+
+    /// The strip takes touches from the pad's top edge down to its tray's bottom, and only as
+    /// wide as the tray: the rest of the room stays trackpad.
+    private func layOutStrip() {
+        strip.layOut(in: desktopRoom, top: pad.frame.minY, bottom: nil)
     }
 
     private func installGestures() {

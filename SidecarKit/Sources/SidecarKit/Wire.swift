@@ -25,6 +25,8 @@ public enum MessageType: UInt8 {
     case key = 8             // client → host: on-screen keyboard
     case relativePointer = 9 // client → host: trackpad (moves the Mac's own cursor)
     case refused = 10        // host → client: Refusal (JSON), sent just before the host closes
+    case desktops = 11       // host → client: DesktopList (JSON), the desktops of the phone's screen
+    case desktopRequest = 12 // client → host: DesktopRequest (JSON), the desktop the phone asks for
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -69,6 +71,49 @@ public struct Refusal: Codable, Equatable {
             return "Sidecar Mini on \(hostName) is older than on \(thisDevice). Update it on \(hostName), then connect again."
         }
         return "\(hostName) ended the connection."
+    }
+}
+
+/// The desktops of the screen the phone shows, in the Mac's order, as the Mac sends them: once
+/// the phone's display is ready, then again each time the list changes.
+///
+/// On the wire: `{"ids":[11,12,13,14],"current":12}`. Desktop N is `ids[N - 1]`. The ids are
+/// macOS's own, so moving a desktop changes the list even when the same place stays current.
+/// A build that knows this message decodes it strictly, and a list it cannot decode ends the
+/// session as a bad hello does, so later versions may only add optional fields.
+public struct DesktopList: Codable, Equatable, Sendable {
+    public var ids: [UInt64]
+    /// The desktop the screen shows now. Nil while it shows something that is not one of
+    /// `ids`, such as an app in full screen.
+    public var current: UInt64?
+
+    public init(ids: [UInt64], current: UInt64? = nil) {
+        self.ids = ids
+        self.current = current
+    }
+
+    /// The current desktop's number, counted from 1 as in "Desktop 2". Nil when there is no
+    /// current desktop or it is not in `ids`.
+    public var currentNumber: Int? {
+        current.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 }
+    }
+}
+
+/// The phone asks the Mac to show one desktop on the phone's screen: sent when a grey tile of
+/// the desktop strip is tapped.
+///
+/// On the wire: `{"id":13}`. The id is the desktop's own, from the `DesktopList` the phone
+/// holds, not its number: if a desktop was moved or removed since that list, the Mac still
+/// finds the right one or finds none, where a number would name the wrong desktop. The Mac
+/// answers with nothing of its own. The phone learns where the Mac is from the next
+/// `DesktopList`, so a switch that fails leaves the strip showing the truth.
+/// A build that knows this message decodes it strictly, as it does a hello, so later versions
+/// may only add optional fields. A build that does not know code 12 skips it.
+public struct DesktopRequest: Codable, Equatable, Sendable {
+    public var id: UInt64
+
+    public init(id: UInt64) {
+        self.id = id
     }
 }
 
@@ -205,6 +250,8 @@ public enum Message: Equatable {
     case key(KeyEvent)
     case relativePointer(RelativePointerEvent)
     case refused(Refusal)
+    case desktops(DesktopList)
+    case desktopRequest(DesktopRequest)
 }
 
 public enum WireError: Error, Equatable {
@@ -244,6 +291,10 @@ extension Message {
             return (.relativePointer, w.data)
         case .refused(let refusal):
             return (.refused, (try? JSONEncoder().encode(refusal)) ?? Data())
+        case .desktops(let list):
+            return (.desktops, (try? JSONEncoder().encode(list)) ?? Data())
+        case .desktopRequest(let request):
+            return (.desktopRequest, (try? JSONEncoder().encode(request)) ?? Data())
         }
     }
 
@@ -286,6 +337,10 @@ extension Message {
                                                          modifiers: modifiers))
         case .refused:
             return .refused(try JSONDecoder().decode(Refusal.self, from: payload))
+        case .desktops:
+            return .desktops(try JSONDecoder().decode(DesktopList.self, from: payload))
+        case .desktopRequest:
+            return .desktopRequest(try JSONDecoder().decode(DesktopRequest.self, from: payload))
         }
     }
 

@@ -28,6 +28,11 @@ public final class ClientSession {
     public let transport: Transport
     /// Called on the main queue.
     public var onStateChange: ((State) -> Void)?
+    /// The desktops of the screen this device shows, as the host last reported them; nil until
+    /// it has. Set and read on the main queue.
+    public private(set) var desktops: DesktopList?
+    /// Called on the main queue with each desktop list the host sends, after `desktops` is set.
+    public var onDesktops: ((DesktopList) -> Void)?
 
     private let queue = DispatchQueue(label: "sidecarmini.client", qos: .userInteractive)
     private let connection: FramedConnection
@@ -105,6 +110,12 @@ public final class ClientSession {
         connection.send(.relativePointer(event))
     }
 
+    /// Asks the host to show one desktop on this device's screen. Nothing changes here until
+    /// the host reports its desktops again (`onDesktops`).
+    public func send(_ request: DesktopRequest) {
+        connection.send(.desktopRequest(request))
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:
@@ -117,6 +128,11 @@ public final class ClientSession {
             if state == .waitingForVideo { state = .streaming }
         case .message(.refused(let refusal)):
             state = .refused(refusal)
+        case .message(.desktops(let list)):
+            DispatchQueue.main.async {
+                self.desktops = list
+                self.onDesktops?(list)
+            }
         case .message:
             break
         case .closed(let error):

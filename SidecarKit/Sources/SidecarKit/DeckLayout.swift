@@ -247,8 +247,8 @@ public enum DeckLayoutA {
         public var desktopSlot: CGRect
         /// Each extra key's place in `desktopSlot`. Empty while the extra keys are closed.
         public var extraKeys: [ExtraKey: CGRect]
-        /// Where the desktops go, empty until they are built: `desktopSlot`, or the top of the
-        /// trackpad while the extra keys show.
+        /// Where the desktops go, empty until the Mac reports them: `desktopSlot`, or the top of
+        /// the trackpad while the extra keys show.
         public var desktops: CGRect
         /// Where the Zoom button's pair sits while it is open.
         public var zoomPair: ZoomPair
@@ -409,8 +409,8 @@ public enum DeckLayoutB {
         /// The area in which a touch counts for each button. Layout B: the key and the gaps
         /// around it. Layout C: the area around the icon's picture, 44 × 44 pt on the iPhone Duo.
         public var touchAreas: [DeckButton: CGRect]
-        /// The desktops' room at the top of the trackpad, empty until they are built. Nil while
-        /// the six extra keys show in its place.
+        /// The desktops' room at the top of the trackpad, empty until the Mac reports them. Nil
+        /// while the six extra keys show in its place.
         public var desktops: CGRect?
         /// Each extra key as drawn. Empty while the extra keys are closed.
         public var extraKeys: [ExtraKey: CGRect]
