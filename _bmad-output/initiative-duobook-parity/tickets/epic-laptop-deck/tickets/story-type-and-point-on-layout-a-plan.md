@@ -3,7 +3,7 @@ title: 'Type and point on layout A'
 type: feature
 ticket: '1'
 created: '2026-12-05'
-status: blocked
+status: done
 baseline_revision: '55f0676933118b2c556eca7e902ccb8fc5fea220'
 route: 'full'
 route_source: 'auto'
@@ -68,8 +68,6 @@ operator_actions:
   - "From a checkout that has this ticket's commit, run: xcodegen generate && python3 DeviceCheck/run.py --device \"Figure it Out\" and confirm every step, including A1 to A5, reads PASS."
   - "If step A4 reports that no emoji picker opened, ask for Emoji to ship off: set DeckButton.emojiIsWired to false in SidecarKit/Sources/SidecarKit/DeckLayout.swift."
   - "Push this work to GitHub and confirm the job \"Phone app in the iPhone Duo simulator\" passes; that is the simulator check the story names."
-blocked_at: "2026-12-05"
-blocked_reason: "awaiting operator: Unlock the iPhone Duo named \"Figure it Out\", open it out flat and hold or stand it upright with the fold running across the middle, unplug its cable, and keep it on the same Wi-Fi as the Mac with the Sidecar Mini app open on the Mac.; Allow the terminal you will use under System Settings > Privacy & Security > Accessibility, so the check can catch the phone's keys and clicks.; From a checkout that has this ticket's commit, run: xcodegen generate && python3 DeviceCheck/run.py --device \"Figure it Out\" and confirm every step, including A1 to A5, reads PASS.; If step A4 reports that no emoji picker opened, ask for Emoji to ship off: set DeckButton.emojiIsWired to false in SidecarKit/Sources/SidecarKit/DeckLayout.swift.; Push this work to GitHub and confirm the job \"Phone app in the iPhone Duo simulator\" passes; that is the simulator check the story names."
 ---
 
 <intent-contract>
@@ -276,3 +274,15 @@ Status: awaiting-operator
 - Key labels follow DESIGN.md's sizes, not the old percentage rule; say so if the old rule was meant.
 - No check observes the vibration or switches on Reduce Motion.
 - On GitHub, folding fully shut is the step to watch.
+
+## Operator Confirmation
+
+Confirmed 2026-12-05: the external actions this story owed were carried out.
+
+- Unlock the iPhone Duo named "Figure it Out", open it out flat and hold or stand it upright with the fold running across the middle, unplug its cable, and keep it on the same Wi-Fi as the Mac with the Sidecar Mini app open on the Mac.
+- Allow the terminal you will use under System Settings > Privacy & Security > Accessibility, so the check can catch the phone's keys and clicks.
+- From a checkout that has this ticket's commit, run: xcodegen generate && python3 DeviceCheck/run.py --device "Figure it Out" and confirm every step, including A1 to A5, reads PASS.
+- If step A4 reports that no emoji picker opened, ask for Emoji to ship off: set DeckButton.emojiIsWired to false in SidecarKit/Sources/SidecarKit/DeckLayout.swift.
+- Push this work to GitHub and confirm the job "Phone app in the iPhone Duo simulator" passes; that is the simulator check the story names.
+
+_Appended by the bmad-loop orchestrator (`bmad-loop confirm`, #335): a human confirmed these external actions out of band, and the story was advanced from `awaiting-operator` to `done`._
