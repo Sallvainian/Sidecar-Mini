@@ -60,15 +60,17 @@ How the sound is captured, encoded and sent is the plan's choice; DuoBook's way 
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Hear the Mac's sound on the phone, with the Share sound switch: Mac sends its sound, phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on; the user listens on the real devices | E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18 | INV-1, INV-2, INV-3 | — |
+| **S1** | Hear the Mac's sound on the phone, with the Share sound switch: Mac sends its sound, phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on; proven by SidecarKit tests, the GitHub simulator check, the device check on the real Mac and iPhone and scripted Mac checks, with no person | E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18 | INV-1, INV-2, INV-3 | — |
 
 ## Done when
 
-- A video playing on the Mac is heard from the phone in step with the picture (E03-REQ-04), over USB and Wi-Fi.
-- The Mac keeps playing its sound.
-- With the phone's silent switch on and another app open on the phone, the Mac's sound still plays from the phone.
-- Turning Share sound off stops the phone's sound within a second, and turning it back on starts it within a second.
-- The phone stays connected in the background with the existing background audio intact, and the sound carries on after the app comes back to the foreground.
+No check needs a person (initiative Notes, 2026-12-05); where a check cannot measure what a person hears, it measures the stand-in named below.
+
+- The device check finds the Mac's test tone in the sound the phone app hands to its speaker, over USB and over Wi-Fi, and each beep within E03-REQ-04's limits of the flash shown with it.
+- The Mac's own output still carries the tone, with its output device, volume and mute unchanged.
+- With a second sound source playing on the phone, the tone stays in the phone app's output; the phone app's sound category is the one iOS's silent switch does not mute (no check moves the switch itself).
+- Clicking Share sound off in the Mac menu, by script, removes the tone from the phone app's output within a second, and clicking it on brings it back within a second.
+- The session stays connected through a minute in the background with the existing background audio intact, and the tone stays in the phone app's output there and after the app returns to the foreground.
 - `cd SidecarKit && swift test` covers the sound messages and the catch-up rule, and passes.
 
 ## Boundaries
@@ -79,6 +81,7 @@ How the sound is captured, encoded and sent is the plan's choice; DuoBook's way 
 - Touch point: the Share sound switch starts in the Mac menu; epic-mac-window moves it into Screen & Privacy.
 - Touch point: the phone's audio session settings, shared with epic-dictation; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
 - Touch point: the Mac's screen recording and menu, shared with epic-display-choice; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
+- Touch point: the story extends DeviceCheck/run.py, DeviceCheck/probe.swift, PhoneUITests and PhoneSimTests with sound steps; other epics extend the same files.
 - Touch point: Phone/BackgroundAudio.swift and its start and stop calls in Phone/PhoneApp.swift share the phone's audio session with Mac sound; `appBecameActive` deactivates that session today, and AGENTS.md forbids removing any of them.
 
 ## References
@@ -101,5 +104,7 @@ How the sound is captured, encoded and sent is the plan's choice; DuoBook's way 
 - Decision (2026-12-05): The story waits on epic-desktop-strip, per the initiative's build order (laptop deck, then desktop strip, then Mac sound) and their shared message handling.
 - Decision (2026-12-05): No new wait on epic-dictation or epic-display-choice; each shares code with this epic and carries a matching warning instead (user).
 - Decision (2026-12-05): One story, "Hear the Mac's sound on the phone, with the Share sound switch": one video checks it all in one sitting, and the switch is too small to stand alone (user).
+- Decision (2026-12-05): No person checks this epic: story 1 is hitl = false and proven by SidecarKit tests, the GitHub simulator check, the device check (DeviceCheck/run.py with PhoneUITests) and scripted Mac checks, with a named stand-in where a sound cannot be measured as heard; this replaces "the user listens on the real devices" (initiative Notes, Decision "No story needs a person", 2026-12-05).
+- Decision (2026-12-05): The device check keeps the USB cable plugged in; its Wi-Fi phases use a test-only Mac app setting that ignores the cable, not the phone's Disconnect button (initiative Notes, 2026-12-05).
 - Assumption: UNVERIFIED that capturing the Mac's sound needs no permission beyond Screen Recording.
 - Assumption: UNVERIFIED that the captured sound is taken before the Mac's volume and mute apply; if so, the phone's volume buttons set its loudness and the Extra keys' volume keys change only the Mac.

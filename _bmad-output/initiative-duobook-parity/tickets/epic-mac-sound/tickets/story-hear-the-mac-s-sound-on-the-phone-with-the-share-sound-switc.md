@@ -5,10 +5,10 @@ title: "Hear the Mac's sound on the phone, with the Share sound switch"
 parent: epic-mac-sound
 covers: [E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18]
 invariants: [INV-1, INV-2, INV-3]
-context: []
+context: [DeviceCheck/run.py, DeviceCheck/probe.swift, PhoneUITests/DeviceCheckUITests.swift, PhoneSimTests/StandInMac.swift, PhoneSimTests/SimulatorCheckUITests.swift]
 after: [epic-desktop-strip]
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-The Mac sends its sound with the picture and the phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on, while the Mac keeps playing; a Share sound switch in the Mac menu turns it off. At the end the user listens on the real Mac and iPhone Duo, which no automated check can do.
+The Mac sends its sound with the picture and the phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on, while the Mac keeps playing; a Share sound switch in the Mac menu turns it off. Automated checks prove it: SidecarKit tests, the GitHub simulator check, the device check on the real Mac and iPhone, and scripted checks on the Mac; no person listens or looks.
 
 ## Requirements
 
@@ -55,23 +55,29 @@ The Mac sends its sound with the picture and the phone plays it in step over USB
 
 ## Verification
 
+No check needs a person (initiative Notes, 2026-12-05). Where a device check says "the phone app's output", it means the sound the phone app hands to the phone's speaker, read inside the app; no check measures the sound in the room or at an ear.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E03-REQ-01, E03-REQ-02, E03-REQ-03 | A video plays on the Mac; phone connected by USB, then by Wi-Fi | The phone plays the video's sound and the Mac's speakers keep playing it | Person on the real Mac and iPhone Duo |
-| E03-REQ-04 | A video with a flash and a beep at the same moment plays on the Mac | On the phone, the beep is heard at most 90 ms before or 185 ms after the flash | Person films the phone in slow motion and counts frames between flash and beep |
+| E03-REQ-01, E03-REQ-03 | `DeviceCheck/run.py` plays a test tone on the Mac (1 kHz, 1 s on, 1 s off, for 20 s), first with the session over USB (cable left plugged in), then over Wi-Fi (the cable stays plugged in; `run.py` turns on the Mac app's test-only setting that makes it ignore the cable, the UI test taps the Mac in the list, and `run.py` turns the setting off after the phase) | In each phase the tone's frequency is found in the phone app's output in at least 18 of the 20 "on" seconds and in none of the "off" seconds | Device check: PhoneUITests reads the phone app's measurement of its own output. Stand-in: what the app hands to the speaker, not the sound in the air |
+| E03-REQ-02 | The same tone, while the phone plays it | The tone is found in a recording of the Mac's own output; the Mac's default output device, volume and mute are the same as before the run | Device check on the Mac: `DeviceCheck/probe.swift` records the Mac's output; `osascript -e 'get volume settings'` and `system_profiler SPAudioDataType` read volume, mute and output device. Stand-in: what macOS sends to its output, not the speakers' sound |
+| E03-REQ-04 | The probe window on the phone's display turns white and plays a 50 ms beep in the same instant, every 2 s, 20 times, over USB, then over Wi-Fi with the Mac app's ignore-the-cable test setting on (turned off afterwards) | For every flash, the beep starts in the phone app's output at most 90 ms before and at most 185 ms after the white picture appears on the phone's screen | Device check: the phone app logs when each white frame is shown and when each beep starts in its output, plus the output delay iOS reports. Stand-in: timing inside the phone, not sound reaching an ear |
+| E03-REQ-01, E03-REQ-13, E03-REQ-15 | The stand-in Mac sends sound messages carrying a 1 kHz tone; the app goes to the background for a minute, then returns | The tone is found in the phone app's output before, during and after the background minute | GitHub simulator check: `PhoneSimTests/StandInMac.swift` sends the sound; `PhoneSimTests/SimulatorCheckUITests.swift` reads the app's measurement |
 | E03-REQ-05, E03-REQ-14 | Sound queued 300 ms behind its picture | The rule skips queued sound until it is at most 185 ms behind | `cd SidecarKit && swift test` |
 | E03-REQ-14 | Each sound message encoded, then decoded | The decoded message equals the original | `cd SidecarKit && swift test` |
-| E03-REQ-06, E03-REQ-17 | The Mac app opens with no saved Share sound setting | The menu shows Share sound, switched on | Person |
-| E03-REQ-07, E03-REQ-08 | Share sound turned off, then on, while a video plays | The phone goes silent within 1 s; its sound returns within 1 s | Person with a stopwatch |
-| E03-REQ-09 | Share sound off; quit and reopen the Mac app | Share sound is still off | Person |
-| E03-REQ-10 | Sound capture made to fail, by a way the build plan picks | The picture keeps streaming; the status line says the Mac cannot capture its sound | Person or test, per the plan |
-| E03-REQ-11 | A phone app built before this story connects to the new Mac app, then the new phone app connects to an older Mac app | Picture and input work, with no sound | Person |
-| E03-REQ-12, E03-REQ-15, E03-REQ-18 | Phone app sent to the background while another app plays music on the phone | The session stays connected; the Mac's sound and the music both play | Person |
-| E03-REQ-13 | Phone app brought back to the foreground during playback | The Mac's sound keeps playing | Person |
-| E03-REQ-16 | The phone's ring/silent switch set to silent | The Mac's sound still plays from the phone | Person |
-| Existing checks | Full test suite and the GitHub simulator check | Both pass | `cd SidecarKit && swift test`; GitHub |
+| E03-REQ-11 (framing) | A stream of picture, sound and input messages read by a decoder that treats the sound codes as unknown, as a build before this story does | Every picture and input message comes out, in order | `cd SidecarKit && swift test` |
+| E03-REQ-06, E03-REQ-17 | `run.py` saves and removes the Mac app's Share sound setting (`defaults`), restarts the Mac app, then puts the setting back | The Mac app's menu has an item named Share sound with a check mark | Scripted Mac check: `osascript` (System Events, macOS Accessibility) reads the menu item and its mark |
+| E03-REQ-07, E03-REQ-08 | While the tone plays, `run.py` clicks Share sound off, waits 5 s, then clicks it on, through macOS Accessibility | The tone leaves the phone app's output within 1 s of the off click and returns within 1 s of the on click | Device check: the Mac's click times against the phone app's output measurement; the run first measures the difference between the two devices' clocks and fails if it is over 100 ms |
+| E03-REQ-09 | `run.py` turns Share sound off, quits and reopens the Mac app, then turns it back on | After reopening, the menu item has no check mark and `defaults read` shows the setting off | Scripted Mac check: `osascript` (System Events) and `defaults read` |
+| E03-REQ-10 | `run.py` restarts the Mac app with a test launch setting that makes sound capture fail (the build plan names it); the phone connects | The Mac's log shows picture frames still sent and the phone still shows the picture (existing still-streaming step); the Mac's status line, read through Accessibility, says it cannot capture its sound; no tone in the phone app's output | Device check |
+| E03-REQ-11 (older phone app) | `run.py` builds the phone app from the commit before this story in a temporary git worktree, installs it, runs the existing connect, tap and drag steps against the new Mac app, then reinstalls the new build | The connect, tap and drag steps pass as before | Device check |
+| E03-REQ-11 (older Mac app) | The stand-in Mac sends no sound messages, as a Mac app built before this story does | The existing connect, touch, keyboard and trackpad tests pass unchanged | GitHub simulator check. Stand-in: the stand-in Mac plays the older Mac app |
+| E03-REQ-12, E03-REQ-15, E03-REQ-18 | While the tone plays, a second sound source starts on the phone (the build plan picks it, for example the UI test runner playing its own tone); the UI test sends the app to the background for 60 s | The Mac's log shows no session end; the tone is found in the phone app's output in at least 90% of the "on" seconds while in the background; the phone app reports other audio playing (iOS `isOtherAudioPlaying`) and its sound settings mix with other apps | Device check, extending `test05_background`. Stand-in for E03-REQ-18: iOS reports the other source playing; its own sound is not measured |
+| E03-REQ-13 | The UI test brings the app back to the foreground | The tone is found in the phone app's output for the next 10 s | Device check |
+| E03-REQ-16 | No test can move the phone's ring/silent switch | While the Mac's sound plays, the phone app's sound category is `playback`, the iOS category the silent switch does not mute | Device check reads the category. Stand-in: the switch itself is never moved |
+| Existing checks | Full test suite, the GitHub simulator check and the device check's existing steps | All pass | `cd SidecarKit && swift test`; GitHub; `python3 DeviceCheck/run.py` |
 
-Verify: The user plays a video of someone speaking on the Mac and hears it in step from the phone over USB, then Wi-Fi; with the silent switch on and another app open the sound carries on; Share sound off silences the phone within a second.
+Verify: `cd SidecarKit && swift test`, the GitHub simulator check and `python3 DeviceCheck/run.py --device "<iPhone's name>"` (cable plugged in) all pass: the Mac's test tone is found in the phone app's output over USB and Wi-Fi, in the background and after returning, and still in the Mac's own output; every beep is within 90 ms before to 185 ms after its flash; Share sound off and on take effect within 1 s.
 
 ## References
 
@@ -82,4 +88,9 @@ Verify: The user plays a video of someone speaking on the Mac and hears it in st
 
 - Decision (2026-12-05): Keep Phone/BackgroundAudio.swift and its start and stop calls in Phone/PhoneApp.swift; `appBecameActive` switches the shared phone sound session off today, which E03-REQ-13 must survive (AGENTS.md; confirmed).
 - Decision (2026-12-05): New message codes are the next free ones in Wire.swift when this story is built (initiative Notes).
+- Decision (2026-12-05): hitl = false; every check in Verification is automated and none waits on a person, per the initiative's Decision "No story needs a person" (initiative Notes, 2026-12-05).
+- Decision (2026-12-05): Where a check cannot measure what a person would hear, it measures a stand-in and says so in its row: the sound the phone app hands to the speaker, the Mac's output, iOS's sound category for the silent switch (initiative Notes, 2026-12-05).
+- Assumption: The phone app gives PhoneUITests and the simulator check its sound measurements (tone found per second, beep and flash times, sound category, other audio playing) only when launched with a test launch setting; the build plan picks how.
+- Decision (2026-12-05): The USB cable stays plugged in for every device check; the Wi-Fi phases turn on a test-only Mac app setting that ignores the cable and turn it off afterwards, and the first story that needs that setting adds it, which may be this one (initiative Notes, 2026-12-05). UNVERIFIED that ignoring the cable on the Mac side alone is enough; the build checks.
+- Assumption: UNVERIFIED that the terminal running `run.py` already has the macOS Accessibility permission (the typing steps use it) and the Screen Recording permission the probe needs to record the Mac's output; without them those steps are skipped.
 - The two UNVERIFIED assumptions (sound permission, and whether the Mac's volume and mute reach the phone) live in the epic's Notes; the build checks both.

@@ -9,7 +9,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png, _bmad-output/initiative-duobook-parity/mockups/desktop-styles.png]
 after: ['1.1', '1.2']
 refined: true
-hitl: true
+hitl: false
 risk: high
 ---
 
@@ -17,7 +17,7 @@ risk: high
 
 ## Description
 
-The Mac reports the desktops of the screen the phone shows, and the strip draws them in the slot laptop deck stories 1.1 and 1.2 leave, marks the current one and follows every change. Story 2 switches desktops from this list. A person checks the strip against the real Mac's desktops, because the simulator cannot read them.
+The Mac reports the desktops of the screen the phone shows, and the strip draws them in the slot laptop deck stories 1.1 and 1.2 leave, marks the current one and follows every change. Story 2 switches desktops from this list. No person checks it: the simulator check proves the phone's drawing against a stand-in Mac, and the device check on the real Mac and iPhone proves the Mac's reading against desktops a script sets up, because the simulator cannot read real Mac desktops.
 
 ## Requirements
 
@@ -49,26 +49,33 @@ The Mac reports the desktops of the screen the phone shows, and the strip draws 
 - Must not change: the strip's space stays empty, and nothing else moves, until the Mac reports its desktops (E01-REQ-18).
 - Must not change: every existing message code and layout.
 - Must not change: a touch that starts on the trackpad outside the strip stays a trackpad touch.
+- Must not change: the device check leaves the Mac's desktops and wallpapers as it found them.
 
 ## Verification
 
+Every check runs without a person. "Device check" means `DeviceCheck/run.py` on the real Mac and iPhone: `PhoneUITests` drives and reads the phone app while the script sets up the Mac and reads the Mac app's log. "Simulator check" means `PhoneSimTests` against the stand-in Mac, run by GitHub on every change.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E02-REQ-01, 06, 07, 08 | Phone's screen has 4 desktops, desktop 2 current | 4 tiles in A's row; desktop 2 is the blue "Desktop 2" pill; the others are grey with no number | Real Mac and iPhone Duo |
-| E02-REQ-02 | On the Mac: add a desktop, drag it to another place, remove it, then switch with Control-Right | The strip gains a tile, reorders, loses it, then the pill moves, each within 1 s | Real Mac and iPhone Duo |
-| E02-REQ-03 | Phone set to mirror the Mac's main display | The strip shows that display's desktops | Real Mac and iPhone Duo |
-| E02-REQ-04 | "Displays have separate Spaces" off | The strip shows the one shared desktop list | Real Mac and iPhone Duo |
-| E02-REQ-05, 09 | A full-screen app open on the phone's screen and current | No tile for the app; every desktop tile grey, no pill | Real Mac and iPhone Duo |
+| E02-REQ-01, 06, 07, 08 | The script makes 4 desktops on the phone's screen (Mission Control, through System Events), gives each its own plain-colour wallpaper, and makes desktop 2 current (Control-arrow presses with the pointer on the phone's screen) | `PhoneUITests` finds exactly `desktop-1` to `desktop-4` in A's row, in order; `desktop-2` is labelled "Desktop 2, current", the others "Desktop N"; the count matches macOS's own Spaces record for that display | Device check |
+| E02-REQ-07, 08 (colours) | Stand-in Mac sends 4 desktops, desktop 2 current | Pixels sampled from a screenshot inside each tile: desktop 2 is iOS system blue with a pill, the others the dark grey DESIGN.md gives, with no text. Stand-in for "looks right": it checks colour and place, not taste | Simulator check |
+| E02-REQ-02 | The script adds a desktop, moves it to another place (scripted mouse drag in Mission Control), removes it, then presses Control-Right | The Mac app's log shows a new desktop list sent within 1 s of each scripted change (time stamps compared); `PhoneUITests` sees 5 tiles, the new order, 4 tiles, then the current label move | Device check |
+| E02-REQ-03 | A small Swift script on the Mac mirrors the phone's display onto the main display; the Mac app follows it as it follows the same change made in System Settings | The tiles `PhoneUITests` reads match the main display's desktops in macOS's Spaces record | Device check |
+| E02-REQ-03, 04, 05 (rule) | Recorded descriptions of a Mac's desktops: one list per screen; a mirrored display; one shared list ("Displays have separate Spaces" off); a list holding a full-screen app | The rule that picks the list, kept in SidecarKit, returns the phone screen's list, the mirrored display's list, the shared list, and leaves the full-screen app out | `swift test` |
+| E02-REQ-04 (real Mac) | Stand-in only: turning "Displays have separate Spaces" off takes logging out, which would end the run | The SidecarKit test of the rule above stands in; the real Mac with the setting off is not checked | `swift test` (stand-in) |
+| E02-REQ-05, 09 | The script moves a TextEdit window onto the phone's screen and makes it full screen (System Events) | `PhoneUITests` finds the same tiles as before, and none labelled current | Device check |
 | E02-REQ-06 | Extra keys opened in layout A | Tiles move to the top of the trackpad | Simulator check |
-| E02-REQ-10 | One desktop | Only the "Desktop 1" pill shows | Simulator check |
-| E02-REQ-11, 12 | 16 desktops, desktop 14 current | Strip scrolls; hidden edges fade; desktop 14 in view, also after the pill moves | Simulator check and real phone |
-| E02-REQ-13 | Finger starts on the strip and slides sideways | Strip scrolls; the Mac's pointer does not move | Real Mac and iPhone Duo |
-| E02-REQ-14 | Private function reported missing | No tiles; the phone stays connected | Automated test of the Mac's check with the function reported missing |
-| E02-REQ-18 | VoiceOver on the strip | "Desktop 3"; "Desktop 2, current"; identifiers `desktop-1` to `desktop-N` | Simulator check |
+| E02-REQ-10 | Stand-in Mac sends one desktop, current | Only the "Desktop 1" pill shows | Simulator check |
+| E02-REQ-11, 12 | Stand-in Mac sends 16 desktops, desktop 14 current, then makes desktop 3 current | `desktop-14`, then `desktop-3`, lies inside the strip's frame; a swipe scrolls the strip; screenshot pixels at the hidden edge are darker than the same tile colour mid-strip (the fade) | Simulator check |
+| E02-REQ-13 | The test slides a finger that starts on the strip | The strip's visible tiles change; the stand-in Mac records no pointer movement during the slide | Simulator check |
+| E02-REQ-14 | Private function reported missing | No tiles; the phone stays connected | `swift test` of the Mac's check, kept in SidecarKit, with the function reported missing |
+| E02-REQ-18 | Stand-in Mac sends 4 desktops, desktop 2 current | Labels "Desktop 3" and "Desktop 2, current"; identifiers `desktop-1` to `desktop-4` | Simulator check |
 | E02-REQ-19 | Stand-in Mac sends 4 desktops, desktop 2 current | Check finds `desktop-1` to `desktop-4` with desktop 2 current | Simulator check on GitHub |
 | INV-1 | New desktop-list message | SidecarKit tests encode and decode it; existing codes unchanged | `swift test` |
+| INV-3 | The Mac app starts | Its log names each private function the strip uses as found at runtime; the step fails if one is missing | Device check |
+| Beyond the criteria (high risk) | The script puts the Mac's built-in screen on a different desktop from the phone's screen | The tiles match the phone's screen in macOS's Spaces record, and the screenshot of the Mac picture on the phone shows the current tile's wallpaper colour | Device check |
 
-Verify: On the real Mac with 4 desktops on the phone's screen, the strip shows 4 tiles with the right one blue; adding a desktop adds a tile, and switching on the Mac moves the pill.
+Verify: The device check makes 4 desktops on the phone's screen by script and finds 4 tiles with "Desktop 2, current"; a desktop added by script adds a tile, and a scripted Control-Right moves the current label, each sent within 1 s by the Mac's log.
 
 ## References
 
@@ -87,3 +94,7 @@ Verify: On the real Mac with 4 desktops on the phone's screen, the strip shows 4
 - Check beyond the criteria (high risk): with the Mac's built-in screen on a different desktop from the phone's screen, the strip shows the phone screen's desktops, not the built-in screen's.
 - Decision (2026-12-05): Until story 2, the tiles show "off" and ignore taps, as EXPERIENCE.md (Every deck button, State Patterns) gives for unwired tiles; the strip still scrolls (E02-REQ-13) (user).
 - Decision (2026-12-05): Laptop deck stories 1.3 and 1.4 place the strip's space in layouts B and C; it works with or without tiles, so no ordering link (user; epic Boundaries).
+- Decision (2026-12-05): No person checks this story; hitl is false and every check above is automated (initiative Notes, Decision 2026-12-05 "No story needs a person"). Colours are checked by sampled pixels as a stand-in for how the strip looks, and "Displays have separate Spaces" off by a SidecarKit test as a stand-in, because changing it needs logging out.
+- Assumption: The device check's terminal already has the Accessibility permission the existing typing steps need; the scripted Mission Control, Control-arrow and full-screen steps need it too.
+- Assumption: UNVERIFIED that System Events can add, move and remove desktops in Mission Control and set a wallpaper per desktop on this macOS; if not, the build uses another scripted route and says which.
+- Assumption: UNVERIFIED that macOS's Spaces record (the com.apple.spaces settings) updates within the run's waits; the wallpaper colour seen on the phone is the second witness.

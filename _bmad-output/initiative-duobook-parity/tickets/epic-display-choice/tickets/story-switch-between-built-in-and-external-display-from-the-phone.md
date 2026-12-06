@@ -9,7 +9,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [_bmad-output/initiative-duobook-parity/tickets/epic-display-choice/epic-display-choice.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/local/inputs/IMG_0192.jpg, Host/HostController.swift, Host/HostApp.swift, Host/Pipeline.swift, Host/ScreenCapture.swift, SidecarKit/Sources/SidecarKit/Wire.swift, Phone/PhoneApp.swift, Phone/InputDeck.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift]
 after: ['1.1']
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live pictures where Built-in Display mirrors the Mac's main screen and External Display makes it an extra screen again, with All Displays "off" for now. The sheet and the Mac menu always show the same choice, and the user checks it on the real Mac and iPhone Duo.
+The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live pictures where Built-in Display mirrors the Mac's main screen and External Display makes it an extra screen again, with All Displays "off" for now. The sheet and the Mac menu always show the same choice, and the device check proves it on the real Mac and iPhone Duo.
 
 ## Requirements
 
@@ -67,13 +67,16 @@ The Displays button, drawn "off" by laptop-deck story 1, opens a sheet with live
 | E04-REQ-14 | Simulator: phone connects to a stand-in Mac that reports Built-in Display | Built-in Display outlined when the sheet opens | Simulator check |
 | E04-REQ-04, 14, 18 | Simulator: stand-in Mac reports External Display | External Display outlined in blue | Simulator check |
 | E04-REQ-04 | Simulator: stand-in Mac reports nothing | No choice outlined | Simulator check |
-| E04-REQ-03, 07, 08 | Real Mac: open the sheet, tap Built-in, then External | Pictures show the Mac screen and the phone's screen; the phone shows the main screen, then its own desktop, each within two seconds | Person, real Mac and iPhone Duo |
-| E04-REQ-14 | Real Mac: pick Mirror of Main Display in the Mac menu with the sheet open | Built-in Display outlined within two seconds | Person |
-| E04-REQ-14 | Real Mac: in System Settings, Displays, set the phone's screen to mirror, with the sheet open | Built-in Display outlined within two seconds | Person |
-| E04-REQ-15 | Real Mac: pick Built-in, quit and reopen the Mac app, reconnect | Phone shows the main screen; Built-in Display outlined | Person |
+| E04-REQ-03 | Device check, Laptop layout set On in the controls (no test can bend the phone): open the sheet for 10 s, then tap Done | The Mac app's log shows a picture of the main display and of the phone's screen sent at least every 2 s while the sheet is open, and none from 3 s after Done | Device check (run.py reads the Mac log) |
+| E04-REQ-05, 07 | Device check: the recording window draws a coloured marker on the main display; the phone test taps Built-in Display | Within 2 s of the tap, a script on the Mac finds the phone's display mirroring the main display (macOS's display mirroring query), and the phone's screenshot shows the marker at the matching place | Device check with a scripted Mac check |
+| E04-REQ-05, 08 | Device check: the phone test taps External Display | Within 2 s, the phone's display is a separate screen again, the recording window lands on it, and the phone's screenshot shows the recording window's colour | Device check |
+| E04-REQ-14 | Device check: a Mac UI test picks Use As › Mirror of Main Display in the Mac menu while the sheet is open | The phone test finds Built-in Display reported selected within 2 s | Device check with a Mac UI test |
+| E04-REQ-14 | Device check: the phone test picks External Display | The Mac UI test reads Use As › Extended Display as the checked item | Device check with a Mac UI test |
+| E04-REQ-14 | Stand-in for System Settings: with the sheet open, a script on the Mac sets the phone's display to mirror the main display through macOS's display-configuration call, the setting System Settings changes, outside the Mac app | The phone test finds Built-in Display reported selected within 2 s | Scripted Mac check inside the device check; clicking in System Settings itself is not tested |
+| E04-REQ-15 | Device check: pick Built-in Display; a script ends the Mac app and opens it again; the phone test reconnects | The script finds the phone's display mirroring the main display, and the phone test finds Built-in Display reported selected | Device check with a scripted Mac check |
 | E04-REQ-16 | Choice cannot be applied | Previous choice stays applied and outlined | Unit test of the choice rule in SidecarKit |
 
-Verify: On the real Mac and iPhone Duo bent like a laptop, the user taps Displays, picks Built-in Display, then External Display, and each shows within two seconds while the Mac menu's "Use As" follows; then picking Mirror of Main Display in the Mac menu moves the sheet's blue outline.
+Verify: The device check on the real Mac and iPhone Duo, with Laptop layout set On, taps Displays, picks Built-in Display, then External Display: a script on the Mac measures each change of mirroring within two seconds, the phone's screenshot shows the main display's marker then the recording window, and a Mac UI test reads "Use As" following; then the Mac UI test picks Mirror of Main Display in the Mac menu and the phone test finds Built-in Display selected within two seconds.
 
 ## References
 
@@ -90,4 +93,5 @@ Verify: On the real Mac and iPhone Duo bent like a laptop, the user taps Display
 
 - Assumption: UNVERIFIED how often the sheet's pictures should refresh; this story uses every two seconds or faster to keep E04-REQ-05's limit.
 - Decision (2026-12-05): Risk medium (user agreed): a wrong build changes the Mac's screen setup, which the Mac menu can undo.
-- Decision (2026-12-05): The person's step is the real Mac and iPhone Duo check in Verification; screen capture and mirroring cannot run in the simulator.
+- Decision (2026-12-05): No step needs a person, per the initiative's Decision of 2026-12-05 ("No story needs a person"): hitl = false, and every check is a SidecarKit test, the GitHub simulator check, the device check on the real Mac and iPhone Duo (DeviceCheck/run.py with PhoneUITests and the recording window DeviceCheck/probe.swift), a Mac UI test or a scripted Mac check (user). Screen capture and mirroring cannot run in the simulator, so they are proven by the device check. Stand-ins, said plainly: Laptop layout is switched On in the controls instead of bending the phone; a script changes mirroring the way System Settings does instead of clicking System Settings; the phone's screenshot showing a marker drawn on the Mac stands in for "the phone shows the main screen".
+- Assumption: The Mac menu is clicked by a Mac UI test (XCUITest on macOS) that drives the already running, signed Mac app by its bundle identifier, never rebuilding it unsigned; its one-time setup, letting UI tests run without a password prompt (`sudo automationmodetool enable-automationmode-without-authentication`), is done by the build agent. UNVERIFIED that this needs no person on this Mac; if it does, the build reports the menu rows as not run.

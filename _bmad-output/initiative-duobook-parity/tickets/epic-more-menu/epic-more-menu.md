@@ -76,10 +76,10 @@ The More panel these items join, and its layout picker, are described in [EXPERI
 
 ## Done when
 
-- Every item in the menu does what DuoBook's does, confirmed by the user side by side.
-- A photo or file sent from the phone appears in the Mac's Downloads folder.
-- Copy brings the Mac's selected text to the phone; Paste types the phone's clipboard on the Mac.
-- The layout picker still works from the menu.
+- Every item in the menu passes its story's automated checks: SidecarKit tests, the GitHub simulator check, and the device check on the real Mac and iPhone (DeviceCheck/run.py). No person confirms anything; what each item does is pinned by the requirements above, written from the DuoBook findings.
+- A photo or file sent from the phone appears in the Mac's Downloads folder byte for byte (the device check compares checksums).
+- Copy brings the Mac's selected text to the phone; Paste types the phone's clipboard on the Mac (the device check compares the phone's clipboard and the keys the Mac received with known text).
+- The layout picker still works from the menu (GitHub simulator check).
 - The GitHub simulator check covers the phone side of each menu item and passes.
 
 ## Boundaries
@@ -113,6 +113,8 @@ The More panel these items join, and its layout picker, are described in [EXPERI
 - Decision (2026-12-05): The epic waits only on epic-laptop-deck; S4 alone waits on epic-app-launcher, epic-dictation and epic-display-choice, so S1 to S3 can be built before those epics (user approved).
 - Decision (2026-12-05): S1 to S4 form one ordered lane: each changes the More panel, and S1 to S3 take new message codes in build order (initiative Decision on message codes).
 - Decision (2026-12-05): Story files wait for the UX design pass; the four entries stay thin until it is done (user).
+- Decision (2026-12-05): No story needs a person, per the initiative's Decision of 2026-12-05 that every story is hitl = false and proven by automated checks only (user). All four stories are hitl = false; each verify names its SidecarKit tests, GitHub simulator check and device check, and the Done when check "confirmed by the user side by side" is replaced by those checks. Measurable stand-ins, said in each verify: autocorrect is not tested (the text at Done is), how soft the picture looks is not tested (encoder settings and bytes sent are), macOS's own Downloads refusal is a chmod-locked folder, and a pulled cable is the Mac app's test-only ignore-the-cable setting turned on mid-send. The device check answers the first Downloads permission prompt by script and reports SKIP, never PASS, if macOS ignores scripted clicks there.
+- Decision (2026-12-05): The cable stays plugged in for every device check (initiative Decision of 2026-12-05 on the USB cable). Story 1's Wi-Fi run and story 2's pulled-cable stand-in turn on the Mac app's test-only ignore-the-cable setting and turn it off afterwards; story 1 adds that setting unless an earlier story already has. Stories 3 and 4 needed no change beyond following story 1.
 - Assumption: UNVERIFIED how often iOS 17 asks "Allow Paste" when Paste reads the phone's clipboard.
 - Open question: Can the menu's items be reached when the phone is folded or flat, where the deck and its More button do not show? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.
 - Open question: How does the More panel fit the menu's items beside the layout picker on the deck, and how do Type, send progress, and the Copy and Paste results look? Owner: the UX design pass (Sally, ux-epic), before this epic's stories are detailed.

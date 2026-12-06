@@ -53,12 +53,12 @@ None: personal project; done is judged by the `Done when` checks.
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | The phone connects over Tailscale from another network, keeps the address, reconnects with one tap or by itself, explains an unreachable address, and both apps say "Tailscale"; the user confirms it on mobile data | E11-REQ-01, E11-REQ-02, E11-REQ-03, E11-REQ-04, E11-REQ-05, E11-REQ-06, E11-REQ-09, E11-REQ-11, E11-REQ-12, E11-REQ-13 | INV-1, INV-2 | — |
+| **S1** | The phone connects over Tailscale from another network, keeps the address, reconnects with one tap or by itself, explains an unreachable address, and both apps say "Tailscale"; the device check on the real Mac and iPhone proves it with the Mac reachable only through Tailscale | E11-REQ-01, E11-REQ-02, E11-REQ-03, E11-REQ-04, E11-REQ-05, E11-REQ-06, E11-REQ-09, E11-REQ-11, E11-REQ-12, E11-REQ-13 | INV-1, INV-2 | — |
 | **S2** | The Mac window's Away from Home page shows the Mac's Tailscale address, or says Tailscale is off; Overview's Away from Home tile shows whether Tailscale is connected | E11-REQ-07, E11-REQ-08, E11-REQ-10 | INV-3 | — |
 
 ## Done when
 
-- From a different network, with Tailscale on both devices, the phone connects to the Mac and streams.
+- With Tailscale on both devices and the Mac reachable only through Tailscale (the device check hides it from the phone's same-Wi-Fi search, a stand-in for a different network; mobile data itself is not tested), the phone connects to the Mac and streams.
 - After one successful connection, the phone reconnects with one tap after the app restarts, and by itself when no Mac is on USB or the same Wi-Fi.
 - Both apps say the session runs over Tailscale.
 - The Away from Home page shows the Mac's Tailscale address.
@@ -91,3 +91,5 @@ None: personal project; done is judged by the `Done when` checks.
 - Decision (2026-12-05): The phone does not connect by itself after the user taps Disconnect, until the app next opens (user confirmed).
 - Decision (2026-12-05): Connecting by itself is tried once per opening; after a failure the phone stays on the start screen (user confirmed).
 - Decision (2026-12-05): A Tailscale session follows today's Wi-Fi rules, so a USB session still takes priority (user confirmed).
+- Decision (2026-12-05): No story needs a person: both stories are hitl = false and every check is automated: `swift test`, the GitHub simulator check, the device check on the real Mac and iPhone (`DeviceCheck/run.py` with `PhoneUITests/`), or a scripted check on the Mac. Stand-ins are named in each story: the Mac hidden from the phone's same-Wi-Fi search instead of mobile data, a blocked Tailscale port or `tailscale down` instead of quitting Tailscale, a made-up key from a tool on the Mac instead of a second device, and a rule test for the USB wording (initiative Notes, Decision "No story needs a person", user).
+- Decision (2026-12-05): The USB cable stays plugged in for every device check; S1's Wi-Fi and Tailscale steps turn on the Mac app's test-only ignore-the-cable setting and turn it off afterwards, and its USB steps use the cable, so the USB wording and a Mac on the cable coming first are checked on the real devices. S1 adds the setting if no earlier story has; S2 uses no phone and is unchanged (initiative Notes, Decision "The USB cable ... stays plugged in for every device check").

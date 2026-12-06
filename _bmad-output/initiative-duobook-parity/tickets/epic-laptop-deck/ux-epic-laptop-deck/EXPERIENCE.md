@@ -52,7 +52,7 @@ The picture sits above the fold line (475.5 pt from the top), 16 pt from the edg
 
 Keyboard columns: 10 units across 637 pt, 63.1 pt per unit, 6-pt gaps, so a letter key is 58 pt wide in every layout. Bottom row units: 123 1.1 · ⌃ 0.85 · ⌥ 0.85 · ⌘ 0.95 · space 2.9 · return 1.35 · ← 0.65 · ↑↓ 0.7 (two half-height keys) · → 0.65. Rows above it stay as today (letters; a-row centred with half-unit spaces; ⇧ 1.5 and ⌫ 1.5).
 
-Layout A is final. Layouts B and C are provisional: the user types on layout A on the real phone (story 1) before B and C are detailed. If the keys feel small, they get taller by taking height from the trackpad first; the buttons keep their sizes (user, 2026-12-05).
+Layout A is final. Layouts B and C are provisional: the user types on layout A on the real phone (story 1) before B and C are detailed. If the keys feel small, they get taller by taking height from the trackpad first; the buttons keep their sizes (user, 2026-12-05). Superseded (user, 2026-12-05): no story waits on a person, so B and C no longer wait for a typing check; all three layouts ship at these sizes, and the user can try them any time and ask for changes.
 
 **Layout A** (top to bottom inside the deck)
 
@@ -105,7 +105,7 @@ Apple suggests at least 44 × 44 pt for anything tapped. A target includes the g
 | Zoom out / zoom in | 40 × 40 | Slightly short |
 | Layout picture in the More panel | 182 × 285 | Yes |
 
-Today's letter keys are about 58 × 90 pt because the keyboard fills the whole half. In every approved layout they become 38–46 pt tall, close to the iPhone's own keyboard. Decided (user, 2026-12-05): layout A is story 1, and the user types on it on the real iPhone Duo before B and C are detailed. If the keys feel small, they grow by taking height from the trackpad first.
+Today's letter keys are about 58 × 90 pt because the keyboard fills the whole half. In every approved layout they become 38–46 pt tall, close to the iPhone's own keyboard. Decided (user, 2026-12-05): layout A is story 1, and the user types on it on the real iPhone Duo before B and C are detailed. If the keys feel small, they grow by taking height from the trackpad first. Superseded (user, 2026-12-05): no story waits on a person, so B and C no longer wait for a typing check; all three layouts ship at these sizes, and the user can try them any time and ask for changes.
 
 ## Component Patterns
 

@@ -81,20 +81,20 @@ Sizes, colours, timings and every state live in the companion [EXPERIENCE.md](ux
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Type and point on layout A: four-row keyboard, A's button row, Keyboard button, esc, tab, Emoji, More panel with the picker, floating … hidden, checks updated; the user types on it on the real phone | E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-13, E01-REQ-14, E01-REQ-15, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-26, E01-REQ-27, E01-REQ-29, E01-REQ-30, E01-REQ-31, E01-REQ-35, E01-REQ-36 | INV-1 | — |
+| **S1** | Type and point on layout A: four-row keyboard, A's button row, Keyboard button, esc, tab, Emoji, More panel with the picker, floating … hidden, checks updated; the device check types on it on the real phone and measures its sizes | E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-13, E01-REQ-14, E01-REQ-15, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-26, E01-REQ-27, E01-REQ-29, E01-REQ-30, E01-REQ-31, E01-REQ-35, E01-REQ-36 | INV-1 | — |
 | **S2** | Extra keys, the Zoom pop-out and the three-finger swipe on layout A | E01-REQ-14, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-19, E01-REQ-20, E01-REQ-21, E01-REQ-22, E01-REQ-23, E01-REQ-24, E01-REQ-25, E01-REQ-32, E01-REQ-33, E01-REQ-34, E01-REQ-35, E01-REQ-36 | INV-1, INV-2, INV-3 | — |
 | **S3** | Layout B in the picker, with the desktops, Extra keys and Zoom pop-out placed for it | E01-REQ-06, E01-REQ-10, E01-REQ-18, E01-REQ-19, E01-REQ-21, E01-REQ-23, E01-REQ-25, E01-REQ-27, E01-REQ-28, E01-REQ-29, E01-REQ-35, E01-REQ-36 | — | — |
 | **S4** | Layout C in the picker, with icons on the trackpad and the touch rule | E01-REQ-07, E01-REQ-08, E01-REQ-09, E01-REQ-10, E01-REQ-18, E01-REQ-19, E01-REQ-23, E01-REQ-35, E01-REQ-36 | — | — |
 
 ## Done when
 
-- Each of layouts A, B and C matches mockups/final-layouts.png on the iPhone Duo, and the "…" menu switches between them showing mockups/previews/.
+- Each of layouts A, B and C has the sizes in EXPERIENCE.md, Sizes on the iPhone Duo, within 1 pt, measured by the simulator check and by the device check on the real iPhone Duo, and the "…" menu switches between them showing mockups/previews/.
 - The keyboard has no "Trackpad" key, and the Emoji, esc and tab buttons act on the Mac.
 - The keyboard button swaps the keyboard for the big trackpad and back in every layout.
 - Undo, Redo, Copy, Paste, volume down and volume up from the Extra keys button act on the Mac.
-- With the setting on, a three-finger swipe left undoes and right redoes on the Mac; with it off, nothing happens.
+- The three-finger swipe and its setting are built; they are deliberately untested (Decision 2026-12-05 below).
 - The simulator check on GitHub covers each layout, the layout picker and the Extra keys.
-- The user has typed on layout A on the real iPhone Duo before layouts B and C are detailed.
+- The device check on the real Mac and iPhone Duo (DeviceCheck/run.py, started by a script) passes every step the stories add; no story needs a person.
 
 ## Boundaries
 
@@ -125,4 +125,8 @@ Sizes, colours, timings and every state live in the companion [EXPERIENCE.md](ux
 - Assumption: Extra keys start closed when the app opens (EXPERIENCE.md).
 - Assumption: Copy and Paste do not repeat when held (EXPERIENCE.md).
 - Assumption: UNVERIFIED that the Mac changes its volume from the existing key message; if not, S2 changes the Mac app under INV-1 and INV-2.
-- Assumption: UNVERIFIED that the iPhone Duo's bottom safe area is at most 16 pt; if more, only the trackpad shrinks (EXPERIENCE.md).
+- Assumption: UNVERIFIED that the iPhone Duo's bottom safe area is at most 16 pt; if more, only the trackpad shrinks (EXPERIENCE.md). Story 1's device check measures it.
+- Decision (2026-12-05): No story needs a person: all four stories are hitl false, and every check a person did (typing on layout A, the emoji picker, the size comparison, the volume keys, Copy and Paste) is now the device check on the real Mac and iPhone, a script on the Mac, the GitHub simulator check or a SidecarKit test. Key sizes measured against EXPERIENCE.md stand in for "the keys feel big enough", which is not tested. Layouts B and C no longer wait for a typing verdict; this replaces the earlier Decisions that they stay thin until the user types on layout A (initiative Notes, Decision 2026-12-05: no story may need a person).
+- Decision (2026-12-05): The three-finger swipe (E01-REQ-32, -33, -34) is built but deliberately untested: no simulator, device or SidecarKit check performs or classifies a three-finger slide, and no requirement exists only to make it testable. Its behaviour requirements stay (user, via the coordinator: confident it won't break).
+- Not automated: the deck appearing from the real hinge sensor when the iPhone Duo is bent; the simulator folded with AXe and Laptop layout "On" stand in for it.
+- Decision (2026-12-05): The simulator check folds the iPhone Duo simulator with AXe (`axe hinge set <angle> --udid <UDID>`) and turns it with AXe (`axe rotate left|right --udid <UDID>`) instead of `PhoneSimTests/SimulatorHinge.swift`'s private-interface fold and turn; story 1, the first story here that folds in the simulator, makes the switch, deletes that file once nothing uses it and adds AXe to the GitHub simulator job (initiative Notes, Decision 2026-12-05).

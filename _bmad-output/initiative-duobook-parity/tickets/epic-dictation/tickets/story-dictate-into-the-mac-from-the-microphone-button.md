@@ -8,7 +8,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png]
 after: ['1.1']
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-Using the Microphone button that laptop-deck story 1.1 draws, a tap listens through the phone, shows the words in a bubble above the deck, and types each finished phrase exactly on the Mac through a new text message until a second tap or 3 s of silence stops it. A person then speaks into the real iPhone Duo and checks what the Mac typed, which the simulator cannot do.
+Using the Microphone button that laptop-deck story 1.1 draws, a tap listens through the phone, shows the words in a bubble above the deck, and types each finished phrase exactly on the Mac through a new text message until a second tap or 3 s of silence stops it. The device check then proves it on the real Mac and iPhone Duo: the Mac speaks a fixed sentence to the phone's microphone and records what it is typed, standing in for the user's voice, which the simulator cannot hear.
 
 ## Requirements
 
@@ -60,7 +60,10 @@ Using the Microphone button that laptop-deck story 1.1 draws, a tap listens thro
 | E07-REQ-05 | Next phrase starts with any of `. , ! ? ; : ) ] ’ ”` | No space added | Swift test |
 | E07-REQ-05 | Previous phrase ends with any of `( [ { “ ‘`, or either side has a space or line break | No space added | Swift test |
 | E07-REQ-05 | First phrase "  hi" of a session | "hi", leading spaces dropped | Swift test |
-| E07-REQ-04 | Text "Ça va? Ünïcödé, 東京." with a non-US Mac keyboard layout | The Mac text field shows exactly that text | Real Mac and phone |
+| E07-REQ-04 | Text "Ça va? Ünïcödé, 東京." fed through the stand-in recogniser on the real phone (a launch argument only the tests pass); run.py switches the Mac to the French keyboard layout by script, then back | The recording window on the Mac (probe.swift) receives exactly that text, character for character | Device check (run.py, PhoneUITests) |
+| USB and Wi-Fi (epic Notes) | The E07-REQ-04 text check, run twice with the cable plugged in: first over the cable, then with run.py turning on the Mac app's test-only "ignore the cable" setting so the session runs over Wi-Fi, and turning it off afterwards | The recording window receives exactly that text both times; the Mac's log shows a cable session for the first run and a Wi-Fi session for the second | Device check |
+| E07-REQ-06 | Text "one\ntwo" through the stand-in recogniser on the real phone | The recording window receives "one", a Return key press, "two" | Device check |
+| E07-REQ-01, -03, -18 (stand-in voice) | PhoneUITests taps Microphone with the real recogniser and accepts iOS's microphone and speech prompts by tapping Allow; run.py sets the Mac's volume by script and plays "Hello there, how are you today" with `say` | Recording window receives at least 5 of the 6 words (case and punctuation ignored); the button stops reporting selected 3 to 5 s after the words bubble last changed | Device check. Stand-in: the Mac's synthetic voice replaces a person's; recognition of a real voice or accent is not tested |
 | E07-REQ-06 | Text "one\ntwo" | Mac gets "one", a Return press, "two" | Swift test and simulator check |
 | E07-REQ-16, -17, -20, -02 | Tap Microphone again mid-phrase | Unsent words arrive; button not "on"; bubble gone | Simulator check |
 | E07-REQ-18 | No new words for 3 s | Listening stops | Simulator check |
@@ -68,10 +71,11 @@ Using the Microphone button that laptop-deck story 1.1 draws, a tap listens thro
 | E07-REQ-13 | Stand-in recogniser hears nothing, then reports a failure | Listening stops; stand-in Mac receives no text | Simulator check |
 | E07-REQ-13, -17 | Stand-in recogniser fails after hearing "half a" | Listening stops; stand-in Mac receives "half a" | Simulator check |
 | E07-REQ-14, -28 | VoiceOver reads the button, idle and listening | "Dictate"; selected only while listening | Simulator check (accessibility values) |
-| E07-REQ-25, -26, -27 | Phone language set to French, then to a language with no on-phone recognition | French recognised on the phone; the other through Apple's servers | Real phone |
+| E07-REQ-25, -26, -27 | Language rule given a language and whether the phone recognises it on the phone | That language; on the phone when it can, else Apple's servers | Swift test |
+| E07-REQ-25, -26, -27 | PhoneUITests launches the app in French (`-AppleLanguages (fr)`), then in a language this phone cannot recognise on the phone, picked from Apple's list at run time | A readout shown only under the tests' launch argument names the recogniser's language and "on phone" or "server", matching what Apple reports this phone supports; SKIP if every language is on the phone | Device check. Stand-in: checks the setting the app gives Apple's recogniser, not where Apple processed the speech |
 | INV-1 | Swift tests for the new message | Encodes and decodes; older codes unchanged | `swift test` |
 
-Verify: On the real iPhone Duo, with a Mac text field focused, the user taps the Microphone button, says a sentence with a comma, a question mark and an accented word, waits, and sees it typed exactly; listening then stops by itself after 3 s of silence.
+Verify: Device check on the real Mac and iPhone Duo (DeviceCheck/run.py driving PhoneUITests): while the phone app listens through its real microphone, the Mac speaks the fixed sentence “Hello there, how are you today” with the say command, and the recording window on the Mac (probe.swift) receives at least 5 of its 6 words; the Microphone button then stops reporting selected 3 to 5 s after the words bubble last changed. Fixed text “Ça va? Ünïcödé, 東京.” fed through the stand-in recogniser on the real phone arrives character for character with the Mac switched by script to the French keyboard layout, run twice with the cable plugged in: once over the cable, and once over Wi-Fi with the Mac app's test-only “ignore the cable” setting on, which the check turns off afterwards. Stand-in: the Mac's synthetic voice replaces the user's; how well Apple's recogniser understands a real voice, and which punctuation it hears in speech, is not tested.
 
 ## References
 
@@ -92,4 +96,8 @@ Verify: On the real iPhone Duo, with a Mac text field focused, the user taps the
 - Assumption: Listening needs the phone's audio set up for recording as well as playback; the silent background audio that keeps the connection alive must keep working (AGENTS.md lists its three parts).
 - Decision (2026-12-05): This story waits only on laptop-deck story 1.1 (layout A's greyed-out Microphone button); layouts B and C place the same button when their deck stories land (epic Notes).
 - Assumption: The stand-in recogniser also plays the permission states (granted, microphone denied, speech denied), since it is UNVERIFIED that the simulator can deny speech-recognition permission.
+- Decision (2026-12-05): No step of this story needs a person (initiative Notes, Decision "No story needs a person"): the spoken check runs in the device check with the Mac's voice as a stand-in, exact characters run through the stand-in recogniser on the real phone, and the language rule is checked by what the app asks Apple's recogniser for. This story adds its dictation steps to DeviceCheck/run.py and PhoneUITests.
+- Decision (2026-12-05): The typed-text device check runs twice, over the cable and over Wi-Fi, so "Dictation works over USB and Wi-Fi" (epic Notes) is checked. The cable stays plugged in; the Wi-Fi run uses the Mac app's test-only "ignore the cable" setting and turns it off after (initiative Notes, Decision on the cable staying plugged in; coordinator). If no earlier story has added that setting, this story adds it.
+- Assumption: The recording window (probe.swift) stands in for a Mac text field: it records the characters the Mac types as keyboard events, which macOS hands to the front app's cursor. It needs the Accessibility permission the device check's typing steps already use, and reports SKIP without it.
+- Assumption: The phone lies near enough to the Mac's speaker to hear `say`; the device check prints the words received, so a weak result shows.
 - Warning: Listening shares the phone's audio settings with Mac sound (epic-mac-sound) and the background-connection silence; see the epic's Notes.

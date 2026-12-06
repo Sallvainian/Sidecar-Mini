@@ -47,8 +47,8 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 - **E12-REQ-08 — Universal app:** The release build shall produce a Mac app containing Apple silicon and Intel code.
 - **E12-REQ-09 — Signed and notarized:** The release build shall sign the Mac app with Developer ID and notarize the app and the DMG.
 - **E12-REQ-10 — Gatekeeper gate:** IF the built app or DMG fails the macOS Gatekeeper check, THEN the release build shall attach no files.
-- **E12-REQ-11 — Test run:** WHEN a person runs the release build by hand without a tag, the release build shall keep its files on the run and publish nothing.
-- **E12-REQ-12 — Repair run:** WHEN a person runs the release build by hand with an existing tag, the release build shall rebuild that tag's code and replace its files.
+- **E12-REQ-11 — Test run:** WHEN the release build is started manually without a tag, the release build shall keep its files on the run and publish nothing.
+- **E12-REQ-12 — Repair run:** WHEN the release build is started manually with an existing tag, the release build shall rebuild that tag's code and replace its files.
 - **E12-REQ-13 — Update feed:** WHEN the release build attaches a release's files, the release build shall publish an update feed naming that release's ZIP and its update signature.
 - **E12-REQ-14 — Feed check:** IF the published feed lacks the new version or its ZIP will not download, THEN the release build shall end its run as failed.
 - **E12-REQ-15 — Check for Updates:** WHEN the user clicks Check for Updates on the General page, the Mac app shall read the update feed and offer any newer release.
@@ -57,7 +57,7 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 - **E12-REQ-18 — Install:** WHEN the user accepts an offered update, the Mac app shall install it and reopen at the new version.
 - **E12-REQ-19 — Bad signature:** IF a downloaded update fails its update signature check, THEN the Mac app shall refuse to install it.
 - **E12-REQ-20 — Permissions kept:** The Mac app shall keep its Screen Recording and Accessibility permissions through an update from one release to the next.
-- **E12-REQ-21 — User merges:** The release workflow shall leave the release pull request open until the user merges it.
+- **E12-REQ-21 — User merges:** The release workflow shall leave the release pull request open until the user or the build merges it.
 - **E12-REQ-22 — Daily check:** WHILE the Mac app runs, the Mac app shall check the update feed once a day without being asked.
 - **E12-REQ-23 — No permission prompt:** The Mac app shall never ask the user whether to check for updates automatically.
 - **E12-REQ-24 — Daily offer:** WHEN a daily check finds a newer release, the Mac app shall offer it as Check for Updates does.
@@ -71,12 +71,12 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 
 ## Done when
 
-- Merging a release on GitHub attaches a DMG and a ZIP that open without a security warning on Apple silicon.
+- Merging a release on GitHub attaches a DMG and a ZIP that Gatekeeper's check (spctl) accepts as notarized Developer ID on Apple silicon, and the installed app passes the device check over Wi-Fi and over the cable.
 - The released app contains both Apple silicon and Intel code (lipo -archs lists arm64 and x86_64); running it on Intel stays UNVERIFIED without an Intel Mac.
 - Check for Updates in the General page finds the next release and installs it.
-- Screen Recording permission survives an update.
-- A feat: or fix: commit on main makes no release until the user merges the release pull request.
-- With no click, the app finds a newer release within a day of its publication and offers it, never having asked whether to check.
+- Screen Recording permission survives an update: the device check passes right after it, with no click.
+- A feat: or fix: commit on main makes no release until the user or the build merges the release pull request.
+- With no click, the app finds a newer release within a day of its publication and offers it, never having asked whether to check (a day stood in for by moving the saved last-check time back).
 
 ## Boundaries
 
@@ -98,12 +98,15 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 - Decision (2026-12-05): Two stories in build order: S1 a release the user merges puts a signed, notarized app on GitHub; S2 the update feed, Check for Updates and the daily check (user approved).
 - Decision (2026-12-05): S1 starts now, since it uses nothing from the Mac window; only S2 waits on epic-mac-window, for the General page. The whole-epic gate is removed from this file; the initiative's tickets.toml now says only story 12.2 needs the General page (user).
 - Decision (2026-12-05): S2 waits on S1, whose release build it extends with the update feed.
+- Decision (2026-12-05): No story needs a person (initiative Notes, Decision "No story needs a person"). Both stories are hitl false; every check runs by gh, scripts on the Mac or the device check, and the build agent merges release pull requests with gh in the user's place. (user)
+- Decision (2026-12-05): The build merges release pull requests and publishes real public releases (0.1.0 and the next) itself to prove the release and update flow; this updates the no-auto-ship Decision for testing, and the release workflow still never merges by itself (initiative Notes, user).
+- Decision (2026-12-05): The USB cable stays plugged in for every device check; Wi-Fi checks turn on the Mac app's test-only "ignore the cable" setting and turn it off afterwards, and USB checks use the cable. Story 1 adds the setting if no earlier story has (initiative Notes).
 - Assumption: No epic PRD and no architecture design: the initiative's Decisions, Pack-Manager's setup and Sparkle settle the behaviour, at personal-project stakes.
 - Assumption: Only part of Pack-Manager's flow carries over (tag checkout, Gatekeeper check, test and repair runs, feed check); its self-merge and second release-please run are left out by the no-auto-ship Decision, and its Tauri build steps are rewritten for Xcode on the xcode-27 runner tests.yml uses.
 - Assumption: UNVERIFIED that the Mac app still captures the screen, makes the virtual display, talks USB and injects input with the hardened runtime on; notarization needs it, and project.yml turns it off for SidecarHost (ENABLE_HARDENED_RUNTIME: NO).
 - Assumption: The build number (CURRENT_PROJECT_VERSION, fixed at "1" in project.yml) rises with every release, because Sparkle compares it and not the displayed version (Sparkle docs).
-- Assumption: A person adds the Developer ID certificate and App Store Connect API key to this repo's secrets under Pack-Manager's names (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER); Sidecar-Mini holds only CLAUDE_CODE_OAUTH_TOKEN today.
-- Assumption: A person creates the update-signing key pair, keeping the private half in fnox and the repo secrets; the app carries the public half.
+- Assumption: The build agent adds the Developer ID certificate and App Store Connect API key to this repo's secrets with gh, keeping each value in fnox, under Pack-Manager's names (MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER); Sidecar-Mini holds only CLAUDE_CODE_OAUTH_TOKEN today.
+- Assumption: The build agent creates the update-signing key pair, keeping the private half in fnox and the repo secrets; the app carries the public half.
 - Assumption: The build number sits in project.yml's shared settings, so raising it also raises the iPhone app's and the Viewer's; neither is released.
 - Assumption: A daily check that finds nothing newer or cannot reach the feed shows the user nothing; only the button reports those.
 - Assumption: An update found by the daily check is offered, not installed without the user.

@@ -55,9 +55,10 @@ On the laptop deck, zoom in and zoom out step the Mac picture between 1x and 4x 
 | E05-REQ-07 | At 4x, move the view as far as it goes toward each corner | The view never goes past the picture's edges | SidecarKit test of the view maths |
 | E05-REQ-08 | At 2x with the view centred, tap the view's centre, then its top-left corner | The stand-in Mac receives clicks at the picture's centre (0.5, 0.5), then at (0.25, 0.25) | Simulator check |
 | E05-REQ-08 | At 2x with the view centred, drag from the view's centre to its top-left corner | The stand-in Mac receives a press at (0.5, 0.5), drag points, and a release at (0.25, 0.25) | Simulator check |
-| E05-REQ-08 | At 2x, two-finger tap the view's top-left corner | The stand-in Mac receives a right click at (0.25, 0.25) | Simulator check |
+| E05-REQ-08 (two-finger position) | At 2x with the view centred, a two-finger touch whose midpoint is the view's top-left corner goes through the zoom-aware touch-to-Mac mapping | The mapping gives the picture point (0.25, 0.25), the same as a one-finger tap there | SidecarKit test of the touch-to-Mac maths |
+| E05-REQ-08 (two-finger tap at the corner) | At 2x with the view centred, AXe (`axe gesture two-finger-tap -x … -y … --x2 … --y2 … --udid …`) taps two fingers 40 points apart whose midpoint is 30 points in from the view's top-left corner | The stand-in Mac receives a right click at the picture point the SidecarKit mapping gives for that midpoint (close to 0.25, 0.25), within 0.02 | Simulator check (AXe aims the two fingers at exact points; the GitHub job installs AXe v2.2.0 or later) |
 | E05-REQ-09 | Same trackpad stroke at 1x and at 4x | The stand-in Mac's total movement differs by no more than 10% | Simulator check |
-| E05-REQ-10..12 | At 3x: lay the phone flat; then disconnect and reconnect; then change the display choice | The picture shows at 1x after each | Simulator check (fold through SimulatorHinge; stand-in Mac sends the display choice) |
+| E05-REQ-10..12 | At 3x: lay the phone flat; then disconnect and reconnect; then change the display choice | The picture shows at 1x after each | Simulator check (AXe lays the phone flat with `axe hinge set 180 --udid …`; stand-in Mac sends the display choice) |
 
 Verify: The GitHub simulator check passes with every row above that it runs, including the top-left tap at 2x reaching the stand-in Mac at (0.25, 0.25).
 
@@ -76,4 +77,6 @@ Verify: The GitHub simulator check passes with every row above that it runs, inc
 
 - Decision (2026-12-05): a zoom step keeps the centre of the view where it was, moved only as far as E05-REQ-07 needs; story 2 replaces this with keeping the Mac pointer in view (epic Notes).
 - If the display-choice epic's story 1 does not make the stand-in Mac send a display choice, this story adds that to the stand-in Mac for the E05-REQ-12 row.
+- Decision (2026-12-05): The two-finger corner tap is back in the simulator check, aimed with AXe (v2.2.0 or later, `axe gesture two-finger-tap`), which taps two fingers at exact points on the simulator and the real phone; the SidecarKit test of the corner mapping stays alongside it (coordinator). This replaces the earlier split that tapped only the picture's centre.
+- Decision (2026-12-05): The simulator check folds and flattens the phone with AXe (`axe hinge set <angle>`), not `PhoneSimTests/SimulatorHinge.swift` (initiative Decision of 2026-12-05 on AXe folding). The laptop deck's story 1, built before this one, makes the switch, so this story only uses it.
 - Waits on the laptop deck's story 2 for the Zoom pop-out, and on the display-choice epic's story 1 for the display choice (epic Notes).

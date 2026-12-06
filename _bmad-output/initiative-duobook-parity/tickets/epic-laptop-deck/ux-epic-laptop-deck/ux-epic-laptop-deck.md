@@ -84,7 +84,7 @@ Eight boards in [mockups/](mockups/), each with its HTML source; index at [EXPER
 - **Tests that change:** `PhoneSimTests/SimulatorCheckUITests.swift:146` and `PhoneUITests/DeviceCheckUITests.swift:75` tap `key-Trackpad`, and line 153 / 83 tap the "Keyboard" button above the big trackpad. Both go in this epic; the checks switch to `deck-keyboard`.
 - **Later epics:** each wires its own slot — Apps (epic-app-launcher), Microphone (epic-dictation), Displays (epic-display-choice), zoom out/in (epic-picture-zoom), desktop tiles (epic-desktop-strip), more items in the More panel (epic-more-menu).
 - **For epic-desktop-strip:** whether full-screen app spaces appear in the strip, and their label. Not decided here.
-- **Slicing notes for the product owner:** story 1 is layout A end to end: the four-row keyboard without the "Trackpad" key, the button row, the Keyboard button and big trackpad, Emoji, esc and tab, Extra keys, the Zoom pop-out (actions left to epic-picture-zoom), the More panel with the layout picker (A only selectable until B and C exist), "Connection and screen", hiding the floating …, and the updated simulator and device checks. Layouts B and C follow after the typing check on A. Which story carries the three-finger swipe is the product owner's call.
+- **Slicing notes for the product owner:** story 1 is layout A end to end: the four-row keyboard without the "Trackpad" key, the button row, the Keyboard button and big trackpad, Emoji, esc and tab, Extra keys, the Zoom pop-out (actions left to epic-picture-zoom), the More panel with the layout picker (A only selectable until B and C exist), "Connection and screen", hiding the floating …, and the updated simulator and device checks. Layouts B and C follow layout A (originally after a typing check on A; superseded 2026-12-05: no story waits on a person). Which story carries the three-finger swipe is the product owner's call.
 - **UNVERIFIED:** the bottom safe area on the iPhone Duo; that Emoji can open the Mac's emoji picker with the shortcut ⌃⌘Space sent from the phone.
 
 ## Open questions
@@ -92,7 +92,7 @@ Eight boards in [mockups/](mockups/), each with its HTML source; index at [EXPER
 Decided by the user on 2026-12-05:
 
 1. **The two "…" buttons:** in laptop mode the floating … on the Mac picture hides. The More panel ends with a "Connection and screen" row that opens today's controls. Folded or flat, the floating … stays.
-2. **Key size:** slice now. Layout A is story 1. The user types on it on the real iPhone Duo; B and C get detailed after that. If the keys feel small, take height from the trackpad first.
+2. **Key size:** slice now. Layout A is story 1. The user types on it on the real iPhone Duo; B and C get detailed after that. If the keys feel small, take height from the trackpad first. Superseded (user, 2026-12-05): no story waits on a person, so B and C no longer wait for a typing check; all three layouts ship at these sizes, and the user can try them any time and ask for changes.
 3. **Blue:** system blue for "on" buttons and the current desktop.
 
 Assumptions still open (non-blocking, the user can change them at any time): the three-finger swipe setting starts off; Extra keys start closed when the app opens; Copy and Paste do not repeat when held.

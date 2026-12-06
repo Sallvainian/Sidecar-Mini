@@ -9,7 +9,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [_bmad-output/initiative-duobook-parity/tickets/epic-display-choice/epic-display-choice.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/local/inputs/IMG_0192.jpg, Host/HostController.swift, Host/HostApp.swift, Host/Pipeline.swift, Host/ScreenCapture.swift, SidecarKit/Sources/SidecarKit/Wire.swift, Phone/PhoneApp.swift, Phone/InputDeck.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift, Host/InputInjector.swift, SidecarKit/Sources/SidecarKit/PointerMath.swift]
 after: [1]
 refined: true
-hitl: true
+hitl: false
 risk: high
 ---
 
@@ -17,7 +17,7 @@ risk: high
 
 ## Description
 
-Picking All Displays shows every Mac screen in one picture, laid out as the Mac arranges them; a tap acts on the screen under the finger and the trackpad moves the pointer across all of them. The Mac menu gains All Displays. The user checks it on the real Mac and iPhone Duo.
+Picking All Displays shows every Mac screen in one picture, laid out as the Mac arranges them; a tap acts on the screen under the finger and the trackpad moves the pointer across all of them. The Mac menu gains All Displays. The device check proves it on the real Mac and iPhone Duo.
 
 ## Requirements
 
@@ -57,15 +57,19 @@ Picking All Displays shows every Mac screen in one picture, laid out as the Mac 
 | E04-REQ-02, 17, 18 | Simulator: open the sheet, tap All Displays | Stand-in Mac records the All Displays choice | Simulator check |
 | E04-REQ-04, 17, 18 | Simulator: stand-in Mac reports All Displays | All Displays outlined and reported selected | Simulator check |
 | E04-REQ-10 | Screen layout and a touch point, including a point between screens | The matching screen and point, or no point | Unit test of the tap maths in SidecarKit |
-| E04-REQ-09, 03 | Real Mac: pick All Displays | The Mac's screen and the phone's own screen appear side by side as in Arrange Displays, none cut off, within two seconds | Person, real Mac and iPhone Duo |
-| E04-REQ-10, 11 | Real Mac: tap a menu on each screen in the picture; slide on the trackpad from one screen to the other | Each menu opens on its own screen; the pointer crosses screens | Person |
-| E04-REQ-12 | Real Mac: plug in or unplug a monitor while All Displays shows (needs a monitor) | The picture shows the new set within two seconds | Person |
-| E04-REQ-13, 14 | Real Mac: pick All Displays in the Mac menu | Sheet marks All Displays within two seconds | Person |
-| E04-REQ-15 | Real Mac: pick All Displays, quit and reopen the Mac app, reconnect | All Displays shows and is marked | Person |
-| E04-REQ-15 | Real Mac: with Mirror saved from before this change, start the new Mac app | Mirror is still chosen | Person |
+| E04-REQ-05, 09 | Device check: the recording window paints each Mac screen, the phone's own extra screen included, a different solid colour; the phone test taps All Displays | Within 2 s, the phone's screenshot holds one rectangle per Mac screen, placed and sized relative to each other as the Mac's screen frames to within 3%, each with its screen's width-to-height ratio to within 2% (so none is cropped) and wholly inside the picture area; a script on the Mac finds the phone's display still a separate screen | Device check with screenshot analysis and a scripted Mac check |
+| E04-REQ-03 | Device check: the sheet stays open 10 s with All Displays available | The Mac app's log shows an all-screens picture sent at least every 2 s | Device check (run.py reads the Mac log) |
+| E04-REQ-10 | Device check: run.py works out from the Mac's screen frames a point inside each screen's rectangle and a point 2% inside each edge where two screens meet, and the phone test taps each, plus one tap in the gap outside every screen | For every aimed tap, the recording window on the intended screen records a click within 0.04 of the intended point (as a fraction of that screen); no window records the gap tap | Device check; stand-in: the click arriving at the right screen and point stands in for "a menu opens there", which is not checked |
+| E04-REQ-11 | Device check: a long swipe on the trackpad toward the other screen | The recording window reads the Mac pointer's position before and after (no permission needed): it starts on one screen and ends on another | Device check |
+| E04-REQ-12 | Stand-in for plugging in a monitor: a helper on the Mac adds a second extra virtual display (declared only as Host/CGVirtualDisplay.h declares it), waits, then removes it | The phone's screenshot gains one rectangle, then loses it, each within 2 s | Scripted Mac check inside the device check; a real monitor and cable are not tested |
+| E04-REQ-13, 14 | Device check: a Mac UI test picks Use As › All Displays in the Mac menu while the sheet is open | The phone test finds All Displays reported selected within 2 s | Device check with a Mac UI test |
+| E04-REQ-14 | Device check: the phone test picks All Displays in the sheet | The Mac UI test reads Use As › All Displays as the checked item | Device check with a Mac UI test |
+| E04-REQ-15 | Device check: pick All Displays; a script ends the Mac app and opens it again; the phone test reconnects | The phone's screenshot shows every screen's rectangle again, and the phone test finds All Displays reported selected | Device check with a scripted Mac check |
+| E04-REQ-15 | Only the old saved Mirror setting (or the old Extended setting), and no new choice | The choice rule reads Mirror (or Extended) | Unit test of the choice rule in SidecarKit |
+| E04-REQ-15 | Device check: a script ends the Mac app, writes the old saved Mirror setting with `defaults`, removes the new choice and opens the Mac app; the phone test connects | A script on the Mac finds the phone's display mirroring the main display | Device check with a scripted Mac check |
 | E04-REQ-16 | All Displays cannot start | Previous choice stays applied and marked | Unit test of the choice rule in SidecarKit |
 
-Verify: On the real Mac and iPhone Duo, the user picks All Displays, sees the Mac's screen and the phone's own screen side by side, taps a menu on each and it opens on that screen, then picks All Displays in the Mac menu and the sheet marks it.
+Verify: The device check on the real Mac and iPhone Duo picks All Displays: the phone's screenshot shows one rectangle per Mac screen, the phone's own included, placed as the Mac arranges them and none cut off; taps aimed at each screen and just inside each shared edge land on that screen's recording window at the aimed point; then a Mac UI test picks All Displays in the Mac menu and the phone test finds it selected within two seconds.
 
 ## References
 
@@ -80,8 +84,9 @@ Verify: On the real Mac and iPhone Duo, the user picks All Displays, sees the Ma
 
 - Decision (2026-12-05): Story approved as written (user).
 - Decision (2026-12-05): A tap on the empty gap between screens does nothing (user).
-- Decision (2026-12-05): The monitor check for E04-REQ-12 needs a monitor and waits until the user has one; the story's other checks do not wait for it (user).
+- Decision (2026-12-05): E04-REQ-12 no longer waits for a monitor: a script adds and removes a second virtual display as a stand-in, per the initiative's Decision of 2026-12-05 ("No story needs a person"); a real monitor and cable stay untested (user).
 
 - Decision (2026-12-05): Risk high (user agreed): the picture joins several screens, and a wrong tap lands on the wrong screen.
-- Decision (2026-12-05): Extra check beyond the criteria: on the real Mac, tap the far edge of each screen where two screens meet; each tap lands on its own screen.
-- Decision (2026-12-05): The person's step is the real Mac and iPhone Duo check in Verification; screen capture cannot run in the simulator.
+- Decision (2026-12-05): Extra check beyond the criteria: the device check taps 2% inside each edge where two screens meet, and each tap must land on its own screen's recording window (row E04-REQ-10).
+- Decision (2026-12-05): No step needs a person, per the initiative's Decision of 2026-12-05 ("No story needs a person"): hitl = false, and every check is a SidecarKit test, the GitHub simulator check, the device check on the real Mac and iPhone Duo (DeviceCheck/run.py with PhoneUITests and the recording window DeviceCheck/probe.swift), a Mac UI test or a scripted Mac check (user). Screen capture cannot run in the simulator, so the picture, taps, trackpad and Mac menu are proven by the device check. Stand-ins, said plainly: a click arriving on the right screen at the right point stands in for a menu opening there; a second virtual display stands in for a monitor.
+- Assumption: The Mac menu is clicked by a Mac UI test (XCUITest on macOS) that drives the already running, signed Mac app by its bundle identifier, never rebuilding it unsigned; its one-time setup, letting UI tests run without a password prompt (`sudo automationmodetool enable-automationmode-without-authentication`), is done by the build agent. UNVERIFIED that this needs no person on this Mac; if it does, the build reports the menu rows as not run.

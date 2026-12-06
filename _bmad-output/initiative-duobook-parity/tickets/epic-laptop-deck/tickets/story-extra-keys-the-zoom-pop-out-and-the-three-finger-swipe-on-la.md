@@ -5,10 +5,10 @@ title: "Extra keys, the Zoom pop-out and the three-finger swipe on layout A"
 parent: epic-laptop-deck
 covers: [E01-REQ-14, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-19, E01-REQ-20, E01-REQ-21, E01-REQ-22, E01-REQ-23, E01-REQ-24, E01-REQ-25, E01-REQ-32, E01-REQ-33, E01-REQ-34, E01-REQ-35, E01-REQ-36]
 invariants: [INV-1, INV-2, INV-3]
-context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/popouts.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/popouts.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png, DeviceCheck/run.py, DeviceCheck/probe.swift, PhoneUITests/DeviceCheckUITests.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift]
 after: [1]
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-On story 1's layout A, the Extra keys send Undo, Redo, Copy, Paste and the volume keys to the Mac, the Zoom button opens and closes its pair, and the optional three-finger swipe sends Undo and Redo, with its switch added to story 1's More panel. At the end the user confirms the extra keys and the swipe on the real Mac and phone.
+On story 1's layout A, the Extra keys send Undo, Redo, Copy, Paste and the volume keys to the Mac, the Zoom button opens and closes its pair, and the optional three-finger swipe sends Undo and Redo, with its switch added to story 1's More panel. At the end the device check, started by a script on the Mac, proves the extra keys and the volume keys on the real Mac and phone; no step needs a person. The swipe is built but deliberately untested.
 
 ## Requirements
 
@@ -72,11 +72,10 @@ On story 1's layout A, the Extra keys send Undo, Redo, Copy, Paste and the volum
 | E01-REQ-19, -21, -22 | Keys open: type a letter, hide the keyboard, show it; restart the app | Keys stay open throughout; closed after restart | Simulator check on GitHub |
 | E01-REQ-23, -24, -25 | Open Zoom; tap zoom in; tap key h; open Zoom, tap Extra keys | Pair stays after zoom in; h closes it and h reaches the Mac; Extra keys closes it | Simulator check on GitHub |
 | E01-REQ-32, -34 | Fresh install, open More | Swipe switch shows, off | Simulator check on GitHub |
-| E01-REQ-20 | Real Mac: tap volume up, then volume down | The Mac's volume goes up one step, then down | The user, real Mac and phone |
-| E01-REQ-20 | Real Mac: select text, tap Copy, move, tap Paste | The text is pasted | The user, real Mac and phone |
-| E01-REQ-32, -33, -34 | Real phone, switch on: three fingers left, then right; switch off: left | "Undo" shows and the Mac undoes; "Redo" redoes; off does nothing | The user, real Mac and phone |
+| E01-REQ-20 | Real phone: tap `extra-volume-up`, then `extra-volume-down` | A script reads the Mac's output volume (`osascript`, output volume of the volume settings) before and after each tap: it rises one step, then falls back; the script then restores the starting volume. An output with no volume control fails the step | Device check plus scripted check on the Mac |
+| E01-REQ-20 | Real phone: latch ⌘, tap `extra-copy`, then `extra-paste` | The Mac's recording window (`DeviceCheck/probe.swift`) logs ⌘C (key code 8) and ⌘V (key code 9) from the Mac app with ⌘ alone. Stand-in: whether a Mac app then copies and pastes is macOS's work and is not checked | Device check |
 
-Verify: With the swipe switch on, the user copies and pastes text on the Mac with the extra keys, changes the Mac's volume, and undoes with a three-finger swipe left.
+Verify: On the real Mac and iPhone, the device check (`DeviceCheck/run.py`, started by a script) taps Copy and Paste and the Mac's recording window logs ⌘C and ⌘V with ⌘ alone; and taps volume up and down and a script reads the Mac's output volume rise one step and fall back. The three-finger swipe is not checked (Decision below). Stand-in: the shortcut arriving stands in for a Mac app pasting, which is not checked.
 
 ## References
 
@@ -93,10 +92,10 @@ Verify: With the swipe switch on, the user copies and pastes text on the Mac wit
 ## Notes
 
 - Assumption: The Mac does not change its volume from the existing key message; volume needs a Mac app change. UNVERIFIED; the build checks this first.
-- Assumption: The simulator check cannot perform a three-finger slide, so the swipe is checked by the user. UNVERIFIED.
+- Decision (2026-12-05): The three-finger swipe (E01-REQ-32, -33, -34) is built but deliberately untested: no simulator, device or SidecarKit check performs or classifies a three-finger slide, and no requirement exists only to make it testable. Its behaviour requirements stay (user, via the coordinator: confident it won't break).
 - Decision (2026-12-05): The swipe switch keeps its setting when the app restarts (user).
 - Assumption: The swipe switch starts off; Extra keys start hidden; Copy and Paste do not repeat (EXPERIENCE.md, open to change by the user).
-- Person's step (hitl): on the real Mac and phone, try the volume keys, Copy and Paste, and the swipe both ways.
-- Keys and clicks reaching the real Mac are untested by the automated checks; the user's step above is their only check.
+- Decision (2026-12-05): No step needs a person; the device check and a script on the Mac replace the user's tries of the volume keys and Copy and Paste (initiative Notes: no story may need a person).
+- The device check's key steps need the Accessibility permission for the terminal that runs it, granted once on the Mac; without it they are skipped, and a skip counts as failed for this story.
 - The simulator check runs on GitHub, not on the user's Mac (user, 2026-12-05).
-- Risk medium: the volume keys may need a change in the Mac app, which only the real Mac can check.
+- Risk medium: the volume keys may need a change in the Mac app, which only the device check on the real Mac can check.

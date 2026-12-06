@@ -5,10 +5,10 @@ title: "Type and point on layout A"
 parent: epic-laptop-deck
 covers: [E01-REQ-01, E01-REQ-02, E01-REQ-03, E01-REQ-04, E01-REQ-05, E01-REQ-10, E01-REQ-11, E01-REQ-12, E01-REQ-13, E01-REQ-14, E01-REQ-15, E01-REQ-16, E01-REQ-17, E01-REQ-18, E01-REQ-26, E01-REQ-27, E01-REQ-29, E01-REQ-30, E01-REQ-31, E01-REQ-35, E01-REQ-36]
 invariants: [INV-1]
-context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layout-a.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/fold-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/keyboard-hidden.png, _bmad-output/initiative-duobook-parity/mockups/final-layouts.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-a.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-b.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-c.png]
+context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/sizes-layout-a.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/button-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/layout-picker.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/fold-states.png, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/keyboard-hidden.png, _bmad-output/initiative-duobook-parity/mockups/final-layouts.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-a.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-b.png, _bmad-output/initiative-duobook-parity/mockups/previews/layout-c.png, DeviceCheck/run.py, DeviceCheck/probe.swift, PhoneUITests/DeviceCheckUITests.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift, .github/workflows/tests.yml]
 after: []
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-On the bent iPhone Duo, layout A gives the four-row keyboard, its button row, the Keyboard button's big trackpad, esc, tab, Emoji and the More panel with the layout picker; Extra keys and Zoom stay "off" until story 2. At the end the user runs the device check and types on layout A on the real phone to judge the key size.
+On the bent iPhone Duo, layout A gives the four-row keyboard, its button row, the Keyboard button's big trackpad, esc, tab, Emoji and the More panel with the layout picker; Extra keys and Zoom stay "off" until story 2. At the end the device check, started by a script on the Mac, types on layout A on the real phone and measures its sizes; no step needs a person.
 
 ## Requirements
 
@@ -76,15 +76,19 @@ On the bent iPhone Duo, layout A gives the four-row keyboard, its button row, th
 | E01-REQ-04 | Each layer (letters, 123, #+=) | 4 rows, each 10 units wide; no "Trackpad" key; bottom row ends ← ↑ ↓ → | SidecarKit test (`swift test`) |
 | E01-REQ-01, -02, -03, -05 | Laptop layout "On", fresh install | Layout A's button row, keys and small trackpad show; no floating … | Simulator check on GitHub |
 | E01-REQ-01, -02 | Laptop layout "Off" | No deck; floating … shows | Simulator check on GitHub |
+| E01-REQ-01, -02 | Laptop layout "Auto": AXe sets the hinge closed, open (180°) and to an angle inside the laptop range of SidecarKit's fold-angle rule (`axe hinge set <angle> --udid <UDID>`) | Deck and no floating … only at the laptop angle; no deck and the floating … when closed or open | Simulator check on GitHub, folded with AXe |
 | E01-REQ-12, -14 | Tap ⌘, then tab; hold esc 1 s | Mac side gets tab with ⌘, then ⌘ cleared; esc repeats | Simulator check (stand-in Mac) |
 | E01-REQ-10, -11, -17 | Tap `deck-keyboard`; restart app; tap again | Big trackpad with Click and Right-click, button blue; still hidden after restart; keys back | Simulator check on GitHub |
 | E01-REQ-16 | Tap Apps, Microphone, Displays, Zoom, Extra keys | Nothing reaches the Mac; nothing opens | Simulator check on GitHub |
 | E01-REQ-26, -27, -30, -31 | Tap More; tap B; tap the picture; tap More, then "Connection and screen" | Panel with three pictures, A marked, B ignored; picture tap closes it with no click; controls panel opens | Simulator check on GitHub |
-| E01-REQ-36 | Device check with the Mac app open and the phone unlocked | All its steps pass through `deck-keyboard` and More | Device check, run by the user |
-| E01-REQ-13 | Tap Emoji with a text field focused on the Mac | The Mac's emoji picker opens; if not, Emoji shows "off" (fallback) | The user, real Mac and phone |
-| E01-REQ-05 | Bend the real iPhone Duo | Deck matches mockups/sizes-layout-a.png | The user, side by side with the picture |
+| E01-REQ-36 | Device check with the Mac app open and the phone unlocked; it sets Laptop layout to "On" because no test can bend the phone | All its steps pass through `deck-keyboard` and More; a step skipped for a missing Mac permission counts as failed | Device check (`DeviceCheck/run.py` with `PhoneUITests`), started by a script |
+| E01-REQ-12, -14 | Real phone: type "the quick brown fox" on layout A's keys; tap ⌘, then `key-⇥`; hold `key-esc` 1 s | The Mac's recording window (`DeviceCheck/probe.swift`) logs exactly those letters from the Mac app; tab (key code 48) with ⌘ alone, then the next key without ⌘; esc (key code 53) about 14 times, the second press 0.4–0.5 s after the first | Device check |
+| E01-REQ-10 | Real phone: tap `deck-keyboard`, slide right on the big trackpad, tap Click, tap `deck-keyboard` | The Mac's cursor moves at least 40 pt right; one click arrives; the keys come back | Device check |
+| E01-REQ-31 | Real phone: tap `deck-more`, then "Connection and screen" | Today's controls panel shows, with Laptop layout and Disconnect | Device check |
+| E01-REQ-13 | Real phone: tap `deck-emoji` | The recording window logs ⌃⌘Space (key code 49, ⌃ and ⌘ only) from the Mac app and lets that one key through; within 2 s a script reading the Mac's window list finds a new on-screen window of the emoji picker, then closes it with esc. If none appears, Emoji ships "off" (fallback) and the simulator check asserts it is off | Device check plus scripted check on the Mac |
+| E01-REQ-05 | iPhone Duo simulator folded to laptop with AXe (`axe hinge set <angle> --udid <UDID>`); real iPhone Duo with Laptop layout "On" | The frames of the button row, each button, the four keyboard rows, a letter key and the small trackpad equal EXPERIENCE.md, Sizes on the iPhone Duo, within 1 pt; on the real phone, if the bottom safe area is over 16 pt, only the trackpad is shorter, by the difference. A screenshot is kept with the results as a record, not judged | Simulator check on GitHub and device check (element frames read by the UI test) |
 
-Verify: On the real iPhone Duo bent like a laptop, the user types a sentence into a Mac app, taps esc and tab, swaps to the big trackpad and back, opens More, then "Connection and screen", and says whether the keys are big enough.
+Verify: The device check (`DeviceCheck/run.py`, started by a script on the Mac) sets Laptop layout to "On" on the real iPhone Duo, types "the quick brown fox" on layout A and the Mac's recording window logs exactly those letters, logs tab with ⌘ after a ⌘ latch and repeated esc while esc is held, sees the big trackpad move the Mac's cursor, opens More, then "Connection and screen", and measures each part of layout A against EXPERIENCE.md, Sizes on the iPhone Duo, within 1 pt. Stand-in: matching sizes stands in for "the keys are big enough"; whether they feel big enough is not tested.
 
 ## References
 
@@ -110,7 +114,14 @@ Verify: On the real iPhone Duo bent like a laptop, the user types a sentence int
 - Decision (2026-12-05): IF ⌃⌘Space sent from the phone does not open the Mac's emoji picker, THEN Emoji ships "off" and the picker moves to a later fix; the story is not held up (user).
 - Assumption: Emoji opens the picker by sending ⌃⌘Space as an ordinary key press. UNVERIFIED.
 - Assumption: The iPhone Duo's bottom safe area is at most 16 pt; if more, only the trackpad gets shorter. UNVERIFIED.
-- Person's steps (hitl): 1) run the device check on the real phone and Mac; 2) type on layout A and give a verdict on key size. If the keys feel small, they take height from the small trackpad before this story is closed; the buttons keep their sizes (user, 2026-12-05). The verdict goes into the epic's Notes as a dated Decision, and stories 3 and 4 are detailed after it.
+- Decision (2026-12-05): No step needs a person and there is no typing verdict; the device check and the size measurements above replace them, and stories 3 and 4 no longer wait on this story's verdict (initiative Notes: no story may need a person).
+- The earlier rule that keys which feel small take height from the small trackpad has no automated trigger: the keys ship at EXPERIENCE.md's sizes, and the rule stays for any later change the user asks for.
+- The device check's typing steps need the Accessibility permission for the terminal that runs it, granted once on the Mac; without it they are skipped, and a skip counts as failed for this story.
+- The emoji picker's window name on the Mac is UNVERIFIED; the build first opens the picker with a scripted ⌃⌘Space on the Mac itself to learn it.
+- Not automated: the deck appearing from the real hinge sensor when the phone is bent. The simulator check folds the simulator with AXe and the device check uses Laptop layout "On" as stand-ins.
+- Decision (2026-12-05): This story moves the simulator check's folding from `PhoneSimTests/SimulatorHinge.swift` (private Apple interfaces) to AXe: `axe hinge set <angle> --udid <UDID>` (closed, open, tabletop or 0–180 degrees). Every fold in the simulator check switches, including today's folding test, and the GitHub simulator job installs AXe with `brew install cameroncooke/axe/axe` in `.github/workflows/tests.yml` (initiative Notes, Decision 2026-12-05).
+- Assumption: UNVERIFIED how the UI test and AXe take turns, since AXe runs on the Mac beside the simulator; the build decides (for example the test waits while a script started by the job moves the hinge).
+- Decision (2026-12-05): Turning moves to AXe too: `axe rotate left|right --udid <UDID>` replaces `SimulatorHinge.orient`, and the check reads the orientation back with `axe displays --udid <UDID> --verbose`. Once nothing uses it, this story deletes `PhoneSimTests/SimulatorHinge.swift` and runs `xcodegen generate`, so the simulator check no longer relies on private Apple interfaces (coordinator, 2026-12-05).
 - Tests that change: today both checks tap the "Trackpad" key and the "Keyboard" bar (4 lines in 2 files) and open the controls with the floating …; all of these move to `deck-keyboard` and More.
 - The simulator check runs on GitHub, not on the user's Mac (user, 2026-12-05).
 - Risk medium: this replaces the keyboard the user types with every day.

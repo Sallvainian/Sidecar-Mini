@@ -63,7 +63,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | See the phone screen's desktops in the strip: the Mac reads and reports them, the phone draws the tiles in layout A's slot and on the trackpad; the user checks it on the real Mac | E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-18, E02-REQ-19 | INV-1, INV-2, INV-3 | — |
+| **S1** | See the phone screen's desktops in the strip: the Mac reads and reports them, the phone draws the tiles in layout A's slot and on the trackpad; the device check proves it on the real Mac | E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-18, E02-REQ-19 | INV-1, INV-2, INV-3 | — |
 | **S2** | Tap a tile to switch desktop, with the failed-switch rule and the tap in the simulator check | E02-REQ-15, E02-REQ-16, E02-REQ-17, E02-REQ-19 | INV-1, INV-2 | — |
 
 ## Done when
@@ -74,6 +74,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 - Adding, removing or switching desktops on the Mac updates the strip.
 - Private Apple functions used are confirmed present at runtime (INV-3).
 - The GitHub simulator check covers the strip and a tile tap.
+- Every check above runs without a person: SidecarKit tests, the GitHub simulator check, or the device check on the real Mac and iPhone started by a script.
 
 ## Boundaries
 
@@ -99,6 +100,7 @@ Tile sizes, colours, fades and labels live in the laptop deck's [EXPERIENCE.md](
 - Decision (2026-12-05): S1 starts once layout A's stories 1.1 and 1.2 of epic-laptop-deck are done, not the whole epic; layouts B and C then place the existing strip (user approved).
 - Decision (2026-12-05): No `Wire.protocolVersion` raise (INV-2): both apps skip message codes they do not know, so a new Mac with an old phone, or the reverse, connects with an empty strip.
 - Decision (2026-12-05): New message codes take the next free number when built (initiative Decision on codes in build order).
+- Decision (2026-12-05): No story needs a person: stories 1 and 2 are hitl false and every check is automated (SidecarKit tests, the simulator check, the device check with scripted Mac set-up). Sampled pixel colours stand in for how the strip looks, a wallpaper colour per desktop stands in for seeing which desktop the phone shows, and a SidecarKit test stands in for "Displays have separate Spaces" off, which needs logging out (initiative Notes, Decision 2026-12-05 "No story needs a person").
 - Assumption: UNVERIFIED that in All Displays the strip should show the desktops of the screen the pointer is on.
 - Assumption: With "Displays have separate Spaces" off, all screens share one desktop list and the strip shows it (user confirmed 2026-12-05).
 - Assumption: The Control-Left and Control-Right desktop shortcuts are on, as macOS ships them (user confirmed 2026-12-05).

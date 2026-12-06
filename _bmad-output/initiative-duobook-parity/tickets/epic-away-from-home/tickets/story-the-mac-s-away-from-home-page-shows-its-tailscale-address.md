@@ -5,10 +5,10 @@ title: "The Mac's Away from Home page shows its Tailscale address"
 parent: epic-away-from-home
 covers: [E11-REQ-07, E11-REQ-08, E11-REQ-10]
 invariants: [INV-3]
-context: [Host/HostController.swift, Host/HostApp.swift, _bmad-output/initiative-duobook-parity/duobook-mac-window.md]
+context: [Host/HostController.swift, Host/HostApp.swift, _bmad-output/initiative-duobook-parity/duobook-mac-window.md, DeviceCheck/run.py]
 after: ['9.1', 1]
 refined: true
-hitl: true
+hitl: false
 risk: low
 ---
 
@@ -16,7 +16,7 @@ risk: low
 
 ## Description
 
-The Away from Home page that epic-mac-window's story 1 adds shows the Mac's Tailscale address, or says Tailscale is not connected on this Mac, and Overview gains the Away from Home tile, using story 1's rule for telling a Tailscale address apart. The user checks it on the real Mac with Tailscale on, then with Tailscale quit.
+The Away from Home page that epic-mac-window's story 1 adds shows the Mac's Tailscale address, or says Tailscale is not connected on this Mac, and Overview gains the Away from Home tile, using story 1's rule for telling a Tailscale address apart. A scripted check on the real Mac reads the page with Tailscale on, then with Tailscale down.
 
 ## Requirements
 
@@ -33,12 +33,17 @@ The Away from Home page that epic-mac-window's story 1 adds shows the Mac's Tail
 
 ## Verification
 
+No check needs a person. Two mechanisms: the SidecarKit tests (`swift test`) and a scripted check on the real Mac, kept in `DeviceCheck/` beside `run.py`. The script uses `osascript` with System Events to open the window and read the page's and tile's text, which needs the Accessibility permission the device check's typing steps already use, and Tailscale's command-line tool to read and change Tailscale's state.
+
+Stand-ins: the script compares the page with `tailscale ip -4`, which reports the same address the Tailscale app shows; it runs `tailscale down` in place of quitting the Tailscale app, since both leave the Mac without a Tailscale address. `tailscale down` briefly cuts every Tailscale connection, so the script runs from a session on the Mac itself, never over Tailscale.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E11-REQ-07, E11-REQ-10 | Tailscale on the Mac connected; open the window | Away from Home shows the address the Tailscale app shows; the Overview tile says connected | Person, real Mac |
-| E11-REQ-08, E11-REQ-10 | Quit Tailscale on the Mac; open the window | Away from Home says Tailscale is not connected on this Mac; the tile says not connected | Person, real Mac |
+| E11-REQ-07, E11-REQ-08, E11-REQ-10 | The address-picking rule given interface addresses: one IPv4 in 100.64.0.0/10, only a Tailscale IPv6, a 100.x address outside the range, none | The page and tile wording: the IPv4 address and "connected" for the first; "not connected on this Mac" and "not connected" otherwise | Automated test (`swift test`) |
+| E11-REQ-07, E11-REQ-10 | Tailscale connected on the Mac; the script opens the window and reads Away from Home, then Overview | The page's address equals `tailscale ip -4`; the tile's text says connected | Scripted check on the Mac |
+| E11-REQ-08, E11-REQ-10 (stand-in) | The script runs `tailscale down`, reopens the window and reads both pages, then runs `tailscale up`, even after a failure | Away from Home says Tailscale is not connected on this Mac; the tile says not connected; afterwards `tailscale status` shows Tailscale back up | Scripted check on the Mac |
 
-Verify: With Tailscale on, the page shows the same address as the Tailscale app on the Mac and the Overview tile says connected; with Tailscale quit, both say Tailscale is not connected.
+Verify: `swift test` passes the address-picking rule; the scripted check on the Mac finds the Away from Home page showing the address `tailscale ip -4` reports and the Overview tile saying connected, then, after `tailscale down`, both saying Tailscale is not connected, and leaves Tailscale back up.
 
 ## References
 
@@ -52,3 +57,4 @@ Verify: With Tailscale on, the page shows the same address as the Tailscale app 
 - Decision (2026-12-05): No separate design pass for this epic; the page's frame follows epic-mac-window's design (user).
 - Decision (2026-12-05): Overview's Away from Home tile lives in this story (user).
 - Decision (2026-12-05): Waits on story 9.1 for the empty page and on story 1 for the rule that tells a Tailscale address apart (user approved).
+- Decision (2026-12-05): No check needs a person; hitl is false. The two checks by hand on the real Mac became `swift test` plus a scripted check on the Mac, with `tailscale ip -4` standing in for reading the Tailscale app and `tailscale down` for quitting it (initiative Notes, Decision "No story needs a person").

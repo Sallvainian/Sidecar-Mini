@@ -8,7 +8,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [Host/HostController.swift, Host/ScreenCapture.swift, Host/Pipeline.swift, Host/InputInjector.swift, Phone/PhoneApp.swift, Phone/StreamView.swift, SidecarKit/Sources/SidecarKit/Wire.swift, SidecarKit/Sources/SidecarKit/SessionRules.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift, _bmad-output/initiative-duobook-parity/local/screen-privacy-findings.md]
 after: [1, 3, epic-mac-window]
 refined: true
-hitl: true
+hitl: false
 risk: high
 ---
 
@@ -16,7 +16,7 @@ risk: high
 
 ## Description
 
-With the lock screen switch on, a locked Mac shows its lock screen on the phone and unlocks with the password typed there, then the live picture returns; with it off the phone shows a plain "Mac is locked" message. It reuses story 1's lock watching; a person first confirms on the real Mac that the lock screen can be captured and typed into, then types the password on the phone.
+With the lock screen switch on, a locked Mac shows its lock screen on the phone and unlocks with the password typed there, then the live picture returns; with it off the phone shows a plain "Mac is locked" message. It reuses story 1's lock watching; no step needs a person: a scripted check first confirms on the real Mac that the lock screen can be captured and typed into, then the device check types the password on the phone and measures the unlock.
 
 ## Requirements
 
@@ -40,19 +40,28 @@ With the lock screen switch on, a locked Mac shows its lock screen on the phone 
 
 ## Verification
 
+How the device check measures, used in the rows below. `DeviceCheck/run.py` drives the phone through new `PhoneUITests` steps while scripts on the Mac measure:
+
+- **Locking and lock state:** the script locks the Mac with the Control-Command-Q shortcut posted as key events, and reads locked or unlocked from macOS's session record (`CGSessionCopyCurrentDictionary`), polled every 0.5 s.
+- **Lock screen on the phone:** the phone test's screenshot, read with Apple's text recognition (Vision) on the Mac, contains the Mac user's full name (`id -F`), which the macOS lock screen shows. This is a stand-in for "the phone shows the lock screen": it proves lock screen pixels arrived, not that every detail matches.
+- **Live picture back:** after the unlock the script opens a window with a marker word on the phone's screen; the phone screenshot's text recognition finds the word.
+- **Password:** run.py reads the Mac's login password from fnox and hands it to the phone test, which types it on the phone's keyboard; it is never printed.
+- **Switch:** read and changed through macOS's Accessibility interface on the Screen & Privacy page.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E10-REQ-19, 33 | First launch; turn off, quit, reopen | On at first; off after reopening | Real Mac |
-| E10-REQ-20 | Connected; lock the Mac with Control-Command-Q | Phone shows the lock screen | Real Mac and phone |
-| E10-REQ-21 | Lock the Mac, let its display sleep, then connect the phone | Display wakes; phone shows the lock screen | Real Mac and phone |
-| E10-REQ-20 | Lock the Mac, then connect the phone | Phone shows the lock screen | Real Mac and phone |
-| E10-REQ-22, 23 | Type the password and Return on the phone | Mac unlocks; phone shows the live picture | Real Mac and phone |
-| E10-REQ-22 | Type a wrong password and Return | Mac stays locked; phone still shows the lock screen | Real Mac and phone |
-| E10-REQ-24 | Switch off; lock the Mac; unlock at the Mac | Phone shows "Mac is locked", then the live picture | Real Mac and phone |
+| E10-REQ-19, 33 | Script saves the Mac app's settings (`defaults export`), clears them, opens the app; turns the switch off, quits, reopens; then restores the saved settings | Accessibility reads the switch on at first and off after reopening | Scripted check on the Mac |
+| E10-REQ-20 | Connected; script locks the Mac | Phone screenshot shows the user's full name within 5 s | Device check |
+| E10-REQ-21 | Script locks the Mac and sleeps its display (`pmset displaysleepnow`) until a Swift script reads it asleep (`CGDisplayIsAsleep`); then the phone test connects | Display reads awake within 5 s; phone screenshot shows the user's full name | Device check |
+| E10-REQ-20 | Script locks the Mac; then the phone test connects | Phone screenshot shows the user's full name | Device check |
+| E10-REQ-22, 23 | Phone test types the password and Return on the phone | Session reads unlocked within 10 s; phone screenshot shows the marker word | Device check |
+| E10-REQ-22 | Phone test types a wrong password and Return | Session still reads locked 5 s later; phone screenshot still shows the user's full name | Device check |
+| E10-REQ-24 | Script turns the switch off and locks the Mac; then unlocks it by typing the password with posted key events on the Mac | The phone test finds the text "Mac is locked" and no Mac picture on screen; after the unlock the phone screenshot shows the marker word | Device check |
 | E10-REQ-20, 21 | Rule tests for lock, unlock, connect while locked and display asleep | Expected wake and report actions | `swift test` |
 | E10-REQ-34 | Stand-in Mac reports locked, with and without the lock screen | Phone shows the lock screen picture or "Mac is locked" | GitHub simulator check |
+| Risk | While the phone types the password | Text recognition on the phone screenshots finds no password characters, only dots; the password string appears nowhere in the Mac app's log (`log show`), run.py's output or the phone test's result bundle | Device check |
 
-Verify: Lock the Mac while the phone is connected; the phone shows the lock screen; type the password and Return on the phone, and the Mac unlocks.
+Verify: The device check locks the Mac while the phone is connected; the phone's screenshot shows the user's name from the lock screen; the phone test types the password and Return, and the Mac's session reads unlocked within 10 s.
 
 ## References
 
@@ -62,6 +71,8 @@ Verify: Lock the Mac while the phone is connected; the phone shows the lock scre
 
 ## Notes
 
-- Assumption: UNVERIFIED that the lock screen can be captured and that keys from the Mac app reach it. A person checks both on the real Mac before the rest is built; if either fails, stop and ask before finding another way.
+- Assumption: UNVERIFIED that the lock screen can be captured and that keys from the Mac app reach it. Before the rest is built, a scripted check on the real Mac locks it, has the Mac app capture one frame (logged as black or not) and type the password from fnox, and reads the session state; if either fails, stop and ask before finding another way. Story 1's device check already relies on typed keys reaching the lock screen.
+- Assumption: The Mac's login password is stored in fnox for the device check, never printed or logged; the build agent sets up the fnox entry, but the password value has to come from the Mac's owner once.
 - Decision (2026-12-05): No message tells the phone the Mac is locked today, so this story adds one: it takes a new code (INV-1) and raises the protocol version if older builds break (INV-2).
-- Risk high: a wrong build could leave the phone unable to unlock the Mac from afar, or send the password anywhere but the lock screen. Extra check beyond the criteria: with the lock screen shown, confirm the typed password appears only as dots in the Mac's password field and in no log.
+- Risk high: a wrong build could leave the phone unable to unlock the Mac from afar, or send the password anywhere but the lock screen. Extra check beyond the criteria: the "Risk" row above measures that the typed password shows only as dots and appears in no log or test record.
+- Decision (2026-12-05): No step of this story needs a person (hitl = false). The lock screen probe is a script, the password is typed by the phone test, and "shows the lock screen" is measured by the stand-in named under Verification, per the initiative's 2026-12-05 Decision that no story needs a person.

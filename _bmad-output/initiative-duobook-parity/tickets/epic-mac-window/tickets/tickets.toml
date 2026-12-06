@@ -4,16 +4,16 @@
 id = 1
 type = "story"
 title = "Open the Sidecar Mini window and change General settings"
-description = "The Mac app gets a window, opened from the menu or the Dock, with a five-page sidebar, an Overview showing the ready banner and Same Wi-Fi tile, and a complete General page; it moves epic-mac-sound's Share sound switch onto Screen & Privacy and leaves Away from Home empty for epic-away-from-home. The user checks Open at login, the Dock and menu-bar switches, Keep Mac awake and the permission rows on the real Mac."
-verify = "On the real Mac the user opens the window from the menu, turns Open at login on and sees Sidecar Mini under Login Items, hides the menu-bar icon and sees the Dock icon stay, and pastes Copy Diagnostics into a note with no key in it."
+description = "The Mac app gets a window, opened from the menu or the Dock, with a five-page sidebar, an Overview showing the ready banner and Same Wi-Fi tile, and a complete General page; it moves epic-mac-sound's Share sound switch onto Screen & Privacy and leaves Away from Home empty for epic-away-from-home."
+verify = "Automated, no person. (1) `cd SidecarKit && swift test` passes with tests for the Dock-icon rule (Dock icon when Show in Dock is on or Show in menu bar is off), the defaults (menu bar on, Dock off, Keep Mac awake off), the permission refresh (a changed permission shows within 2 s, timed with a test clock) and the diagnostics text (a planted Wi-Fi key, password and screen bytes never appear). (2) A new Mac UI test target, run by a script with xcodebuild on the real Mac, clicks the menu-bar icon and \"Open Sidecar Mini…\" and finds the window frontmost; reopens the running app with `open`, which sends the same reopen event a Dock click sends (stand-in for clicking the Dock), and finds it frontmost; reads the five sidebar rows in order, the Mac's name (equal to `scutil --get ComputerName`), the ready banner, the Same Wi-Fi tile (address equal to `ipconfig getifaddr en0`, port 52020), the Share sound switch on Screen & Privacy, a test tile beside Overview's own tiles, the version (equal to the built Info.plist) and the Quit warning. (3) Scripted Mac checks around that test: Keep Mac awake on shows a PreventUserIdleSystemSleep assertion from Sidecar Mini in `pmset -g assertions` and no display-sleep assertion, off shows none, and the choice survives a relaunch; Open at login on lists the app enabled in `sudo sfltool dumpbtm`, and the UI test turning it off in System Settings' Login Items flips the window's switch; Show in menu bar off leaves no menu-bar item, `lsappinfo` reports a Dock (Foreground) app and Show in Dock is on and disabled; both choices survive a relaunch; Copy Diagnostics leaves text on the clipboard (`pbpaste`) with the app version, the `sw_vers` version, permissions, session, displays and log lines, and every line is one of those allowed kinds; Quit ends the process within 2 s (`pgrep`), then the script reopens the app. (4) The permission rows read allowed while DeviceCheck/run.py shows capture and clicks working on the same run (stand-in for macOS's own answer); under a test launch option that reports both as not allowed, each row shows its button and clicking it brings System Settings forward. The script saves and restores the app's settings so the user's own choices survive the run."
 covers = ["E09-REQ-01", "E09-REQ-02", "E09-REQ-03", "E09-REQ-04", "E09-REQ-05", "E09-REQ-06", "E09-REQ-11", "E09-REQ-12", "E09-REQ-13", "E09-REQ-14", "E09-REQ-15", "E09-REQ-16", "E09-REQ-17", "E09-REQ-18", "E09-REQ-19", "E09-REQ-20", "E09-REQ-21", "E09-REQ-22", "E09-REQ-23", "E09-REQ-24", "E09-REQ-25", "E09-REQ-26", "E09-REQ-28"]
 invariants = ["INV-3"]
 context = ["_bmad-output/initiative-duobook-parity/duobook-mac-window.md", "Host/HostApp.swift", "Host/HostController.swift", "project.yml"]
 after = []
-hitl = true
+hitl = false
 risk = "medium"
 references = ["input — _bmad-output/initiative-duobook-parity/duobook-mac-window.md"]
-notes = ["Detailed after the UX design pass for the window (Decision 2026-12-05)."]
+notes = ["Detailed after the UX design pass for the window (Decision 2026-12-05).", "Proven by automated checks only; no person takes part (Decision 2026-12-05, initiative Notes: no story needs a person)."]
 refine = true
 
 [[entry]]
@@ -21,13 +21,13 @@ id = 2
 type = "story"
 title = "See the iPhones that have connected and remove one from the list"
 description = "The iPhones page lists the iPhones that have connected, with first and last connected dates, and Remove takes one off the list while saying it does not block that phone. Overview gains the iPhones tile."
-verify = "After two iPhones have connected, both appear with dates and the Overview tile shows 2; Remove on one takes it off the list, and the page says it can still connect."
+verify = "Automated, no person. (1) `cd SidecarKit && swift test` passes with tests for the iPhones list rules: a new name adds an entry with first and last connected dates, the same name only updates last connected, Remove drops the entry, a removed name returns when it next connects, and the tile count equals the list length. (2) A new step of DeviceCheck/run.py on the real Mac and iPhone: PhoneUITests connects the phone under its own name, renames it to a second test name and reconnects (stand-in for a second iPhone, since the Mac tells iPhones apart by the name each reports); the Mac UI test then finds both names with dates on the iPhones page and 2 on the Overview tile, clicks the tile and lands on the iPhones page, confirms Remove on the test name, and finds one entry, the tile at 1, the notice that Remove does not stop an iPhone connecting and the line on adding another iPhone; the phone reconnects under the removed name, the Mac's log shows it streaming and it is back on the list; the step then restores the phone's own name. (3) `git diff` shows no existing message code or layout in Wire.swift changed and Wire.protocolVersion unchanged."
 covers = ["E09-REQ-07", "E09-REQ-08", "E09-REQ-09", "E09-REQ-10", "E09-REQ-27"]
 invariants = ["INV-1", "INV-2"]
 context = ["_bmad-output/initiative-duobook-parity/duobook-mac-window.md", "Host/HostApp.swift", "Host/HostController.swift", "SidecarKit/Sources/SidecarKit/Wire.swift"]
 after = [1]
-hitl = true
+hitl = false
 risk = "low"
 references = ["input — _bmad-output/initiative-duobook-parity/duobook-mac-window.md"]
-notes = ["Detailed after the UX design pass for the window (Decision 2026-12-05)."]
+notes = ["Detailed after the UX design pass for the window (Decision 2026-12-05).", "Proven by automated checks only; no person takes part (Decision 2026-12-05, initiative Notes: no story needs a person)."]
 refine = true

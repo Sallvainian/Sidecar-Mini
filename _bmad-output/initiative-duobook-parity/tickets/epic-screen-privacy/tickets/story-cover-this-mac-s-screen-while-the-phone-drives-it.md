@@ -8,7 +8,7 @@ invariants: [INV-1, INV-2, INV-3]
 context: [Host/HostController.swift, Host/ScreenCapture.swift, Host/Pipeline.swift, Host/InputInjector.swift, Host/CGVirtualDisplay.h, Phone/PhoneApp.swift, SidecarKit/Sources/SidecarKit/Wire.swift, SidecarKit/Sources/SidecarKit/SessionRules.swift, _bmad-output/initiative-duobook-parity/local/screen-privacy-findings.md]
 after: [epic-mac-window]
 refined: true
-hitl: true
+hitl: false
 risk: high
 ---
 
@@ -16,7 +16,7 @@ risk: high
 
 ## Description
 
-With the Cover switch on, every Mac screen goes black while the phone still sees and controls everything, and the Mac locks when the phone leaves, with the safety nets the epic lists. It builds the lock watching and locking that story 2 (lock screen) reuses; a person checks it on the real Mac and iPhone Duo, because covering, locking and the Mac's own keyboard cannot be tested without them.
+With the Cover switch on, every Mac screen goes black while the phone still sees and controls everything, and the Mac locks when the phone leaves, with the safety nets the epic lists. It builds the lock watching and locking that story 2 (lock screen) reuses; no step needs a person: rule tests cover the timings, and the device check on the real Mac and iPhone Duo measures the cover, the locks and the safety nets with scripts.
 
 ## Requirements
 
@@ -55,25 +55,42 @@ With the Cover switch on, every Mac screen goes black while the phone still sees
 
 ## Verification
 
+How the device check measures, used in the rows below. `DeviceCheck/run.py` drives the phone app on the real iPhone Duo through new `PhoneUITests` steps while scripts on the Mac measure:
+
+- **Lock state:** a small Swift script reads macOS's session record (`CGSessionCopyCurrentDictionary`) and reports locked or unlocked, polled every 0.5 s.
+- **Black screens:** `screencapture` of each of the Mac's own screens; a screen counts as black when at least 98% of its pixels are near black (the cover text is the rest).
+- **Cover text:** the same screenshots read with Apple's text recognition (Vision).
+- **Cover gone:** macOS's window list (`CGWindowListCopyWindowInfo`) shows no cover window from the Mac app.
+- **Switches and the "used at the Mac" time:** read and changed through macOS's Accessibility interface, which the terminal running the check already needs for the typing steps.
+- **Cable:** the USB cable stays plugged in for every step; steps that need Wi-Fi turn on the Mac app's test-only "ignore the cable" setting and turn it off afterwards. This story adds that setting (off in normal use) unless a story built earlier already has.
+- **Unlocking between steps:** the script types the Mac's login password, read from fnox, into the lock screen with posted key events (see Notes).
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E10-REQ-01, 33 | First launch; then turn on, quit, reopen | Switch off at first; on after reopening | Real Mac |
-| E10-REQ-02, 03, 04, 05 | Cover on, phone connects | Mac screens black with "In use from iPhone", no pointer; phone shows and controls the desktop | Real Mac and phone |
-| E10-REQ-06, 10 | Tap Disconnect on the phone | Mac locks at once; cover comes down after the lock | Real Mac and phone |
-| E10-REQ-07, 08, 10 | Turn off the phone's Wi-Fi (USB unplugged) | Countdown from 60 on the cover; Mac locks at 0 | Real Mac and phone |
-| E10-REQ-09 | Reconnect at about 30 s left | Countdown stops; "In use from iPhone" returns; no lock | Real Mac and phone |
+| E10-REQ-01, 33 | Script saves the Mac app's settings (`defaults export`), clears them, opens the app; turns the switch on, quits, reopens; then restores the saved settings | Accessibility reads the switch off at first and on after reopening | Scripted check on the Mac |
+| E10-REQ-02, 04 | Cover on, phone test connects | Every own Mac screen black within 2 s; text recognition reads "In use from iPhone" | Device check |
+| E10-REQ-02 | Connected with the cover off; script turns the switch on | Every own Mac screen black within 2 s | Device check |
+| E10-REQ-03 | Mirror mode, covered: script opens a window filled with a marker colour on the Mac's main screen; the phone test takes a screenshot | Phone screenshot contains the marker colour while the Mac screenshot is black | Device check |
+| E10-REQ-03 | Covered: run.py's existing touch, key and trackpad steps | The recording window (`DeviceCheck/probe.swift`) logs the same taps, keys and moves as with the cover off | Device check |
+| E10-REQ-05 | Covered: script moves the pointer onto the Mac's own screen; `screencapture -C` (which includes the pointer) | No pointer pixels on the black cover outside the text area | Device check |
+| E10-REQ-06, 10 | Phone test taps Disconnect | Lock state turns locked within 2 s; the cover window is gone after the lock | Device check |
+| E10-REQ-07, 08, 10 | Cable plugged in: script turns on the Mac app's test-only "ignore the cable" setting so the phone connects over Wi-Fi, then blocks the phone's address with a firewall rule (`pfctl`, run with sudo) so the connection drops silently; afterwards it removes the rule and turns the setting off | Text recognition reads "iPhone disconnected" and a number that falls by 1 between screenshots 1 s apart; locked 59 to 62 s after the drop; cover window gone after the lock | Device check |
+| E10-REQ-09 | As above (setting on, over Wi-Fi), then the script removes the rule at about 30 s left and the phone test reconnects; the setting goes off at the end | Text recognition reads "In use from iPhone" again; still unlocked 70 s after the drop | Device check |
 | E10-REQ-11 | Rule test: lock requested, no locked report for 5 s | Rules ask to take the cover down | `swift test` |
-| E10-REQ-12 | During the 60 s countdown, press a key on the Mac | Mac locks at once | Real Mac and phone |
-| E10-REQ-13 | Phone connected, press a key on the Mac; then type on the phone | Page shows the time of the Mac key press only | Real Mac and phone |
-| E10-REQ-14 | Trigger a macOS permission prompt while covered | Cover lifts for the prompt and returns after it closes | Real Mac |
-| E10-REQ-15 | Plug in or unplug an external display while covered | Every present screen of the Mac is black | Real Mac |
-| E10-REQ-16 | Turn the switch off while covered; then disconnect | Cover comes down; Mac does not lock | Real Mac and phone |
+| E10-REQ-12 | During the countdown, a separate script posts a key press through the system's hardware event path, with none of the marks the Mac app puts on phone input | Locked within 2 s | Device check |
+| E10-REQ-13 | Connected and covered: the script posts such a key press; then the phone test types on the phone | Accessibility reads the time of the script's key press on the page, within 2 s; the phone's typing leaves it unchanged | Device check |
+| E10-REQ-14 | Covered: script opens a real macOS administrator password prompt (`osascript` "with administrator privileges"), then ends that script so the prompt closes | Text recognition finds the prompt's text and the screen is not black while it is open; black again within 2 s after it closes | Device check |
+| E10-REQ-15 | Covered: a helper script adds a second screen through the same private display interface the app uses (`Host/CGVirtualDisplay.h`), then removes it | Every own screen present is black within 2 s of each change | Device check |
+| E10-REQ-16 | Covered: script turns the switch off; then the phone test taps Disconnect | Mac screens not black within 1 s; still unlocked 70 s later | Device check |
 | E10-REQ-17 | Rule test: no heartbeat for 15 s while covered | Rules ask to lock, then to take the cover down | `swift test` |
-| E10-REQ-17 | While covered, freeze the Mac app from Terminal with `kill -STOP` | Mac locks within about 16 s and the cover comes down | Real Mac and phone |
-| E10-REQ-18 | Quit the Mac app while covered | Mac locks | Real Mac |
+| E10-REQ-17 | Covered: script freezes the Mac app with `kill -STOP` | Locked within 16 s; cover window gone; the script then resumes the app with `kill -CONT` | Device check |
+| E10-REQ-18 | Covered: script quits the Mac app (`osascript` quit) | Locked within 5 s | Device check |
+| Risk | Covered: script force-quits the Mac app with `kill -9` | Within 20 s the Mac is locked or no cover window remains; never black and unlocked | Device check |
 | E10-REQ-07, 09, 12 | Rule tests for each timing and state change | Expected lock and cover actions | `swift test` |
 
-Verify: On the real Mac and iPhone Duo, turn Cover on and connect: the Mac's screens go black while the phone works normally; tap Disconnect and the Mac locks.
+What these checks do not prove, said plainly: a real finger on the Mac's keyboard (E10-REQ-12, 13) is replaced by a script's key press through the hardware event path; a real cable to an external display (E10-REQ-15) by a second screen added in software; the phone's Wi-Fi switch or a pulled cable (E10-REQ-07) by a firewall rule that drops a Wi-Fi connection the same silent way, with the cable left plugged in and ignored.
+
+Verify: The device check turns Cover on and connects the phone: every Mac screen measures black while the phone's screenshot shows the Mac picture; the phone test taps Disconnect and the Mac's session reads locked within 2 s.
 
 ## References
 
@@ -84,6 +101,10 @@ Verify: On the real Mac and iPhone Duo, turn Cover on and connect: the Mac's scr
 ## Notes
 
 - Decision (2026-12-05): The Screen & Privacy page and its look come from epic-mac-window; this story adds the switch and the "used at the Mac" time to it.
-- Assumption: UNVERIFIED that the phone picture keeps its pointer while the Mac's own pointer is hidden, and that the cover stays out of the phone's picture in Mirror mode; check both on the real Mac first, and stop to ask if either fails.
+- Assumption: UNVERIFIED that the phone picture keeps its pointer while the Mac's own pointer is hidden, and that the cover stays out of the phone's picture in Mirror mode. The device check's first steps measure both (phone screenshot over a marker window shows the pointer and no black); stop and ask if either fails.
+- Assumption: UNVERIFIED that key presses posted on the Mac reach the lock screen. The device check needs this to unlock the Mac between its lock steps, so its first scripted step locks the Mac, types the password from fnox and reads the session state; stop and ask if it stays locked. Story 2 relies on the same path.
+- Assumption: The Mac's login password is stored in fnox for the device check, never printed or logged; the build agent sets up the fnox entry, but the password value has to come from the Mac's owner once.
 - Decision (2026-12-05): Today the phone's Disconnect only closes the connection, so telling it from a lost connection needs a new message: it takes a new code (INV-1) and raises the protocol version if older builds break (INV-2).
-- Risk high: a wrong build leaves the Mac unlocked and on show, or stuck black. Extra check beyond the criteria: with the cover up, force-quit the Mac app from Activity Monitor and confirm the Mac ends up locked or visible, never black and unlocked.
+- Risk high: a wrong build leaves the Mac unlocked and on show, or stuck black. Extra check beyond the criteria: the "Risk" row above force-quits the Mac app with `kill -9` and measures that the Mac ends up locked or uncovered, never black and unlocked.
+- Decision (2026-12-05): No step of this story needs a person (hitl = false). Every check is a rule test or a scripted measurement in the device check, with the stand-ins named under Verification, per the initiative's 2026-12-05 Decision that no story needs a person.
+- Decision (2026-12-05): The USB cable stays plugged in for every device check; the lost-connection rows turn on the test-only "ignore the cable" setting so the connection runs over Wi-Fi, then turn it off. Applies the initiative's 2026-12-05 Decision on the cable (initiative-duobook-parity.md, Notes). UNVERIFIED that ignoring the cable on the Mac side alone is enough; the builder checks.

@@ -9,7 +9,7 @@ invariants: [INV-1, INV-2]
 context: [_bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/EXPERIENCE.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/DESIGN.md, _bmad-output/initiative-duobook-parity/tickets/epic-laptop-deck/ux-epic-laptop-deck/mockups/desktop-strip.png]
 after: [1]
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a switch that fails leaves the strip telling the truth. It uses story 1's desktop list, whose change reports move the pill. A person checks the switch on the real Mac, because the simulator cannot change Mac desktops.
+Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a switch that fails leaves the strip telling the truth. It uses story 1's desktop list, whose change reports move the pill. No person checks it: the simulator check proves the tap and the failed-switch rule against a stand-in Mac, and the device check proves the switch on the real Mac and iPhone, because the simulator cannot change Mac desktops.
 
 ## Requirements
 
@@ -34,19 +34,24 @@ Tapping a grey tile makes the Mac show that desktop on the phone's screen, and a
 - Binding invariants: `INV-1` (Wire compatibility: the desktop request is a new message code), `INV-2` (Version gate: no raise; see the epic's Notes).
 - Must not change: Control-Left and Control-Right pressed on the Mac's own keyboard keep working as before.
 - Must not change: the strip's display rules from story 1.
+- Must not change: the device check leaves the Mac's desktops, wallpapers and keyboard shortcuts as it found them.
 
 ## Verification
 
+Every check runs without a person. "Device check" means `DeviceCheck/run.py` on the real Mac and iPhone: `PhoneUITests` taps and reads the phone app while the script sets up the Mac and reads the Mac app's log. "Simulator check" means `PhoneSimTests` against the stand-in Mac, run by GitHub on every change.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E02-REQ-15 | 9 desktops, desktop 6 current; tap desktop 9 | Within 1 s the phone shows desktop 9; the pill reads "Desktop 9" and is in view | Real Mac and iPhone Duo |
-| E02-REQ-15 | Desktop 9 current; tap desktop 1 | The phone shows desktop 1 within 1 s | Real Mac and iPhone Duo |
-| E02-REQ-15 | A full-screen app current on the phone's screen; tap desktop 2 | The phone shows desktop 2; the pill reads "Desktop 2" | Real Mac and iPhone Duo |
-| E02-REQ-17 | Control-arrow desktop shortcuts turned off in System Settings; tap a grey tile | The pill stays on the desktop the Mac is showing | Real Mac and iPhone Duo |
+| E02-REQ-15 | The script sets 9 desktops on the phone's screen, each with its own plain-colour wallpaper, desktop 6 current; `PhoneUITests` taps `desktop-9` | The Mac app's log shows the request arrive and a list with desktop 9 current sent within 1 s; `desktop-9` reads "Desktop 9, current" and lies inside the strip; the screenshot of the Mac picture on the phone shows desktop 9's wallpaper colour | Device check |
+| E02-REQ-15 | Desktop 9 current; tap `desktop-1` | The same three readings for desktop 1, within 1 s by the Mac's log | Device check |
+| E02-REQ-15 | The script makes a TextEdit window full screen on the phone's screen; tap `desktop-2` | `desktop-2` reads "Desktop 2, current"; the phone's picture shows desktop 2's wallpaper colour | Device check |
+| E02-REQ-17 | Stand-in Mac ignores the request for desktop 3 and keeps reporting desktop 2 current | `desktop-2` stays "current"; `desktop-3` stays plain | Simulator check |
+| E02-REQ-17 (real Mac) | The script turns off the Control-arrow desktop shortcuts, taps a grey tile, then turns them back on | The current label stays on the desktop the Mac's log reports. UNVERIFIED that the setting takes effect without logging out; if it does not, the step reports SKIP and the simulator row above stands alone | Device check |
 | E02-REQ-16, E02-REQ-19 | Simulator check taps `desktop-3`, then the pill | Stand-in Mac records one request for desktop 3, then none | Simulator check on GitHub |
+| Control-arrow on the Mac kept | After the taps, the script presses Control-Right on the Mac | The current label moves one desktop right | Device check |
 | INV-1 | New desktop-request message | SidecarKit tests encode and decode it; existing codes unchanged | `swift test` |
 
-Verify: With 9 desktops, the user taps desktop 9 in the strip; within a second the phone shows desktop 9 and the pill reads "Desktop 9".
+Verify: The device check sets 9 desktops by script and taps desktop 9 in the strip; within 1 s the Mac's log shows the switch, the strip reads "Desktop 9, current", and the phone's picture shows desktop 9's wallpaper colour.
 
 ## References
 
@@ -62,3 +67,5 @@ Verify: With 9 desktops, the user taps desktop 9 in the strip; within a second t
 - Assumption: UNVERIFIED that Control-Left and Control-Right switch the desktop of the screen the pointer is on (epic Notes).
 - Assumption: UNVERIFIED that full-screen app spaces count as steps for Control-Left and Control-Right; DuoBook's rebuilt step count includes them, but its switching code is empty in the rebuild.
 - Assumption: A tile tap neither uses nor clears a latched ⌘, ⌥, ⌃ or ⇧ on the phone, as the extra keys do (EXPERIENCE.md, Every deck button).
+- Decision (2026-12-05): No person checks this story; hitl is false and every check above is automated (initiative Notes, Decision 2026-12-05 "No story needs a person"). The wallpaper colour on the phone's screenshot stands in for a person seeing which desktop the phone shows.
+- Assumption: The device check's terminal already has the Accessibility permission the existing typing steps need; the scripted key presses and settings changes need it too.

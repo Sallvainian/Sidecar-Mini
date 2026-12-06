@@ -9,7 +9,7 @@ invariants: []
 context: [project.yml, Host/HostApp.swift, _bmad-output/initiative-duobook-parity/tickets/epic-mac-window/epic-mac-window.md]
 after: [1, epic-mac-window]
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -17,7 +17,7 @@ risk: medium
 
 ## Description
 
-Story 1's release build also publishes a signed update feed, and the Mac app finds, checks and installs a newer release from the Check for Updates button on epic-mac-window's General page and from a daily check that never asks first. A person creates the update-signing key, then installs one release and updates it to the next on the Mac.
+Story 1's release build also publishes a signed update feed, and the Mac app finds, checks and installs a newer release from the Check for Updates button on epic-mac-window's General page and from a daily check that never asks first. The build agent creates the update-signing key with fnox and gh, and a script on the Mac installs one release, updates it to the next and checks the phone still works.
 
 ## Requirements
 
@@ -47,16 +47,16 @@ Story 1's release build also publishes a signed update feed, and the Mac app fin
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E12-REQ-13, E12-REQ-14 | A release is published | The feed at its fixed address names that version and a ZIP that downloads; the run passes | Opening the address; GitHub Actions page |
-| E12-REQ-14 | A feed naming the wrong version | The release build run fails | GitHub Actions page |
-| E12-REQ-15, E12-REQ-18 | Release N installed, N+1 published, user clicks Check for Updates and accepts | The app offers N+1, installs it and reopens showing N+1 | General page, About version |
-| E12-REQ-16 | Newest release installed, user clicks the button | The app says it is up to date | Mac screen |
-| E12-REQ-17 | Wi-Fi off, user clicks the button | The app says the check failed; a phone on USB stays connected | Mac screen and phone |
-| E12-REQ-19 | A feed entry whose signature does not match its ZIP | The app refuses to install it | Mac screen, in a test |
-| E12-REQ-20 | After the update to N+1 | The phone shows the Mac screen and moves the pointer; macOS asks for nothing | Phone and Mac screens |
-| E12-REQ-22, E12-REQ-23, E12-REQ-24 | Fresh install of N, opened twice, left running a day after N+1 appears | No question about automatic checks; N+1 is offered without a click | Mac screen |
+| E12-REQ-13, E12-REQ-14 | A release is published | The feed at its fixed address names the version gh release view reports and a ZIP that downloads; the release build run passed | Scripted check: curl the feed and the ZIP; gh run view |
+| E12-REQ-14 | The release build's feed check, run on the Mac against a feed naming the wrong version | It exits failed | Scripted check on the Mac. Stand-in: it runs the check's own logic; no real release is broken |
+| E12-REQ-15, E12-REQ-18 | Release N copied from its DMG into Applications by the logged-in user, N+1 published; the script clicks Check for Updates on the General page, then the install button | The app offers N+1, installs it and reopens; the installed app's CFBundleShortVersionString reads N+1 and a new process of it is running | Scripted check on the Mac: clicks and reads the app's windows through macOS accessibility (osascript), PlistBuddy, pgrep |
+| E12-REQ-16 | Newest release installed; the script clicks the button | The window's text says the app is up to date | Scripted check on the Mac: osascript reads the window |
+| E12-REQ-17 | A copy of the app whose feed address points at a port on the Mac where nothing answers; phone connected over the cable ("ignore the cable" setting off); the script clicks the button | The window's text says the check failed; the device check's still-streaming phase then passes | Scripted check plus device check. Stand-in for turning Wi-Fi off, which would also cut the phone and the build agent's own connection |
+| E12-REQ-19 | A copy of the app whose feed is served from the Mac itself and names N+1's ZIP with a signature that does not match it; the script clicks the button and accepts | The app shows an install error and the installed version still reads N | Scripted check on the Mac: local web server, osascript, PlistBuddy |
+| E12-REQ-20 | Right after the update to N+1, with no click anywhere; cable plugged in, the script turns on the Mac app's "ignore the cable" setting for the Wi-Fi steps and turns it off afterwards | python3 DeviceCheck/run.py passes steps 2, 7, 8, 10, 11 and 16 with no step skipped; with the setting off, the Mac log names a USB connection and the still-streaming phase passes | Device check on the real Mac and iPhone. Stand-in for "macOS asks for nothing": capture and pointer movement only work unattended when both permissions carried over |
+| E12-REQ-22, E12-REQ-23, E12-REQ-24 | Fresh install of N (its saved settings deleted with defaults delete), opened, quit and opened again; then, with N+1 published, the saved last-check time set 25 hours back with defaults write and the app opened a third time | No window about automatic checks after the first or second launch; the built Info.plist turns automatic checks on every 86400 seconds; within five minutes of the third launch N+1 is offered with no click | Scripted check on the Mac: osascript lists the app's windows; PlistBuddy. Stand-in: moving the last-check time back stands in for a day passing |
 
-Verify: With release N installed and Screen Recording allowed, the user merges release N+1, clicks Check for Updates, installs it, and the app reopens at N+1 still sharing its screen and moving the pointer from the phone; clicking again says it is up to date.
+Verify: With release N installed and its Screen Recording allowed, the build agent merges release N+1 with gh; a script clicks Check for Updates through macOS accessibility, accepts the offer, and finds N+1 installed and running; python3 DeviceCheck/run.py then passes its Wi-Fi steps with none skipped while the Mac app ignores the cable, and the picture comes back over the cable with the setting off; clicking the button again shows the app is up to date.
 
 ## References
 
@@ -67,7 +67,10 @@ Verify: With release N installed and Screen Recording allowed, the user merges r
 
 ## Notes
 
-- Person's steps: create the update-signing key pair, keep the private half in fnox and the repo's secrets; install release N; merge release N+1; update and check the phone.
+- Decision (2026-12-05): No step needs a person; hitl false, checks automated as above (initiative Notes, Decision "No story needs a person").
+- Build agent's one-time setup: create the update-signing key pair, keep the private half in fnox and set it as a repo secret with gh secret set; the app carries the public half. The agent merges release N+1's pull request with gh and publishes it as a real public release; nothing waits on the user (initiative Notes, user).
+- Script preconditions: the terminal that runs the scripted checks and the device check has the Accessibility permission (clicking the button and the device check's typing steps both need it); the phone is unlocked on the Mac's Wi-Fi with the cable plugged in; Wi-Fi steps run with the Mac app's test-only "ignore the cable" setting on (added by story 1 or an earlier story) and turn it off afterwards (initiative Notes).
+- Assumption: Release N is installed by the logged-in user, so installing N+1 asks for no administrator password.
 - Assumption: A daily check that finds nothing newer or cannot reach the feed shows the user nothing (epic Notes).
 - Assumption: An update found by the daily check is offered, not installed without the user (epic Notes).
 - Assumption: UNVERIFIED that macOS asks for Screen Recording once more when moving from a copy built in Xcode to a released copy; this story's check goes from one release to the next (epic Notes).

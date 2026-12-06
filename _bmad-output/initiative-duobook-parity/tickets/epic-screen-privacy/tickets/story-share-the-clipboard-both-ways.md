@@ -8,7 +8,7 @@ invariants: [INV-1, INV-2]
 context: [Host/HostController.swift, Phone/PhoneApp.swift, SidecarKit/Sources/SidecarKit/Wire.swift, PhoneSimTests/SimulatorCheckUITests.swift, PhoneSimTests/StandInMac.swift, _bmad-output/initiative-duobook-parity/local/screen-privacy-findings.md]
 after: [1, '8.1', epic-mac-window]
 refined: true
-hitl: true
+hitl: false
 risk: medium
 ---
 
@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-With Share clipboard on, text copied on the Mac arrives on the phone, and text copied on the phone goes to the Mac when the user returns to the phone app. It uses the clipboard message that epic-more-menu's story 1 adds, and follows story 1 (Cover) because both change the same message handling; a person checks it on the real Mac and iPhone Duo and answers iOS's paste prompt.
+With Share clipboard on, text copied on the Mac arrives on the phone, and text copied on the phone goes to the Mac when the user returns to the phone app. It uses the clipboard message that epic-more-menu's story 1 adds, and follows story 1 (Cover) because both change the same message handling; no step needs a person: the device check on the real Mac and iPhone Duo sets and reads both clipboards with scripts and answers iOS's paste prompt itself.
 
 ## Requirements
 
@@ -48,24 +48,34 @@ With Share clipboard on, text copied on the Mac arrives on the phone, and text c
 
 ## Verification
 
+How the device check measures, used in the rows below. `DeviceCheck/run.py` drives the phone through new `PhoneUITests` steps while scripts on the Mac measure:
+
+- **Mac clipboard:** set with `pbcopy` (or a small Swift script for images and marked text) and read with `pbpaste`; whether the Mac app rewrote it is read from the clipboard's change count (`NSPasteboard` `changeCount`) before and after.
+- **Phone clipboard, read:** the phone test opens Notes, pastes into a new note from the edit menu and reads the note's text, then deletes the note.
+- **Phone clipboard, written:** the phone test puts the text on the phone's general clipboard itself, the same clipboard a copy in Notes fills.
+- **iOS's paste prompt:** the phone test watches for the system alert and taps Allow or Don't Allow; "no prompt" means no such alert within 3 s. Before these steps the phone test opens the Settings app and confirms Sidecar Mini's "Paste from Other Apps" still reads Ask, since Allow would hide the prompt.
+- **Switch and tip line:** read and changed through macOS's Accessibility interface on the Screen & Privacy page.
+
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E10-REQ-25, 33 | First launch; turn off, quit, reopen | On at first; off after reopening | Real Mac |
-| E10-REQ-26 | Copy "hello from Mac" on the Mac | Pasting in Notes on the phone gives that text | Real Mac and phone |
-| E10-REQ-27 | Copy "hello from phone" in Notes, return to Sidecar Mini, allow the prompt | Pasting on the Mac gives that text | Real Mac and phone |
-| E10-REQ-35 | Return to Sidecar Mini without copying anything new | No paste prompt appears | Real phone |
-| E10-REQ-26, 31 | Copy on the Mac, then return to Sidecar Mini on the phone | No paste prompt; the Mac's clipboard is not rewritten | Real Mac and phone |
-| E10-REQ-27 | Copy on the phone, return, tap Don't Allow | Mac clipboard unchanged | Real Mac and phone |
-| E10-REQ-28 | Copy an image on the Mac | Phone clipboard unchanged | Real Mac and phone |
-| E10-REQ-29 | Copy a password from a password manager on the Mac | Phone clipboard unchanged | Real Mac and phone |
+| E10-REQ-25, 33 | Script saves the Mac app's settings (`defaults export`), clears them, opens the app; turns the switch off, quits, reopens; then restores the saved settings | Accessibility reads the switch on at first and off after reopening | Scripted check on the Mac |
+| E10-REQ-26 | Connected: script copies "hello from Mac" with `pbcopy` | The note the phone test pastes reads "hello from Mac" | Device check |
+| E10-REQ-27 | Phone test puts "hello from phone" on the phone's clipboard, reopens Sidecar Mini, taps Allow on the paste prompt | `pbpaste` on the Mac returns "hello from phone" within 3 s | Device check |
+| E10-REQ-35 | Phone test leaves and reopens Sidecar Mini without changing the clipboard | No paste prompt within 3 s | Device check |
+| E10-REQ-26, 31 | Script copies on the Mac; the phone test then leaves and reopens Sidecar Mini | No paste prompt; the Mac clipboard's change count is the same before and after | Device check |
+| E10-REQ-27 | Phone test changes the phone's clipboard, reopens Sidecar Mini, taps Don't Allow | `pbpaste` on the Mac still returns the earlier text | Device check |
+| E10-REQ-28 | Script puts an image (PNG) on the Mac clipboard | The pasted note still reads the earlier text | Device check |
+| E10-REQ-29 | Script puts text on the Mac clipboard together with the "concealed" mark password managers add (`org.nspasteboard.ConcealedType`) | The pasted note still reads the earlier text | Device check |
 | E10-REQ-29, 30, 31 | Rule tests: secret mark, 1,000,001 bytes, text just received | Nothing sent | `swift test` |
-| E10-REQ-32 | Switch off, copy on the Mac; then use the "…" menu's Paste | Nothing crosses on its own; Paste still sends | Real Mac and phone |
-| E10-REQ-26 | If iOS blocks background clipboard writes: copy on the Mac while the phone app is in the background, then open it | Pasting in Notes gives the Mac text | Real Mac and phone |
+| E10-REQ-32 | Script turns the switch off and copies on the Mac; the phone test changes its clipboard and reopens Sidecar Mini; then uses the "…" menu's Paste | Pasted note keeps the earlier text and no paste prompt appears (the phone was told); after the menu's Paste, `pbpaste` returns the phone's text | Device check |
+| E10-REQ-26 | Phone test sends Sidecar Mini to the background (Home); script copies on the Mac; the phone test pastes in Notes, then reopens Sidecar Mini and pastes again | The first note shows whether background writes work (Mac text) or not (earlier text); the second note reads the Mac text either way | Device check |
 | E10-REQ-36 | Rule test: automatic phone clipboard text arrives with the switch off | Mac clipboard unchanged | `swift test` |
-| E10-REQ-37 | Open the Screen & Privacy page | One line under Share clipboard explains "Paste from Other Apps: Allow" | Real Mac |
+| E10-REQ-37 | Script opens the Screen & Privacy page | Accessibility reads one line under Share clipboard containing "Paste from Other Apps" | Scripted check on the Mac |
 | E10-REQ-34 | Stand-in Mac sends clipboard text | Phone clipboard holds the text | GitHub simulator check |
 
-Verify: Copy a sentence on the Mac and paste it in Notes on the phone; copy one in Notes, return to Sidecar Mini, allow the prompt, and paste it on the Mac.
+What these checks do not prove, said plainly: a real password manager (E10-REQ-29) is replaced by text carrying the same concealed mark such apps add; a copy made by a finger in Notes (E10-REQ-27) by the phone test writing the same clipboard.
+
+Verify: The device check copies a sentence on the Mac with `pbcopy` and the phone test reads it back from a note it pastes into; the phone test puts a sentence on the phone's clipboard, reopens Sidecar Mini, allows the prompt, and `pbpaste` on the Mac returns it.
 
 ## References
 
@@ -78,5 +88,7 @@ Verify: Copy a sentence on the Mac and paste it in Notes on the phone; copy one 
 - Decision (2026-12-05): When and how phone copies go, and the "Paste from Other Apps" setting that stops iOS's prompt, are in the epic's Notes.
 - Decision (2026-12-05): A small new Mac-to-phone message carries the switch's state, with a new code (INV-1) and no protocol version raise; older phones are covered by E10-REQ-36.
 - Assumption: The Mac can tell the phone's automatic sends from a "…" menu Paste on the shared clipboard message, so E10-REQ-36 never blocks the menu's Paste; if it cannot, stop and ask.
-- Assumption: UNVERIFIED that the phone app can write its clipboard while in the background (E10-REQ-26); check on the real phone first, and use the approved fallback if it cannot.
+- Assumption: UNVERIFIED that the phone app can write its clipboard while in the background (E10-REQ-26); the device check's background row measures it, and the build uses the approved fallback if it cannot.
 - Risk medium: a wrong build could leak copied text the user meant to keep on one device, but the switch and the secret filter limit it.
+- Assumption: The device check leaves Sidecar Mini's "Paste from Other Apps" setting at its default, Ask, and checks it in the Settings app first; the paste-prompt rows cannot tell anything apart under Allow.
+- Decision (2026-12-05): No step of this story needs a person (hitl = false). The clipboards are set and read by scripts and the phone test answers iOS's paste prompt, with the stand-ins named under Verification, per the initiative's 2026-12-05 Decision that no story needs a person.

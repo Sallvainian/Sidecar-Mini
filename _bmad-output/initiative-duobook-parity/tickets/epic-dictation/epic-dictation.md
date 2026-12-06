@@ -72,13 +72,13 @@ How DuoBook joins phrases and keeps its history is in local/duobook-findings.md,
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Dictate into the Mac: tap to listen, words bubble, phrase-by-phrase typing with exact characters, tap or silence to stop, phone's language, permission help, new text message; the user speaks into the real phone | E07-REQ-01, E07-REQ-02, E07-REQ-03, E07-REQ-04, E07-REQ-05, E07-REQ-06, E07-REQ-12, E07-REQ-13, E07-REQ-14, E07-REQ-15, E07-REQ-16, E07-REQ-17, E07-REQ-18, E07-REQ-19, E07-REQ-20, E07-REQ-25, E07-REQ-26, E07-REQ-27, E07-REQ-28 | INV-1, INV-2, INV-3 | — |
+| **S1** | Dictate into the Mac: tap to listen, words bubble, phrase-by-phrase typing with exact characters, tap or silence to stop, phone's language, permission help, new text message; the device check proves it on the real Mac and iPhone, the Mac's voice standing in for the user's | E07-REQ-01, E07-REQ-02, E07-REQ-03, E07-REQ-04, E07-REQ-05, E07-REQ-06, E07-REQ-12, E07-REQ-13, E07-REQ-14, E07-REQ-15, E07-REQ-16, E07-REQ-17, E07-REQ-18, E07-REQ-19, E07-REQ-20, E07-REQ-25, E07-REQ-26, E07-REQ-27, E07-REQ-28 | INV-1, INV-2, INV-3 | — |
 | **S2** | Dictation history: kept on the phone, opened by long press, resend, swipe to delete, Clear All with confirmation | E07-REQ-07, E07-REQ-08, E07-REQ-09, E07-REQ-10, E07-REQ-11, E07-REQ-15, E07-REQ-21, E07-REQ-22, E07-REQ-23, E07-REQ-24 | INV-1 | — |
 
 ## Done when
 
-- A spoken sentence appears in the focused Mac text field.
-- Punctuation, capitals and non-English letters arrive as spoken.
+- In the device check, a sentence the Mac speaks to the real iPhone Duo arrives as typed text on the Mac (the Mac's voice stands in for the user's).
+- In the device check, fixed text with punctuation, capitals, accented and Japanese letters arrives exactly on the Mac under a non-US keyboard layout; which punctuation Apple's recogniser hears in speech is not tested.
 - Tapping the Microphone button again, or 3 s of silence, stops listening and types what was left.
 - A long press on the Microphone button opens the history, which resends, deletes one entry, and clears all after a confirmation.
 - Denied microphone or speech permission shows how to allow it.
@@ -123,3 +123,5 @@ How DuoBook joins phrases and keeps its history is in local/duobook-findings.md,
 - Decision (2026-12-05): Each history entry keeps the date it was dictated, as DuoBook's does (confirmed).
 - Decision (2026-12-05): No mockup for the words bubble or the history list; the builder follows DESIGN.md and standard iOS style (confirmed).
 - Decision (2026-12-05): Both stories approved (coordinator for the user).
+- Decision (2026-12-05): No story needs a person (initiative Notes, Decision "No story needs a person"). Story 1 is now hitl = false: its spoken check runs in the device check with the Mac's `say` voice as a stand-in for the user's, exact characters go through the stand-in recogniser on the real phone with the Mac on a French layout, and the language rule is checked by what the app asks Apple's recogniser for. Story 2's Verify line runs in the simulator check, its resend also in the device check. Nothing in this epic waited on a typing verdict.
+- Decision (2026-12-05): Story 1's typed-text device check runs twice with the cable plugged in, once over the cable and once over Wi-Fi with the Mac app's test-only "ignore the cable" setting on, so "Dictation works over USB and Wi-Fi" is checked (initiative Notes, Decision on the cable staying plugged in; coordinator).
