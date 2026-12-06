@@ -18,9 +18,10 @@ enum FoldHelper {
     /// The same number as `DEFAULT_PORT` in fold-helper.py.
     static let port: UInt16 = 52031
 
-    /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled.
+    /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled. The
+    /// helper may ask AXe twice, waiting up to 15 s each time, hence the longer wait.
     static func setHinge(_ angle: String) throws {
-        try ask("hinge \(angle)")
+        try ask("hinge \(angle)", timeout: 90)
     }
 
     static func setHinge(_ degrees: Double) throws {

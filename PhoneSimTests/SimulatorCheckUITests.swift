@@ -380,7 +380,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-26, -27, -30, -31. More raises the panel over the deck with the picture still in
     /// view: three pictures, A marked, all three selectable. Done, a swipe down and a tap on the
     /// picture close it, and that tap sends no click. "Connection and screen" opens today's controls.
-    func testTheMorePanel() {
+    func testTheMorePanel() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         chooseLaptopLayout("On")
         XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
@@ -464,6 +468,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// on Extra keys shows them in the desktops' room, in order, and turns the button on; a
     /// second tap hides them.
     func testExtraKeysOpenInTheDesktopSpaceAndClose() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         chooseLaptopLayout("On")
         let extra = element("deck-extra")
@@ -517,7 +525,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-14, -20. With ⌘ latched, each of the six keys reaches the Mac with its own
     /// modifiers and nothing else, and ⌘ is still latched for the next letter. Held for a
     /// second, Undo repeats and Copy arrives once.
-    func testEachExtraKeySendsItsOwnShortcutAndKeepsALatch() {
+    func testEachExtraKeySendsItsOwnShortcutAndKeepsALatch() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         chooseLaptopLayout("On")
         openExtraKeys()
@@ -568,7 +580,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-19, -21, -22. The six keys stay through a typed letter, the trackpad, hiding and
     /// showing the keyboard, and the deck going away and coming back. After the app restarts
     /// they are hidden again.
-    func testExtraKeysStayOpenUntilTheAppRestarts() {
+    func testExtraKeysStayOpenUntilTheAppRestarts() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         chooseLaptopLayout("On")
         openExtraKeys()
@@ -1517,7 +1533,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// labels as in A, and each one's element is its 44 × 44 touch area. tab goes down with a
     /// latched ⌘ and uses the latch up; esc goes down at the touch and repeats while held; Emoji
     /// sends control-command-space when the finger lifts.
-    func testLayoutCIconsCarryTheSameNamesAndEscTabEmojiWork() {
+    func testLayoutCIconsCarryTheSameNamesAndEscTabEmojiWork() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen, the posture this test measures; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
         connect()
         showLayoutC()
         let a = element("key-a")

@@ -12,7 +12,7 @@ address, which the simulator shares, and runs one AXe command for each line the 
 Lines it understands, and what it runs:
 
     ping                         nothing
-    hinge <closed|open|0-180>    axe hinge set <angle> --udid <UDID> --verbose
+    hinge <closed|open|0-180>    axe hinge set <angle> --timeout 15 --udid <UDID> --verbose
     rotate <left|right>          axe rotate <direction> --udid <UDID> --verbose
     displays                     axe displays --udid <UDID> --verbose
     tap <x> <y>                  axe tap -x <x> -y <y> --udid <UDID> --verbose
@@ -52,7 +52,9 @@ def one_line(text):
 def axe_arguments(words):
     """The AXe arguments for one request, or None when the request is not one we know."""
     if len(words) == 2 and words[0] == "hinge" and re.fullmatch(r"closed|open|\d{1,3}(\.\d+)?", words[1]):
-        return ["hinge", "set", words[1]]
+        # AXe waits 8 s by default for the hinge to reach the angle; opening from closed on
+        # GitHub's runner can take longer (2026-12-06), so wait its longest, 15 s.
+        return ["hinge", "set", words[1], "--timeout", "15"]
     if len(words) == 2 and words[0] == "rotate" and words[1] in ("left", "right"):
         return ["rotate", words[1]]
     if words == ["displays"]:
@@ -68,6 +70,12 @@ def axe_arguments(words):
     if len(words) == 5 and words[0] == "two-finger-tap" and numbers:
         return ["gesture", "two-finger-tap", "-x", words[1], "-y", words[2], "--x2", words[3], "--y2", words[4]]
     return None
+
+
+def quarantine_file(message):
+    """The file AXe names when it blocks input after a move it could not confirm, if it exists."""
+    found = re.search(r"delete (/\S*/axe-hid-\d+/[^/\s]+\.quarantine\.json)", message)
+    return found.group(1) if found and os.path.isfile(found.group(1)) else None
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -92,6 +100,14 @@ class Handler(socketserver.StreamRequestHandler):
             command = [self.server.axe] + arguments + ["--udid", self.server.udid, "--verbose"]
         try:
             done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+            # A hinge move that runs out of time makes AXe refuse all later input until the file
+            # it names is deleted, so one slow move would fail every later test that folds. Delete
+            # it and ask once more; when the first move did arrive, the second returns at once.
+            blocked = quarantine_file(done.stderr + done.stdout) if done.returncode != 0 and words[0] == "hinge" else None
+            if blocked:
+                print(f"{line!r} -> deleting {blocked} and asking once more: {one_line(done.stderr or done.stdout)[:200]}", flush=True)
+                os.remove(blocked)
+                done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
         except FileNotFoundError:
             return f"error {self.server.axe} is not installed (brew install cameroncooke/axe/axe)"
         except subprocess.TimeoutExpired:
