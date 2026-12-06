@@ -35,6 +35,19 @@ asked again only when the simulator still reports the orientation it had before 
 a swipe or a picture is asked once. Each line of the helper's log starts with how long the
 request took.
 
+AXe has also moved the hinge and then failed on its own read of the screens ("The simulator
+reported an inconsistent screen layout", every fold of GitHub run 47631138953), and asking for
+the same angle again, which moves nothing, failed the same way each time. Why AXe finds the
+layout inconsistent is not known: its message does not say what it read. So after a fold AXe
+reports as failed, the helper looks before it asks again. When AXe reads the hinge at the angle
+asked for and can read the screens, the fold is done. When the hinge is there and the screens
+stay unreadable, the helper first moves the hinge away, to the other end, so that the next try is
+a real move: AXe's own advice for a display report that stays wrong is to open and close the
+hinge once. During a fold the log also keeps what AXe printed before an error and what the
+simulator itself reports about its screens (xcrun devicectl, and simctl io enumerate), and it
+keeps anything AXe says beside a reply that worked: a picture still comes out when AXe could not
+read the screens, with only a warning.
+
 The screenshots are the record of how the laptop deck looked: a picture taken by the test itself
 comes out black on the iPhone Duo simulator. They go to the folder given with --screenshots.
 """
@@ -55,6 +68,9 @@ DEFAULT_PORT = 52031  # FoldHelper.swift uses the same number.
 # here, as the 30 s until 2026-12-06, can stop an AXe that is still at work on a slow computer.
 AXE_WAIT = 70
 TRIES = 3  # How often a fold or a read of the screens is asked. FoldHelper.swift waits for all of them.
+FOLD_WAIT = 300  # Seconds one fold may take with every look and second try. FoldHelper.swift waits longer.
+SETTLE_WAIT = 15  # Seconds the screens get to become readable once the hinge is at its angle.
+REPORTS = 6  # How many times the simulator's own report of its screens goes in the log.
 
 
 def one_line(text):
@@ -118,30 +134,114 @@ def unblock(message, udid):
     return deleted
 
 
+def simulator_report(udid, wait):
+    """What the simulator itself reports about its screens, each answer on one line, for the log."""
+    lines = []
+    for command in (["xcrun", "devicectl", "device", "info", "displays", "--device", udid, "--timeout", "10",
+                     "--json-output", "-"],
+                    ["xcrun", "simctl", "io", udid, "enumerate"]):
+        try:
+            done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=wait)
+            lines.append(f"{command[1]}: {one_line(done.stdout or done.stderr)[:2500]}")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            lines.append(f"{command[1]} gave nothing: {error}")
+    return lines
+
+
 class Axe:
     """Runs AXe on one simulator and answers the requests of the tests."""
 
     def __init__(self, program, udid, screenshots):
         self.program, self.udid, self.screenshots = program, udid, screenshots
+        self.until = None  # During a fold: when it must be done.
+        self.reports = 0
 
-    def run(self, arguments, label):
+    def left(self):
+        """Seconds the fold being answered still has."""
+        return self.until - time.monotonic()
+
+    def run(self, arguments, label, report=False):
         """One AXe command. Returns whether it worked and what AXe printed, or why it did not.
 
         After a failure AXe may be blocking input, so its block is removed before returning.
+        With `report`, a failure during a fold also logs what the simulator reports of its screens.
         """
         started = time.monotonic()
+        wait = AXE_WAIT if self.until is None else max(1, min(AXE_WAIT, self.left()))
         try:
             done = subprocess.run([self.program] + arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  text=True, timeout=AXE_WAIT)
+                                  text=True, timeout=wait)
         except subprocess.TimeoutExpired:
             done = None
         if done is not None and done.returncode == 0:
+            if done.stderr.strip():
+                print(f"    {label!r} worked, and AXe also said: {one_line(done.stderr)[:400]}", flush=True)
             return True, done.stdout
         said = (done.stderr or done.stdout or f"AXe exited with {done.returncode}") if done else None
         deleted = unblock(said, self.udid)
         print(f"[{time.monotonic() - started:.1f} s] {label!r}: AXe failed: {one_line(said or 'no answer')[:300]}"
               + (f"; deleted {', '.join(deleted)}" if deleted else ""), flush=True)
-        return False, said or f"AXe did not answer within {AXE_WAIT} s"
+        if self.until is not None and done is not None:
+            if done.stderr and done.stdout.strip():
+                print(f"    before that AXe printed: {one_line(done.stdout)[:1500]}", flush=True)
+            if report and self.reports < REPORTS and self.left() > 40:
+                self.reports += 1
+                for line in simulator_report(self.udid, 10):
+                    print(f"    the simulator reports, {line}", flush=True)
+        return False, said or f"AXe did not answer within {wait:.0f} s"
+
+    def hinge_degrees(self):
+        """The angle AXe drives the hinge to, as the simulator has it now, or None when AXe cannot say."""
+        worked, text = self.run(["hinge", "read", "--udid", self.udid, "--verbose"], "hinge read, after a fold")
+        try:
+            return float(json.loads(text)["hinge"]["readback"]["sample"]["mechanicalDegrees"]) if worked else None
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    def screens(self):
+        """What AXe reads of the screens, asked once a second for up to SETTLE_WAIT seconds, or None."""
+        deadline = min(time.monotonic() + SETTLE_WAIT, self.until)
+        while True:
+            worked, text = self.run(["displays", "--udid", self.udid, "--verbose"], "displays, after a fold")
+            if worked:
+                return text
+            if time.monotonic() + 1 >= deadline:
+                return None
+            time.sleep(1)
+
+    def fold(self, arguments, label, degrees):
+        """A fold to an angle. Asking twice cannot do harm, so AXe is asked up to three times; but
+        first the helper looks whether the fold AXe reported as failed did happen. AXe compares
+        the angle within half a degree, so this does too."""
+        self.until = time.monotonic() + FOLD_WAIT
+        try:
+            worked, text = False, "the fold ran out of time"
+            for attempt in range(TRIES):
+                if self.left() <= 0:
+                    break
+                # The simulator's own report is logged for these failures only, so that some of
+                # the six are left for a try that follows a real move.
+                worked, text = self.run(arguments, label, report=True)
+                if worked:
+                    break
+                now = self.hinge_degrees()
+                if now is None or abs(now - degrees) > 0.5:
+                    continue  # The hinge is elsewhere, or AXe cannot say: ask for the move again.
+                screens = self.screens()
+                if screens is not None:
+                    return True, json.dumps({"hingeAt": degrees, "afterAXeSaid": one_line(text)[:200],
+                                             "screens": one_line(screens)[:600]})
+                if attempt + 1 < TRIES and self.left() > 0:
+                    # The hinge is there and the screens stay unreadable. The same angle again
+                    # would move nothing, so go to the other end first, without AXe's read of the
+                    # screens (--no-wait), and let the next try be a real move.
+                    away = "closed" if degrees >= 90 else "open"
+                    self.run(["hinge", "set", away, "--timeout", "15", "--no-wait", "--udid", self.udid, "--verbose"],
+                             f"hinge {away}, away and back")
+                    time.sleep(2)
+            return worked, text
+        finally:
+            self.until = None
 
     def orientation(self):
         """How the screen in use is turned ("rot0", "rot90", ...), or None when AXe cannot say."""
@@ -183,10 +283,12 @@ class Axe:
         try:
             if words[0] == "rotate":
                 worked, text = self.rotate(arguments, line)
+            elif words[0] == "hinge":
+                worked, text = self.fold(arguments, line, float({"closed": 0, "open": 180}.get(words[1], words[1])))
             else:
-                # A fold to an angle and a read of the screens can be asked again without harm;
-                # a tap or a swipe cannot, the first may have landed.
-                tries = TRIES if words[0] in ("hinge", "displays") else 1
+                # A read of the screens can be asked again without harm; a tap or a swipe cannot,
+                # the first may have landed.
+                tries = TRIES if words[0] == "displays" else 1
                 for _ in range(tries):
                     worked, text = self.run(arguments, line)
                     if worked:

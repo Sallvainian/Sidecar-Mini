@@ -19,10 +19,11 @@ enum FoldHelper {
     static let port: UInt16 = 52031
 
     /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled. The
-    /// helper asks AXe up to three times, 70 s each (`TRIES` and `AXE_WAIT` in fold-helper.py),
-    /// hence the longer wait.
+    /// helper asks AXe up to three times and looks at the hinge and the screens after a try AXe
+    /// reports as failed, for 300 s in all (`FOLD_WAIT` in fold-helper.py) and a little more
+    /// for what it writes in its log, hence the longer wait.
     static func setHinge(_ angle: String) throws {
-        try ask("hinge \(angle)", timeout: 240)
+        try ask("hinge \(angle)", timeout: 360)
     }
 
     static func setHinge(_ degrees: Double) throws {

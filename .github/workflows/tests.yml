@@ -71,8 +71,8 @@ jobs:
     # 90 minutes. Measured on run 47619295917 (2026-12-06, all 28 tests): 16 minutes before the
     # first test starts and 19 for the tests, with 11 of them stopping at their first step. The
     # 17 that ran to the end took 52 seconds each on average and the ones that fold take longer,
-    # so a run in which all 28 run to the end is expected to take about 50 minutes. A move the
-    # fold helper has to ask AXe for again adds up to a minute and a half each time.
+    # so a run in which all 28 run to the end is expected to take about 50 minutes. A fold the
+    # helper has to check or ask AXe for again adds up to five minutes, usually well under one.
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
@@ -158,7 +158,7 @@ jobs:
       - name: Summarise the results
         if: always()
         run: |
-          echo "What the fold helper ran:"; cut -c1-200 build/fold-helper.log 2>/dev/null || echo "(no log)"
+          echo "What the fold helper ran:"; cut -c1-3200 build/fold-helper.log 2>/dev/null || echo "(no log)"
           [ -d build/check.xcresult ] || { echo "No results file: the tests did not start."; exit 0; }
           xcrun xcresulttool get test-results tests --path build/check.xcresult \
             | python3 -c "
