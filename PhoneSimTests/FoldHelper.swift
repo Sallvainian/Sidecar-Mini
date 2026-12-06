@@ -19,18 +19,21 @@ enum FoldHelper {
     static let port: UInt16 = 52031
 
     /// "closed", "open" or degrees from 0 to 180. Returns when the screens have settled. The
-    /// helper may ask AXe twice, waiting up to 15 s each time, hence the longer wait.
+    /// helper asks AXe up to three times, 70 s each (`TRIES` and `AXE_WAIT` in fold-helper.py),
+    /// hence the longer wait.
     static func setHinge(_ angle: String) throws {
-        try ask("hinge \(angle)", timeout: 90)
+        try ask("hinge \(angle)", timeout: 240)
     }
 
     static func setHinge(_ degrees: Double) throws {
         try setHinge(String(Int(degrees.rounded())))
     }
 
-    /// "left" or "right". Returns when the screen has reached the new orientation.
+    /// "left" or "right". Returns when the screen has reached the new orientation. The helper
+    /// reads the orientation before the turn and after one AXe could not confirm, and may ask up
+    /// to three times, 70 s for each of those: 490 s at the very longest.
     static func rotate(_ direction: String) throws {
-        try ask("rotate \(direction)")
+        try ask("rotate \(direction)", timeout: 520)
     }
 
     /// Has AXe save a picture of the simulator's screen on the Mac, in the helper's screenshot
@@ -64,7 +67,7 @@ enum FoldHelper {
 
     /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).
     static func orientation() throws -> String {
-        let reply = try ask("displays")
+        let reply = try ask("displays", timeout: 240)
         guard let json = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any],
               let panel = json["activePanel"] as? [String: Any],
               let orientation = panel["currentOrientation"] as? String else {
@@ -73,9 +76,10 @@ enum FoldHelper {
         return orientation
     }
 
-    /// Sends one line and waits for the helper's one-line answer. Returns what follows "ok".
+    /// Sends one line and waits for the helper's one-line answer. Returns what follows "ok". The
+    /// wait is longer than the 70 s the helper gives AXe for one command.
     @discardableResult
-    static func ask(_ line: String, timeout: TimeInterval = 45) throws -> String {
+    static func ask(_ line: String, timeout: TimeInterval = 90) throws -> String {
         let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         let lock = NSLock()
         let done = DispatchSemaphore(value: 0)
