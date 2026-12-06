@@ -17,6 +17,9 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var session: ClientSession?
     @Published private(set) var state: ClientSession.State = .closed(nil)
     @Published var showsControls = false
+    /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
+    /// runs, through the deck going away and coming back, and starts false at each launch.
+    @Published var extraKeysOpen = false
     /// Explains why a Mac can't be reached yet (its key hasn't synced here).
     @Published var trustProblem: String?
     /// How many Macs' keys have arrived through iCloud Keychain.
@@ -52,6 +55,8 @@ final class PhoneModel: ObservableObject {
     static let defaultEdgeMargin = 16.0
     /// The keyboard and trackpad stay clear of the rounded corners and home indicator.
     static let deckMargin = 16.0
+    /// The More panel's switch "Three-finger swipe for Undo and Redo"; off until the user turns it on.
+    static let threeFingerSwipeKey = "threeFingerSwipe"
 
     init() {
         #if targetEnvironment(simulator)
@@ -66,7 +71,7 @@ final class PhoneModel: ObservableObject {
         // The same check starts each test from a fresh install's settings; the test that
         // restarts the app leaves this out, so what was saved is read back.
         if ProcessInfo.processInfo.environment["SIDECAR_TEST_RESET"] != nil {
-            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey] {
+            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
@@ -432,7 +437,7 @@ private struct StreamScreen: View {
                         .frame(height: laptop ? half : geometry.size.height)
 
                     if laptop {
-                        InputDeck(session: session, showsMore: $showsMore)
+                        InputDeck(session: session, showsMore: $showsMore, extraKeysOpen: $model.extraKeysOpen)
                             .overlay {
                                 if showsMore {
                                     MorePanel(onClose: { showsMore = false },

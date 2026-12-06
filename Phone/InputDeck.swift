@@ -23,26 +23,39 @@ enum LaptopSetting: String, CaseIterable {
 
 /// The bottom half in laptop mode, layout A: a row of buttons, the keyboard (hold space for a
 /// quick trackpad) and a small trackpad. The row's Keyboard button swaps the keys and the small
-/// trackpad for one big trackpad with Click and Right-click, and back.
+/// trackpad for one big trackpad with Click and Right-click, and back. Its Extra keys button
+/// shows six more keys in the row, and its Zoom button opens the zoom out and zoom in pair.
 struct InputDeck: View {
     let session: ClientSession
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
     @Binding var showsMore: Bool
+    /// Whether the six extra keys show. Kept by the app's model, so it outlives the deck going
+    /// away and ends with the app.
+    @Binding var extraKeysOpen: Bool
     /// "trackpad" means the keys are hidden. Kept when the deck goes away and when the app restarts.
     @AppStorage("deckMode") private var mode = DeckMode.keyboard
+    /// The More panel's switch: three fingers sliding on the trackpad send Undo or Redo.
+    @AppStorage(PhoneModel.threeFingerSwipeKey) private var swipeEnabled = false
+    /// Whether the Zoom pair is open. The deck's own, so it closes when the deck goes away.
+    @State private var zoomPairOpen = false
     @StateObject private var modifiers = ModifierHolder()
 
     var body: some View {
         GeometryReader { geometry in
             let keysHidden = mode == .trackpad
             // One source for every size: the rectangles the tests compare with the design.
-            let frames = DeckLayoutA.frames(deck: geometry.size, keyboardHidden: keysHidden)
+            let frames = DeckLayoutA.frames(deck: geometry.size, keyboardHidden: keysHidden,
+                                            extraKeysOpen: extraKeysOpen)
             let row = frames.buttonRow.insetBy(dx: 0, dy: -DeckButtonRowView.touchMargin)
             ZStack(alignment: .topLeading) {
                 DeckButtonRowRepresentable(session: session, modifiers: modifiers.state,
-                                           onButtons: onButtons(keysHidden: keysHidden), act: act)
+                                           onButtons: onButtons(keysHidden: keysHidden),
+                                           extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen,
+                                           act: act, closeZoomPair: { zoomPairOpen = false })
                     .frame(width: row.width, height: row.height)
                     .offset(x: row.minX, y: row.minY)
+                    // Above the keyboard, so the open Zoom pair's shadow falls on the keys.
+                    .zIndex(1)
                 if let keys = frames.keyboard {
                     // The view also takes the gap strips next to the keys; see `touchMargin`.
                     let margin = KeyboardUIView.touchMargin
@@ -52,7 +65,8 @@ struct InputDeck: View {
                         .frame(width: keyboard.width, height: keyboard.height)
                         .offset(x: keyboard.minX, y: keyboard.minY)
                 }
-                TrackpadRepresentable(session: session, modifiers: modifiers.state, showsButtons: keysHidden)
+                TrackpadRepresentable(session: session, modifiers: modifiers.state, showsButtons: keysHidden,
+                                      swipeEnabled: swipeEnabled)
                     .frame(width: frames.trackpadArea.width, height: frames.trackpadArea.height)
                     .offset(x: frames.trackpadArea.minX, y: frames.trackpadArea.minY)
             }
@@ -60,20 +74,31 @@ struct InputDeck: View {
         }
         .background(Color(white: 0.1))
         .environment(\.colorScheme, .dark)
+        // The Zoom pair closes when the keyboard hides or shows and when the extra keys open.
+        .onChange(of: mode) { zoomPairOpen = false }
+        .onChange(of: extraKeysOpen) { _, open in
+            if open { zoomPairOpen = false }
+        }
     }
 
     private func onButtons(keysHidden: Bool) -> Set<DeckButton> {
         var on: Set<DeckButton> = []
         if keysHidden { on.insert(.keyboard) }
+        if zoomPairOpen { on.insert(.zoom) }
+        if extraKeysOpen { on.insert(.extraKeys) }
         if showsMore { on.insert(.more) }
         return on
     }
 
-    /// A finger lifted from Keyboard, Emoji or More.
+    /// A finger lifted from Keyboard, Emoji, Zoom, Extra keys or More.
     private func act(_ button: DeckButton) {
         switch button {
         case .keyboard:
             mode = mode == .keyboard ? .trackpad : .keyboard
+        case .zoom:
+            zoomPairOpen.toggle()
+        case .extraKeys:
+            extraKeysOpen.toggle()
         case .emoji:
             // The Mac's emoji picker opens with control-command-space. Only that shortcut is
             // sent: a latched modifier is neither added nor used up.
@@ -99,7 +124,11 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     let session: ClientSession
     let modifiers: ModifierState
     let onButtons: Set<DeckButton>
+    let extraKeysOpen: Bool
+    let zoomPairOpen: Bool
     let act: (DeckButton) -> Void
+    /// A finger touched down outside the open Zoom pair and the Zoom button.
+    let closeZoomPair: () -> Void
 
     func makeUIView(context: Context) -> DeckButtonRowView {
         let view = DeckButtonRowView(modifiers: modifiers)
@@ -109,7 +138,10 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
 
     func updateUIView(_ view: DeckButtonRowView, context: Context) {
         view.onButtons = onButtons
+        view.extraKeysOpen = extraKeysOpen
+        view.zoomPairOpen = zoomPairOpen
         view.onAction = act
+        view.onTouchOutsideZoomPair = closeZoomPair
     }
 }
 
@@ -131,16 +163,20 @@ private struct TrackpadRepresentable: UIViewRepresentable {
     let session: ClientSession
     let modifiers: ModifierState
     let showsButtons: Bool
+    let swipeEnabled: Bool
 
     func makeUIView(context: Context) -> TrackpadUIView {
         let view = TrackpadUIView(modifiers: modifiers)
         view.onPointer = { [session] in session.send($0) }
         view.onScroll = { [session] in session.send($0) }
+        view.onKey = { [session] in session.send($0) }
         view.showsButtons = showsButtons
+        view.swipeEnabled = swipeEnabled
         return view
     }
 
     func updateUIView(_ view: TrackpadUIView, context: Context) {
         view.showsButtons = showsButtons
+        view.swipeEnabled = swipeEnabled
     }
 }

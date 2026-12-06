@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import SidecarKit
@@ -68,11 +69,31 @@ final class InputInjector {
 
     /// A key from the phone's keyboard, typed into whatever app is frontmost on the Mac.
     func handle(_ event: KeyEvent) {
+        if let volume = VolumeKey(keyCode: event.keyCode) {
+            // A plain key event with a volume key's code changes nothing, so these go out as the
+            // event a real volume key makes. Each key-down from the phone, first or repeat, is one
+            // step: pressed and released together. The phone's key-up posts nothing: a press left
+            // without its release makes macOS repeat by itself, and a connection lost in between
+            // would run the volume to an end.
+            guard event.isDown else { return }
+            postVolumeKey(volume, pressed: true)
+            postVolumeKey(volume, pressed: false)
+            return
+        }
         guard let cgEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(event.keyCode),
                                     keyDown: event.isDown) else { return }
         cgEvent.flags = Self.flags(for: event.modifiers)
         cgEvent.setIntegerValueField(.keyboardEventAutorepeat, value: event.isRepeat ? 1 : 0)
         cgEvent.post(tap: .cghidEventTap)
+    }
+
+    /// Half of a volume key press, made with public AppKit and CoreGraphics calls only.
+    private func postVolumeKey(_ key: VolumeKey, pressed: Bool) {
+        NSEvent.otherEvent(with: .systemDefined, location: .zero,
+                           modifierFlags: NSEvent.ModifierFlags(rawValue: key.modifierFlags(pressed: pressed)),
+                           timestamp: 0, windowNumber: 0, context: nil, subtype: VolumeKey.eventSubtype,
+                           data1: key.data1(pressed: pressed), data2: -1)?
+            .cgEvent?.post(tap: .cghidEventTap)
     }
 
     /// Trackpad input: moves the Mac's real cursor from wherever it is, across all displays.
