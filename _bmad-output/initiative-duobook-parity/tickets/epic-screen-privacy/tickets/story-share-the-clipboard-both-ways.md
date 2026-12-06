@@ -16,7 +16,7 @@ risk: medium
 
 ## Description
 
-With Share clipboard on, text copied on the Mac arrives on the phone, and text copied on the phone goes to the Mac when the user returns to the phone app. It uses the clipboard message that epic-more-menu's story 1 adds, and follows story 1 (Cover) because both change the same message handling; no step needs a person: the device check on the real Mac and iPhone Duo sets and reads both clipboards with scripts and answers iOS's paste prompt itself.
+With Share clipboard on, text copied on the Mac arrives on the phone, and text copied on the phone goes to the Mac when the user returns to the phone app. It uses the clipboard message that epic-more-menu's story 1 adds, and follows story 1 (Cover) because both change the same message handling; no step needs a person: the local simulator check (the iPhone Duo simulator on this Mac connected to the real Mac app) sets and reads both clipboards with scripts and answers iOS's paste prompt itself.
 
 ## Requirements
 
@@ -48,34 +48,36 @@ With Share clipboard on, text copied on the Mac arrives on the phone, and text c
 
 ## Verification
 
-How the device check measures, used in the rows below. `DeviceCheck/run.py` drives the phone through new `PhoneUITests` steps while scripts on the Mac measure:
+How the local simulator check measures, used in the rows below. A script on this Mac boots the iPhone Duo simulator, runs new phone UI test steps in it with the simulator test runner (`xcodebuild test`), taps and types with AXe, and takes the phone's screenshots with `xcrun simctl io <UDID> screenshot`; the simulator's phone app connects over the network to the real Mac app on the same Mac. It runs on this Mac, not on GitHub, because it needs the real Mac app and its Screen Recording permission. No real iPhone and no USB cable are used. Scripts on the Mac measure:
 
 - **Mac clipboard:** set with `pbcopy` (or a small Swift script for images and marked text) and read with `pbpaste`; whether the Mac app rewrote it is read from the clipboard's change count (`NSPasteboard` `changeCount`) before and after.
-- **Phone clipboard, read:** the phone test opens Notes, pastes into a new note from the edit menu and reads the note's text, then deletes the note.
-- **Phone clipboard, written:** the phone test puts the text on the phone's general clipboard itself, the same clipboard a copy in Notes fills.
+- **Phone clipboard, read:** `xcrun simctl pbpaste <UDID>` returns the simulator's clipboard from the Mac side, with no paste prompt.
+- **Phone clipboard, written:** `xcrun simctl pbcopy <UDID>` puts text on the simulator's clipboard from outside Sidecar Mini, as a copy in another app would.
+- **Simulator clipboard sync off:** the Simulator app normally copies the Mac's clipboard into the simulator on its own, which would fake this feature. The script turns that off (Simulator's "Automatically Sync Pasteboard" setting) before the run, and the first row below proves it is off.
 - **iOS's paste prompt:** the phone test watches for the system alert and taps Allow or Don't Allow; "no prompt" means no such alert within 3 s. Before these steps the phone test opens the Settings app and confirms Sidecar Mini's "Paste from Other Apps" still reads Ask, since Allow would hide the prompt.
 - **Switch and tip line:** read and changed through macOS's Accessibility interface on the Screen & Privacy page.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
+| Control | Mac app quit: script copies "sync check" with `pbcopy` | `simctl pbpaste` does not return "sync check", so anything that crosses later came through Sidecar Mini | Local simulator check |
 | E10-REQ-25, 33 | Script saves the Mac app's settings (`defaults export`), clears them, opens the app; turns the switch off, quits, reopens; then restores the saved settings | Accessibility reads the switch on at first and off after reopening | Scripted check on the Mac |
-| E10-REQ-26 | Connected: script copies "hello from Mac" with `pbcopy` | The note the phone test pastes reads "hello from Mac" | Device check |
-| E10-REQ-27 | Phone test puts "hello from phone" on the phone's clipboard, reopens Sidecar Mini, taps Allow on the paste prompt | `pbpaste` on the Mac returns "hello from phone" within 3 s | Device check |
-| E10-REQ-35 | Phone test leaves and reopens Sidecar Mini without changing the clipboard | No paste prompt within 3 s | Device check |
-| E10-REQ-26, 31 | Script copies on the Mac; the phone test then leaves and reopens Sidecar Mini | No paste prompt; the Mac clipboard's change count is the same before and after | Device check |
-| E10-REQ-27 | Phone test changes the phone's clipboard, reopens Sidecar Mini, taps Don't Allow | `pbpaste` on the Mac still returns the earlier text | Device check |
-| E10-REQ-28 | Script puts an image (PNG) on the Mac clipboard | The pasted note still reads the earlier text | Device check |
-| E10-REQ-29 | Script puts text on the Mac clipboard together with the "concealed" mark password managers add (`org.nspasteboard.ConcealedType`) | The pasted note still reads the earlier text | Device check |
+| E10-REQ-26 | Connected: script copies "hello from Mac" with `pbcopy` | `simctl pbpaste` returns "hello from Mac" within 3 s | Local simulator check |
+| E10-REQ-27 | Script puts "hello from phone" on the simulator's clipboard with `simctl pbcopy`; the phone test reopens Sidecar Mini and taps Allow on the paste prompt | `pbpaste` on the Mac returns "hello from phone" within 3 s | Local simulator check |
+| E10-REQ-35 | Phone test leaves and reopens Sidecar Mini without changing the clipboard | No paste prompt within 3 s | Local simulator check |
+| E10-REQ-26, 31 | Script copies on the Mac; the phone test then leaves and reopens Sidecar Mini | No paste prompt; the Mac clipboard's change count is the same before and after | Local simulator check |
+| E10-REQ-27 | Script changes the simulator's clipboard with `simctl pbcopy`; the phone test reopens Sidecar Mini and taps Don't Allow | `pbpaste` on the Mac still returns the earlier text | Local simulator check |
+| E10-REQ-28 | Script puts an image (PNG) on the Mac clipboard | `simctl pbpaste` still returns the earlier text | Local simulator check |
+| E10-REQ-29 | Script puts text on the Mac clipboard together with the "concealed" mark password managers add (`org.nspasteboard.ConcealedType`) | `simctl pbpaste` still returns the earlier text | Local simulator check |
 | E10-REQ-29, 30, 31 | Rule tests: secret mark, 1,000,001 bytes, text just received | Nothing sent | `swift test` |
-| E10-REQ-32 | Script turns the switch off and copies on the Mac; the phone test changes its clipboard and reopens Sidecar Mini; then uses the "…" menu's Paste | Pasted note keeps the earlier text and no paste prompt appears (the phone was told); after the menu's Paste, `pbpaste` returns the phone's text | Device check |
-| E10-REQ-26 | Phone test sends Sidecar Mini to the background (Home); script copies on the Mac; the phone test pastes in Notes, then reopens Sidecar Mini and pastes again | The first note shows whether background writes work (Mac text) or not (earlier text); the second note reads the Mac text either way | Device check |
+| E10-REQ-32 | Script turns the switch off and copies on the Mac, then changes the simulator's clipboard with `simctl pbcopy`; the phone test reopens Sidecar Mini, then uses the "…" menu's Paste | Before the Paste, `simctl pbpaste` returns the simulator's own text, not the Mac's, and no paste prompt appears (the phone was told); after the menu's Paste, `pbpaste` returns the phone's text | Local simulator check |
+| E10-REQ-26 | Phone test sends Sidecar Mini to the background (Home); script copies on the Mac and reads `simctl pbpaste`; the phone test reopens Sidecar Mini and the script reads it again | The first read shows whether background writes work in the simulator (Mac text) or not (earlier text); the second returns the Mac text either way | Local simulator check |
 | E10-REQ-36 | Rule test: automatic phone clipboard text arrives with the switch off | Mac clipboard unchanged | `swift test` |
 | E10-REQ-37 | Script opens the Screen & Privacy page | Accessibility reads one line under Share clipboard containing "Paste from Other Apps" | Scripted check on the Mac |
 | E10-REQ-34 | Stand-in Mac sends clipboard text | Phone clipboard holds the text | GitHub simulator check |
 
-What these checks do not prove, said plainly: a real password manager (E10-REQ-29) is replaced by text carrying the same concealed mark such apps add; a copy made by a finger in Notes (E10-REQ-27) by the phone test writing the same clipboard.
+What these checks do not prove, said plainly: a real password manager (E10-REQ-29) is replaced by text carrying the same concealed mark such apps add; a copy made by a finger in another app (E10-REQ-27) by `simctl pbcopy` writing the same clipboard; the real iPhone Duo by the iPhone Duo simulator, so whether a real iPhone lets the app write its clipboard in the background (E10-REQ-26) stays UNVERIFIED.
 
-Verify: The device check copies a sentence on the Mac with `pbcopy` and the phone test reads it back from a note it pastes into; the phone test puts a sentence on the phone's clipboard, reopens Sidecar Mini, allows the prompt, and `pbpaste` on the Mac returns it.
+Verify: With the Simulator's own clipboard sync off, the local simulator check copies a sentence on the Mac with `pbcopy` and `simctl pbpaste` returns it from the simulator; a sentence put on the simulator's clipboard with `simctl pbcopy` reaches the Mac (`pbpaste`) after the phone test reopens Sidecar Mini and allows the prompt.
 
 ## References
 
@@ -88,7 +90,10 @@ Verify: The device check copies a sentence on the Mac with `pbcopy` and the phon
 - Decision (2026-12-05): When and how phone copies go, and the "Paste from Other Apps" setting that stops iOS's prompt, are in the epic's Notes.
 - Decision (2026-12-05): A small new Mac-to-phone message carries the switch's state, with a new code (INV-1) and no protocol version raise; older phones are covered by E10-REQ-36.
 - Assumption: The Mac can tell the phone's automatic sends from a "…" menu Paste on the shared clipboard message, so E10-REQ-36 never blocks the menu's Paste; if it cannot, stop and ask.
-- Assumption: UNVERIFIED that the phone app can write its clipboard while in the background (E10-REQ-26); the device check's background row measures it, and the build uses the approved fallback if it cannot.
+- Assumption: UNVERIFIED that the phone app can write its clipboard while in the background (E10-REQ-26); the local simulator check's background row measures it in the simulator only, and the build uses the approved fallback if it cannot; whether a real iPhone matches stays UNVERIFIED.
 - Risk medium: a wrong build could leak copied text the user meant to keep on one device, but the switch and the secret filter limit it.
-- Assumption: The device check leaves Sidecar Mini's "Paste from Other Apps" setting at its default, Ask, and checks it in the Settings app first; the paste-prompt rows cannot tell anything apart under Allow.
+- Assumption: The local simulator check leaves Sidecar Mini's "Paste from Other Apps" setting at its default, Ask, and checks it in the simulator's Settings app first; the paste-prompt rows cannot tell anything apart under Allow.
 - Decision (2026-12-05): No step of this story needs a person (hitl = false). The clipboards are set and read by scripts and the phone test answers iOS's paste prompt, with the stand-ins named under Verification, per the initiative's 2026-12-05 Decision that no story needs a person.
+- Decision (2026-12-05): No check uses the real iPhone. Every check that ran on the real iPhone (DeviceCheck/run.py) runs on the iPhone Duo simulator on this Mac, connected to the real Mac app on the same Mac and driven by the simulator test runner and AXe; the Mac-side scripts are unchanged. There is no cable, so no check needs it and this epic adds no "ignore the cable" setting. Applies the initiative's 2026-12-05 Decision that no check uses the real iPhone (initiative-duobook-parity.md, Notes), which replaces the cable Decision.
+- Assumption: UNVERIFIED that the simulator's phone app can pair with and connect to the real Mac app (the initiative's first story that needs it proves it), and that the simulator, its test runner and AXe keep working and taking screenshots while the cover hides the simulator's window and while the Mac is locked or its display asleep. The first steps of the local simulator check measure this (the phone's screenshots keep changing); stop and ask if they do not.
+- Assumption: UNVERIFIED that the Simulator app's "Automatically Sync Pasteboard" setting can be turned off by script; the Control row proves it is off before any other row counts.

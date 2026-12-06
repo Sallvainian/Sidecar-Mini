@@ -52,11 +52,11 @@ Each listening session's text from story 1 is kept on the phone, newest first, u
 | E07-REQ-10 | The test terminates and relaunches the app | Same entries, same order | Simulator check |
 | E07-REQ-21 | Hold the Microphone button | History opens; button not "on" | Simulator check |
 | E07-REQ-11 | Tap an entry | Stand-in Mac receives that text | Simulator check |
-| E07-REQ-11 | On the real phone, PhoneUITests long-presses Microphone and taps an entry left by a stand-in session | The recording window on the Mac (probe.swift) receives that entry's text | Device check (run.py) |
+| E07-REQ-11 | In the iPhone Duo simulator connected over Wi-Fi to the real Mac app, the simulator test long-presses Microphone and taps an entry left by a stand-in session | The recording window on the Mac (probe.swift) receives that entry's text | Local check on this Mac (simulator test runner and AXe; Mac script) |
 | E07-REQ-22 | Swipe one entry away | It is gone; the others stay | Simulator check |
 | E07-REQ-23, -24 | Clear All, cancel; then Clear All, confirm | Entries kept; then the list is empty | Simulator check |
 
-Verify: The simulator check runs two stand-in dictation sessions, long-presses the Microphone button (history opens, button not “on”), taps the older entry and the stand-in Mac receives its text, swipes one entry away, cancels then confirms Clear All, and after terminating and relaunching the app finds the list as left; the device check repeats the resend on the real Mac and iPhone Duo and the recording window on the Mac (probe.swift) receives the entry's text.
+Verify: The simulator check runs two stand-in dictation sessions, long-presses the Microphone button (history opens, button not “on”), taps the older entry and the stand-in Mac receives its text, swipes one entry away, cancels then confirms Clear All, and after terminating and relaunching the app finds the list as left; the local check on this Mac (the iPhone Duo simulator connected over Wi-Fi to the real Mac app) repeats the resend, and the recording window on the Mac (probe.swift) receives the entry's text.
 
 ## References
 
@@ -71,5 +71,6 @@ Verify: The simulator check runs two stand-in dictation sessions, long-presses t
 - Decision (2026-12-05): Tapping an entry resends it and closes the history (confirmed; epic Notes).
 - Assumption: An empty history says there are no dictations yet, and Clear All is unavailable while it is empty.
 - Assumption: The hold that opens the history uses iOS's standard long-press time.
-- Decision (2026-12-05): No step of this story needs a person (initiative Notes, Decision "No story needs a person"): the Verify line runs in the simulator check, and the resend also in the device check.
+- Decision (2026-12-05): No step of this story needs a person (initiative Notes, Decision "No story needs a person"): the Verify line runs in the simulator check, and the resend also in the local check on this Mac against the real Mac app.
+- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision "no check uses the real iPhone"): the resend check that ran on the real iPhone runs in the local check (the iPhone Duo simulator on this Mac, connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe; a Mac script reads what the Mac received; runs on this Mac, not GitHub).
 - Assumption: The history rules (trim, move repeats to the top, keep 100) live in SidecarKit, so `swift test` covers them.

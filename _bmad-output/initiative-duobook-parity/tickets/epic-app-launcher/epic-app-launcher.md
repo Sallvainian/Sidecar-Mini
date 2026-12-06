@@ -69,7 +69,7 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Open a Mac app from the phone: Apps button, the sheet with the starting My Apps and All Apps from the Mac, search, a tap that opens the app on the phone's screen, the no-answer and couldn't-open messages, checks updated; the device check opens apps on the real Mac and measures where their windows land | E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-06, E06-REQ-07, E06-REQ-08, E06-REQ-09, E06-REQ-10, E06-REQ-11, E06-REQ-13, E06-REQ-14, E06-REQ-15, E06-REQ-16, E06-REQ-22, E06-REQ-23, E06-REQ-24, E06-REQ-25 | INV-1, INV-2, INV-3 | — |
+| **S1** | Open a Mac app from the phone: Apps button, the sheet with the starting My Apps and All Apps from the Mac, search, a tap that opens the app on the phone's screen, the no-answer and couldn't-open messages, checks updated; a local check opens apps on the real Mac from the iPhone Duo simulator and measures where their windows land | E06-REQ-01, E06-REQ-02, E06-REQ-03, E06-REQ-04, E06-REQ-05, E06-REQ-06, E06-REQ-07, E06-REQ-08, E06-REQ-09, E06-REQ-10, E06-REQ-11, E06-REQ-13, E06-REQ-14, E06-REQ-15, E06-REQ-16, E06-REQ-22, E06-REQ-23, E06-REQ-24, E06-REQ-25 | INV-1, INV-2, INV-3 | — |
 | **S2** | Keep favourites in My Apps: Edit mode with minus and plus badges, dragging to reorder, Done ends editing, edits kept after a restart | E06-REQ-02, E06-REQ-03, E06-REQ-07, E06-REQ-11, E06-REQ-12, E06-REQ-15, E06-REQ-16, E06-REQ-17, E06-REQ-18, E06-REQ-19, E06-REQ-20, E06-REQ-21 | — | — |
 
 ## Done when
@@ -77,7 +77,7 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 - The sheet lists every app in the Mac's Applications folders with its icon.
 - Search narrows the list as the user types.
 - My Apps keeps the user's edits after the app restarts.
-- A tapped app opens, or comes forward, on the screen the phone shows, as the device check on the real Mac and iPhone measures.
+- A tapped app opens, or comes forward, on the screen the phone shows, as a local check on this Mac measures with the phone app in the iPhone Duo simulator connected to the real Mac app.
 - The GitHub simulator check covers the sheet, search, My Apps and a tap that reaches the stand-in Mac, and passes.
 
 ## Boundaries
@@ -113,4 +113,5 @@ Look and feel (sizes, badges, animation, the "Couldn't open" message's place and
 - Assumption: Done in Edit mode leaves the sheet open, and a tap on an app in Edit mode does not open it; the UX pass confirms.
 - Decision (2026-12-05): No story needs a person, applying the initiative's Decision of 2026-12-05 ("No story needs a person; every story is hitl = false and is proven by automated checks only"): story 1 is now hitl = false like story 2, and both are proven only by SidecarKit tests, the GitHub simulator check and the device check on the real Mac and iPhone. Measurable stand-ins: Laptop layout On replaces bending the real phone; the app being the front app with its front window inside the phone's display replaces "the user sees it open"; a placeholder app with no program inside replaces an app that fails to open.
 - Decision (2026-12-05): The simulator check folds the iPhone Duo simulator with AXe (axe hinge set <angle> --udid <UDID>) instead of PhoneSimTests/SimulatorHinge.swift, following the initiative's Decision of 2026-12-05; story 1's fold check names AXe and inherits the switch from laptop deck story 1.1; story 2 does not fold.
+- Decision (2026-12-05): No check uses the real iPhone, applying the initiative's Decision of 2026-12-05 that replaces the real-iPhone part of the no-person Decision and the cable Decision: story 1's real-Mac checks run on this Mac, not GitHub, with the phone app in the iPhone Duo simulator connected over Wi-Fi to the real Mac app, driven by the simulator test runner and AXe, and measured by the same Mac-side scripts (window position, app count, placeholder app). AXe bending the simulator replaces the real hinge sensor; no step uses the cable, microphone or speaker. UNVERIFIED that the simulator app can pair with the real Mac app; story 1 proves it. hitl stays false.
 - Assumption: UNVERIFIED that the Mac app can place a newly opened app on the phone's screen and move an open app's front window there with its Accessibility permission; if it needs private API, INV-3 applies.

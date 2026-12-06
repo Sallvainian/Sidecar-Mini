@@ -64,7 +64,7 @@ None: personal project; done is judged by the `Done when` checks.
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **S1** | Zoom in and out with touches landing right: the five levels, both "off" states, the view kept inside the picture, taps and drags under the finger, trackpad speed unchanged, back to 1x on the three triggers. Phone app only | E05-REQ-01, E05-REQ-02, E05-REQ-03, E05-REQ-04, E05-REQ-05, E05-REQ-06, E05-REQ-07, E05-REQ-08, E05-REQ-09, E05-REQ-10, E05-REQ-11, E05-REQ-12, E05-REQ-17, E05-REQ-18 | — | — |
-| **S2** | The zoomed picture follows the Mac pointer: the Mac sends its pointer position in a new message, the phone keeps the pointer in view, and the device check proves it on the real Mac and iPhone | E05-REQ-13, E05-REQ-14, E05-REQ-15, E05-REQ-16, E05-REQ-18 | INV-1, INV-2, INV-3 | — |
+| **S2** | The zoomed picture follows the Mac pointer: the Mac sends its pointer position in a new message, the phone keeps the pointer in view, and the local simulator check proves it with the iPhone Duo simulator connected to the real Mac app on this Mac | E05-REQ-13, E05-REQ-14, E05-REQ-15, E05-REQ-16, E05-REQ-18 | INV-1, INV-2, INV-3 | — |
 
 ## Done when
 
@@ -103,3 +103,4 @@ None: personal project; done is judged by the `Done when` checks.
 - Decision (2026-12-05): `Wire.protocolVersion` stays 1: older builds skip a message type they do not know, so a phone paired with an older Mac zooms without following the pointer (user confirmed).
 - Decision (2026-12-05): Until S2, a zoom step keeps the centre of the view where it was (user confirmed).
 - Decision (2026-12-05): No story needs a person (initiative Notes, Decision of 2026-12-05, "No story needs a person"). S2 is hitl = false; its check on the real Mac and iPhone becomes a zoom phase of the device check (`DeviceCheck/run.py` and `PhoneUITests/`), a scripted pointer move stands in for the Mac's own mouse, and a SidecarKit decoder test stands in for running an older phone build. S1 was already fully automated.
+- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision of 2026-12-05, "no check uses the real iPhone"). S2's device-check rows run instead as a local simulator check: the iPhone Duo simulator on this Mac, connected to the real Mac app, driven by the simulator test runner and AXe, with the Mac side checked by scripts. No story here uses the USB cable. S1's fold uses AXe's simulated hinge; the real hinge sensor stays UNVERIFIED.

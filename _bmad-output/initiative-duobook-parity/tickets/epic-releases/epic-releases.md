@@ -71,10 +71,10 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 
 ## Done when
 
-- Merging a release on GitHub attaches a DMG and a ZIP that Gatekeeper's check (spctl) accepts as notarized Developer ID on Apple silicon, and the installed app passes the device check over Wi-Fi and over the cable.
+- Merging a release on GitHub attaches a DMG and a ZIP that Gatekeeper's check (spctl) accepts as notarized Developer ID on Apple silicon, and the installed app passes the simulator phone check on this Mac (the iPhone Duo simulator connected to it).
 - The released app contains both Apple silicon and Intel code (lipo -archs lists arm64 and x86_64); running it on Intel stays UNVERIFIED without an Intel Mac.
 - Check for Updates in the General page finds the next release and installs it.
-- Screen Recording permission survives an update: the device check passes right after it, with no click.
+- Screen Recording permission survives an update: the simulator phone check passes right after it, with no click.
 - A feat: or fix: commit on main makes no release until the user or the build merges the release pull request.
 - With no click, the app finds a newer release within a day of its publication and offers it, never having asked whether to check (a day stood in for by moving the saved last-check time back).
 
@@ -98,9 +98,9 @@ How Pack-Manager does each step is in its `.github/workflows/release-please.yml`
 - Decision (2026-12-05): Two stories in build order: S1 a release the user merges puts a signed, notarized app on GitHub; S2 the update feed, Check for Updates and the daily check (user approved).
 - Decision (2026-12-05): S1 starts now, since it uses nothing from the Mac window; only S2 waits on epic-mac-window, for the General page. The whole-epic gate is removed from this file; the initiative's tickets.toml now says only story 12.2 needs the General page (user).
 - Decision (2026-12-05): S2 waits on S1, whose release build it extends with the update feed.
-- Decision (2026-12-05): No story needs a person (initiative Notes, Decision "No story needs a person"). Both stories are hitl false; every check runs by gh, scripts on the Mac or the device check, and the build agent merges release pull requests with gh in the user's place. (user)
+- Decision (2026-12-05): No story needs a person (initiative Notes, Decision "No story needs a person"). Both stories are hitl false; every check runs by gh, scripts on the Mac or the phone app on the simulator, and the build agent merges release pull requests with gh in the user's place. (user)
 - Decision (2026-12-05): The build merges release pull requests and publishes real public releases (0.1.0 and the next) itself to prove the release and update flow; this updates the no-auto-ship Decision for testing, and the release workflow still never merges by itself (initiative Notes, user).
-- Decision (2026-12-05): The USB cable stays plugged in for every device check; Wi-Fi checks turn on the Mac app's test-only "ignore the cable" setting and turn it off afterwards, and USB checks use the cable. Story 1 adds the setting if no earlier story has (initiative Notes).
+- Decision (2026-12-05): No check uses the real iPhone; this replaces the cable Decision (initiative Notes, Decision "no check uses the real iPhone", user). The phone side of both stories runs in the iPhone Duo simulator on this Mac, connected to the real Mac app and driven by the simulator test runner and AXe, on this Mac rather than GitHub. The USB checks and the "ignore the cable" setting are dropped; USB under the hardened runtime stays UNVERIFIED.
 - Assumption: No epic PRD and no architecture design: the initiative's Decisions, Pack-Manager's setup and Sparkle settle the behaviour, at personal-project stakes.
 - Assumption: Only part of Pack-Manager's flow carries over (tag checkout, Gatekeeper check, test and repair runs, feed check); its self-merge and second release-please run are left out by the no-auto-ship Decision, and its Tauri build steps are rewritten for Xcode on the xcode-27 runner tests.yml uses.
 - Assumption: UNVERIFIED that the Mac app still captures the screen, makes the virtual display, talks USB and injects input with the hardened runtime on; notarization needs it, and project.yml turns it off for SidecarHost (ENABLE_HARDENED_RUNTIME: NO).

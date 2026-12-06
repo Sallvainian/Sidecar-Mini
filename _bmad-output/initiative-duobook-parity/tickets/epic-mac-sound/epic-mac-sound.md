@@ -60,13 +60,13 @@ How the sound is captured, encoded and sent is the plan's choice; DuoBook's way 
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **S1** | Hear the Mac's sound on the phone, with the Share sound switch: Mac sends its sound, phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on; proven by SidecarKit tests, the GitHub simulator check, the device check on the real Mac and iPhone and scripted Mac checks, with no person | E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18 | INV-1, INV-2, INV-3 | — |
+| **S1** | Hear the Mac's sound on the phone, with the Share sound switch: Mac sends its sound, phone plays it in step over USB and Wi-Fi, in the background and with the silent switch on; proven by SidecarKit tests, the GitHub simulator check, a simulator check on this Mac against the real Mac app and scripted Mac checks, with no person and no real iPhone | E03-REQ-01, E03-REQ-02, E03-REQ-03, E03-REQ-04, E03-REQ-05, E03-REQ-06, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-10, E03-REQ-11, E03-REQ-12, E03-REQ-13, E03-REQ-14, E03-REQ-15, E03-REQ-16, E03-REQ-17, E03-REQ-18 | INV-1, INV-2, INV-3 | — |
 
 ## Done when
 
 No check needs a person (initiative Notes, 2026-12-05); where a check cannot measure what a person hears, it measures the stand-in named below.
 
-- The device check finds the Mac's test tone in the sound the phone app hands to its speaker, over USB and over Wi-Fi, and each beep within E03-REQ-04's limits of the flash shown with it.
+- The simulator check on this Mac (iPhone Duo simulator connected over Wi-Fi to the real Mac app) finds the Mac's test tone in the sound the phone app hands to its speaker, and each beep within E03-REQ-04's limits of the flash shown with it. The USB half of E03-REQ-03 is not run: the simulator has no cable (UNVERIFIED; the USB code is unchanged and carries the same messages).
 - The Mac's own output still carries the tone, with its output device, volume and mute unchanged.
 - With a second sound source playing on the phone, the tone stays in the phone app's output; the phone app's sound category is the one iOS's silent switch does not mute (no check moves the switch itself).
 - Clicking Share sound off in the Mac menu, by script, removes the tone from the phone app's output within a second, and clicking it on brings it back within a second.
@@ -81,7 +81,7 @@ No check needs a person (initiative Notes, 2026-12-05); where a check cannot mea
 - Touch point: the Share sound switch starts in the Mac menu; epic-mac-window moves it into Screen & Privacy.
 - Touch point: the phone's audio session settings, shared with epic-dictation; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
 - Touch point: the Mac's screen recording and menu, shared with epic-display-choice; whichever is built second shall keep the other working (no build-order wait; user 2026-12-05).
-- Touch point: the story extends DeviceCheck/run.py, DeviceCheck/probe.swift, PhoneUITests and PhoneSimTests with sound steps; other epics extend the same files.
+- Touch point: the story extends DeviceCheck/probe.swift and PhoneSimTests with sound steps and adds a local check script that runs the simulator against the real Mac app; other epics extend the same files.
 - Touch point: Phone/BackgroundAudio.swift and its start and stop calls in Phone/PhoneApp.swift share the phone's audio session with Mac sound; `appBecameActive` deactivates that session today, and AGENTS.md forbids removing any of them.
 
 ## References
@@ -105,6 +105,6 @@ No check needs a person (initiative Notes, 2026-12-05); where a check cannot mea
 - Decision (2026-12-05): No new wait on epic-dictation or epic-display-choice; each shares code with this epic and carries a matching warning instead (user).
 - Decision (2026-12-05): One story, "Hear the Mac's sound on the phone, with the Share sound switch": one video checks it all in one sitting, and the switch is too small to stand alone (user).
 - Decision (2026-12-05): No person checks this epic: story 1 is hitl = false and proven by SidecarKit tests, the GitHub simulator check, the device check (DeviceCheck/run.py with PhoneUITests) and scripted Mac checks, with a named stand-in where a sound cannot be measured as heard; this replaces "the user listens on the real devices" (initiative Notes, Decision "No story needs a person", 2026-12-05).
-- Decision (2026-12-05): The device check keeps the USB cable plugged in; its Wi-Fi phases use a test-only Mac app setting that ignores the cable, not the phone's Disconnect button (initiative Notes, 2026-12-05).
+- Decision (2026-12-05): No check uses the real iPhone: the checks that used DeviceCheck/run.py run on the iPhone Duo simulator on this Mac, connected to the real Mac app and driven by the simulator test runner and AXe; Mac-side scripted checks stay; the USB check is dropped and the ignore-the-cable setting is no longer used by this epic. This replaces the cable Decision for this epic (initiative Notes, Decision "no check uses the real iPhone", 2026-12-05).
 - Assumption: UNVERIFIED that capturing the Mac's sound needs no permission beyond Screen Recording.
 - Assumption: UNVERIFIED that the captured sound is taken before the Mac's volume and mute apply; if so, the phone's volume buttons set its loudness and the Extra keys' volume keys change only the Mac.

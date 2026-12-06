@@ -33,7 +33,7 @@ The Away from Home page that epic-mac-window's story 1 adds shows the Mac's Tail
 
 ## Verification
 
-No check needs a person. Two mechanisms: the SidecarKit tests (`swift test`) and a scripted check on the real Mac, kept in `DeviceCheck/` beside `run.py`. The script uses `osascript` with System Events to open the window and read the page's and tile's text, which needs the Accessibility permission the device check's typing steps already use, and Tailscale's command-line tool to read and change Tailscale's state.
+No check needs a person. Two mechanisms: the SidecarKit tests (`swift test`) and a scripted check on the real Mac, kept in `DeviceCheck/` beside `run.py`. The script uses `osascript` with System Events to open the window and read the page's and tile's text, which needs the Accessibility permission for the terminal it runs in, and Tailscale's command-line tool to read and change Tailscale's state.
 
 Stand-ins: the script compares the page with `tailscale ip -4`, which reports the same address the Tailscale app shows; it runs `tailscale down` in place of quitting the Tailscale app, since both leave the Mac without a Tailscale address. `tailscale down` briefly cuts every Tailscale connection, so the script runs from a session on the Mac itself, never over Tailscale.
 

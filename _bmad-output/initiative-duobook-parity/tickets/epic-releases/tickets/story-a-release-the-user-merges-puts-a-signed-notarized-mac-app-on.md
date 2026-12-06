@@ -17,7 +17,7 @@ risk: high
 
 ## Description
 
-release-please gathers feat: and fix: commits on main into one release pull request; when it is merged, a release build attaches a signed, notarized universal DMG and ZIP to the new GitHub Release, starting at 0.1.0, and story 2 later adds the update feed to this build. The build agent adds the signing secrets with gh and fnox, merges the first release pull request with gh, publishing the real 0.1.0, and proves the released app with scripted checks and the device check.
+release-please gathers feat: and fix: commits on main into one release pull request; when it is merged, a release build attaches a signed, notarized universal DMG and ZIP to the new GitHub Release, starting at 0.1.0, and story 2 later adds the update feed to this build. The build agent adds the signing secrets with gh and fnox, merges the first release pull request with gh, publishing the real 0.1.0, and proves the released app with scripted checks on the Mac and the simulator phone check.
 
 ## Requirements
 
@@ -43,7 +43,6 @@ release-please gathers feat: and fix: commits on main into one release pull requ
 
 - Binding invariants: none; this story changes no message between the Mac and the phone.
 - Must not change: the Tests workflow's checks, the iPhone app and the Viewer, which are not released.
-- Also changes: if no earlier story has added it, this story adds the Mac app's test-only "ignore the cable" setting, off in normal use (initiative Notes). UNVERIFIED that ignoring the cable on the Mac side alone is enough; the builder checks.
 - Also changes: AGENTS.md tells agents to start each commit message with feat:, fix:, chore:, docs:, ci:, refactor: or test:, and says which ones make a release (epic Boundaries touch point).
 
 ## Verification
@@ -61,10 +60,9 @@ release-please gathers feat: and fix: commits on main into one release pull requ
 | E12-REQ-10 | The release build's Gatekeeper step, run on the Mac against a copy of the released app with its signature removed (codesign --remove-signature) | The step exits failed; in the release workflow file the upload step comes after it, so a failure attaches nothing | Scripted check on the Mac. Stand-in: a known-bad copy instead of a real failed release |
 | E12-REQ-11 | gh workflow run on the release build with no tag | The run's artifacts hold a DMG and a ZIP; gh release list is the same before and after | Scripted check with gh |
 | E12-REQ-12 | gh workflow run on the release build with tag v0.1.0 | 0.1.0's DMG and ZIP carry newer upload times than before the run | Scripted check: gh release view --json assets, before and after |
-| Released app still works over Wi-Fi (epic Notes: hardened runtime) | The 0.1.0 app copied from its DMG into Applications and opened; phone unlocked on the same Wi-Fi, cable plugged in; the script turns on the Mac app's test-only "ignore the cable" setting, runs the check, then turns it off | python3 DeviceCheck/run.py passes steps 2, 7, 8, 10, 11, 13a, 16 and 17; a skipped step counts as a failure | Device check on the real Mac and iPhone over Wi-Fi (Mac log, recording window on the phone's display, PhoneUITests) |
-| Released app still works over USB (epic Notes: hardened runtime) | Same app, cable plugged in, the "ignore the cable" setting off; the script opens the phone app with devicectl | Within 30 s the Mac log names a USB connection and a virtual display, and the PhoneUITests still-streaming phase passes | Device check on the real Mac and iPhone over the cable |
+| Released app still works (epic Notes: hardened runtime) | The 0.1.0 app copied from its DMG into Applications and opened; the iPhone Duo simulator on this Mac | The simulator phone check passes: connect, tap, drag, typing, trackpad, disconnect, a stranger's connection and a minute in the background, with no step skipped | Simulator phone check on this Mac, not GitHub (Mac log, recording window on the phone's display, simulator UI tests driven with AXe) |
 
-Verify: After the build agent merges the first release pull request with gh, a script downloads 0.1.0's DMG from GitHub Releases, spctl accepts the DMG and the app as notarized Developer ID, lipo -archs lists arm64 and x86_64, and with that app installed and open, python3 DeviceCheck/run.py passes every step it runs over Wi-Fi (connect, tap, drag, typing, trackpad, disconnect, a stranger's connection, a minute in the background) with none skipped while the Mac app ignores the cable; then, with the setting off, the phone shows the picture over the cable.
+Verify: After the build agent merges the first release pull request with gh, a script downloads 0.1.0's DMG from GitHub Releases, spctl accepts the DMG and the app as notarized Developer ID, lipo -archs lists arm64 and x86_64, and with that app installed and open, the simulator phone check on this Mac passes every step (connect, tap, drag, typing, trackpad, disconnect, a stranger's connection, a minute in the background) with none skipped.
 
 ## References
 
@@ -77,12 +75,14 @@ Verify: After the build agent merges the first release pull request with gh, a s
 
 - Decision (2026-12-05): No step needs a person; hitl false, checks automated as above (initiative Notes, Decision "No story needs a person").
 - Decision (2026-12-05): Risk high: notarization needs the hardened runtime, which can stop Mac features working for every later epic.
-- Check beyond the criteria: before the first real release, the build agent starts the release build with gh workflow run and no tag, downloads that run's DMG and runs the same spctl, lipo and device checks on it.
+- Check beyond the criteria: before the first real release, the build agent starts the release build with gh workflow run and no tag, downloads that run's DMG and runs the same spctl, lipo and simulator phone checks on it.
 - Build agent's one-time setup: export the Developer ID Application certificate, store it, its password and the App Store Connect API key, key ID and issuer in fnox, and set MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER with gh secret set. The agent merges the release pull requests with gh.
 - Decision (2026-12-05): The build merges release pull requests and publishes real public releases (0.1.0 and the next) itself; nothing waits on the user to merge (initiative Notes, user).
-- Decision (2026-12-05): The cable stays plugged in for every device check; the Wi-Fi check turns on the Mac app's test-only "ignore the cable" setting and turns it off afterwards; the USB check uses the cable (initiative Notes).
-- Device check preconditions: the phone is unlocked, on the Mac's Wi-Fi, with the cable plugged in; the terminal that runs the check has the Accessibility permission, or the typing and trackpad steps are skipped, which this story counts as a failure.
-- Assumption: UNVERIFIED that the first Developer ID copy keeps the Screen Recording and Accessibility permissions given to the Xcode-built copy. macOS lets only a person grant them, so if it asks, the device check fails and the run reports it instead of passing.
+- Decision (2026-12-05): No check uses the real iPhone (initiative Notes, Decision "no check uses the real iPhone", user; it replaces the cable Decision). The phone side runs as the simulator phone check (the iPhone Duo simulator on this Mac runs the phone app's UI tests through the simulator test runner, with AXe for taps and typing, connected over the network to the real Sidecar Mini app on the same Mac; a script reads the Mac app's log and a recording window on the phone's display, as DeviceCheck/run.py does). The simulator has no cable, so the USB check and the "ignore the cable" setting are dropped.
+- Simulator phone check preconditions: the iPhone Duo simulator (iOS 27.2) is installed on this Mac and the released Mac app is open; the terminal that runs the check has the Accessibility permission, or the typing and trackpad steps are skipped, which this story counts as a failure.
+- Assumption: UNVERIFIED that the simulator app can pair with and connect to the real Mac app; the first story that needs it proves it (initiative Notes).
+- Not covered: a session over the USB cable with the released app. The simulator has no cable, so whether the hardened runtime affects USB stays UNVERIFIED.
+- Assumption: UNVERIFIED that the first Developer ID copy keeps the Screen Recording and Accessibility permissions given to the Xcode-built copy. macOS lets only a person grant them, so if it asks, the simulator phone check fails and the run reports it instead of passing.
 - Assumption: UNVERIFIED that screen capture, the virtual display, USB and input injection still work with the hardened runtime on (epic Notes).
 - Assumption: The first release is forced to 0.1.0 with a Release-As footer, because no commit on main uses feat: or fix: yet.
 - Assumption: UNVERIFIED that the Tests workflow runs on a release pull request opened with GitHub's built-in token; Pack-Manager adds a RELEASE_PLEASE_TOKEN secret for that.
