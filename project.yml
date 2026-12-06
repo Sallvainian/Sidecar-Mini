@@ -73,7 +73,7 @@ targets:
     dependencies:
       - package: SidecarKit
     # Written out so the scheme keeps its name now that a test target hangs off it. "build"
-    # still builds only the app; "test" runs the device check below.
+    # still builds only the app; "test" runs the local simulator check below.
     scheme:
       testTargets: [SidecarPhoneUITests]
     info:
@@ -119,12 +119,13 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
 
-  # Drives the phone app on a real iPhone for DeviceCheck/run.py. Not a unit-test target: it
-  # needs the phone and a Mac running the Mac app, so GitHub's test run does not include it.
+  # Drives the phone app in the iPhone Duo simulator, connected to the real Mac app, for
+  # DeviceCheck/run.py. Not a unit-test target: it needs this Mac running the Mac app, so
+  # GitHub's test run does not include it. FoldHelper lets it fold the simulator with AXe.
   SidecarPhoneUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PhoneUITests]
+    sources: [PhoneUITests, PhoneSimTests/FoldHelper.swift]
     dependencies:
       - target: SidecarPhone
     settings:

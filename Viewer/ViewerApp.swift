@@ -5,6 +5,24 @@ import SwiftUI
 /// Mac stand-in for the phone app: proves the whole loop on one machine over localhost.
 @main
 struct SidecarViewerApp: App {
+    init() {
+        #if DEBUG
+        // `Sidecar Mini Viewer -exportKey <hostID>` prints that Mac's key as JSON and quits. The
+        // local simulator check (DeviceCheck/run.py) hands it to the phone app in the iPhone Duo
+        // simulator, which has no iCloud Keychain to bring it. The Viewer already reads this key
+        // to connect; debug builds only, so a release Viewer never prints a key.
+        if let hostID = UserDefaults.standard.string(forKey: "exportKey") {
+            let key = Trust.allHostKeys().first { $0.hostID == hostID }
+            if let key, let json = try? JSONEncoder().encode(key) {
+                FileHandle.standardOutput.write(json)
+                exit(0)
+            }
+            FileHandle.standardError.write(Data("No key for the Mac with ID \(hostID) in the shared Keychain group.\n".utf8))
+            exit(1)
+        }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup("Sidecar Mini Viewer") {
             ViewerRoot()

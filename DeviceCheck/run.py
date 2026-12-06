@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
-"""Device check: runs the parts of the hands-on checklist that need no hands.
+"""Local simulator check: runs the steps of the hands-on checklist that need no hands.
 
-A test drives the phone app on a real iPhone (PhoneUITests/DeviceCheckUITests.swift) while this
-script watches the Mac: it reads the Mac app's log and puts a recording window (probe.swift) on
-the phone's display to see which clicks and keys arrive. Each numbered line of the result is one step of
-_bmad-output/test-artifacts/test-design/device-checklist.md; lines A1 to A5 are the laptop deck's
-steps, which that file names in its introduction.
+The iPhone Duo simulator on this Mac plays the phone. A test drives the phone app there
+(PhoneUITests/DeviceCheckUITests.swift), connected over Wi-Fi to the real Mac app on this same
+Mac, while this script watches the Mac: it reads the Mac app's log and puts a recording window
+(probe.swift) on the phone's display to see which clicks and keys arrive. Each numbered line of
+the result is one step of _bmad-output/test-artifacts/test-design/device-checklist.md; lines A1
+to A6 are the laptop deck's steps, which that file names in its introduction.
 
-Before running: the Mac app is open, the phone is unlocked, unfolded and upright with its cable
-unplugged, and both are on the same Wi-Fi. The run takes about six minutes, installs the phone
-app it has just built and restarts it. The Mac stays usable, but the phone moves the real cursor
-during the touch and trackpad steps, and the Emoji step opens the Mac's emoji picker for a
-moment and closes it with esc. The typing steps need the Accessibility permission for the
-terminal this runs in; without it they cannot run, which counts as failed.
+The simulator has no iCloud Keychain, so the Mac's key never reaches it by itself. This script
+builds the Viewer, which can read that key, has it print the key (Viewer/ViewerApp.swift,
+-exportKey, debug builds only) and launches the phone app with it in SIDECAR_TEST_MAC_KEY. The
+key stays in that simulator's Keychain afterwards.
 
-No test can bend the phone, so the laptop deck (layout A) is checked with Laptop layout set to
-"On"; the run puts the old setting back. The deck steps are named A1 to A5.
+Before running: the Mac app is open and AXe is installed (brew install cameroncooke/axe/axe).
+The run starts the iPhone Duo simulator if it is not running, builds the phone app, installs it
+there and restarts it, and takes about six minutes. The Mac stays usable, but the phone moves
+the real cursor during the touch and trackpad steps, and the Emoji step opens the Mac's emoji
+picker for a moment and closes it with esc. The typing steps need the Accessibility permission
+for the terminal this runs in; without it they cannot run, which counts as failed.
 
-    python3 DeviceCheck/run.py --device "My iPhone"
+The deck steps set Laptop layout to "On" and put the old setting back. The size step (A5) folds
+the simulator to a laptop angle with AXe, through PhoneSimTests/fold-helper.py, which this script
+starts; AXe also takes the screenshots, because a picture taken inside the simulator is black.
 
-Still for a person, because no test can do them: plugging and unplugging the cable, turning,
-folding and bending the phone, two-finger gestures, the Mac's own menu, and switching off a
-permission.
+    python3 DeviceCheck/run.py
+
+Not covered, because the simulator cannot do them: the USB cable, the real hinge sensor, turning
+the real phone, two-finger gestures, the Mac's own menu, and switching off a permission.
 """
 import argparse
 import atexit
@@ -29,6 +35,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -40,6 +48,8 @@ SUBSYSTEM = "com.frankcottone.sidecarmini"
 TESTS = "SidecarPhoneUITests/DeviceCheckUITests"
 PORT = 52020  # Wire.defaultPort
 PHONE_APP = "com.frankcottone.sidecarmini.phone"
+HOST_DEFAULTS = "com.frankcottone.sidecarmini.host"  # the Mac app's settings, where its ID is kept
+FOLD_HELPER_PORT = 52031  # DEFAULT_PORT in PhoneSimTests/fold-helper.py
 
 results = []  # (step, what, "PASS" | "FAIL" | "SKIP", detail)
 
@@ -64,25 +74,104 @@ def note(step, what, ok, detail):
     print(f"  [{status}] step {step}: {what}\n         {detail}", flush=True)
 
 
-def find_device(wanted):
-    """The phone's hardware ID, which xcodebuild wants, from its name or ID."""
-    with tempfile.NamedTemporaryFile(suffix=".json") as out:
-        run(["xcrun", "devicectl", "list", "devices", "--json-output", out.name], timeout=60)
-        devices = json.load(open(out.name)).get("result", {}).get("devices", [])
-    phones = []
-    for device in devices:
-        hardware = device.get("hardwareProperties", {})
-        if hardware.get("reality") != "physical" or hardware.get("deviceType") != "iPhone":
-            continue
-        if device.get("connectionProperties", {}).get("tunnelState") == "unavailable":
-            continue
-        phones.append((device.get("deviceProperties", {}).get("name", "?"), hardware.get("udid", "")))
-    if wanted:
-        phones = [p for p in phones if wanted in p]
-    if len(phones) != 1:
-        names = ", ".join(name for name, _ in phones) or "none"
-        sys.exit(f"Need exactly one reachable iPhone; found: {names}. Pass --device with its name.")
-    return phones[0]
+def errors(out):
+    return "\n".join(l for l in out.splitlines() if "error" in l)[-3000:] or out[-1500:]
+
+
+def build_settings(arguments, names):
+    """Some of xcodebuild's build settings for the given scheme and destination."""
+    _, out = run(["xcodebuild", "-project", PROJECT] + arguments + ["-showBuildSettings"], timeout=120)
+    found = dict(re.findall(r"^\s*(" + "|".join(names) + r") = (.*)$", out, re.M))
+    return {name: found.get(name, "").strip() for name in names}
+
+
+def find_simulator(wanted):
+    """The simulator to use, named or numbered `wanted`, started if it is not running: (name, UDID)."""
+    done = subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+    try:
+        runtimes = json.loads(done.stdout).get("devices", {})
+    except ValueError:
+        sys.exit("Could not list the simulators: " + (done.stderr or done.stdout)[-400:])
+    matching = [d for devices in runtimes.values() for d in devices if wanted in (d["name"], d["udid"])]
+    booted = [d for d in matching if d["state"] == "Booted"]
+    chosen = booted or matching
+    if len(chosen) != 1:
+        found = ", ".join(f"{d['name']} ({d['udid']}, {d['state']})" for d in chosen) or "none"
+        sys.exit(f"Need exactly one simulator called {wanted!r}; found: {found}. Pass --simulator with its UDID.")
+    device = chosen[0]
+    if device["state"] != "Booted":
+        print(f"Starting the {device['name']} simulator...", flush=True)
+        run(["xcrun", "simctl", "boot", device["udid"]], timeout=120)
+        run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], timeout=600)
+        run(["open", "-a", "Simulator"], timeout=30)
+    return device["name"], device["udid"]
+
+
+def mac_key(build):
+    """The Mac app's Wi-Fi key, as the JSON the phone app reads from SIDECAR_TEST_MAC_KEY.
+
+    The key lives in a Keychain group only this project's signed apps can read. The Viewer is one
+    of them, and its debug build prints a key when started with -exportKey <the Mac's ID>.
+    """
+    code, host_id = run(["defaults", "read", HOST_DEFAULTS, "hostID"], timeout=30)
+    host_id = host_id.strip()
+    if code != 0 or not host_id:
+        sys.exit("The Mac app has no ID yet (defaults read " + HOST_DEFAULTS + " hostID). Open it once first.")
+    viewer = ["-scheme", "SidecarViewer", "-configuration", "Debug", "-destination", "platform=macOS"]
+    if build:
+        print("Building the Viewer, which hands the Mac's key to the simulator...", flush=True)
+        code, out = run(["xcodebuild", "-project", PROJECT] + viewer + ["build"], timeout=1200)
+        if code != 0:
+            sys.exit("The Viewer did not build:\n" + errors(out))
+    settings = build_settings(viewer, ("TARGET_BUILD_DIR", "EXECUTABLE_PATH"))
+    binary = os.path.join(settings["TARGET_BUILD_DIR"], settings["EXECUTABLE_PATH"])
+    if not os.path.isfile(binary):
+        sys.exit(f"Could not find the Viewer (looked for {binary}). Run without --no-build.")
+    done = subprocess.run([binary, "-exportKey", host_id], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, timeout=60)
+    try:
+        key = json.loads(done.stdout)
+    except ValueError:
+        key = {}
+    if key.get("hostID") != host_id or not key.get("secret"):
+        sys.exit("The Viewer did not hand over the Mac app's key: " + (done.stderr or done.stdout or "no output")[-400:])
+    return done.stdout.strip()
+
+
+class FoldHelper:
+    """PhoneSimTests/fold-helper.py, which runs AXe for the test inside the simulator."""
+
+    def __init__(self, udid, screenshots, work):
+        if not shutil.which("axe"):
+            sys.exit("AXe is not installed: brew install cameroncooke/axe/axe")
+        self.log = os.path.join(work, "fold-helper.log")
+        with open(self.log, "w") as log:
+            self.process = subprocess.Popen([sys.executable, os.path.join(ROOT, "PhoneSimTests", "fold-helper.py"),
+                                             "--udid", udid, "--screenshots", screenshots],
+                                            stdout=log, stderr=subprocess.STDOUT)
+        atexit.register(self.process.terminate)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if self.process.poll() is not None:
+                break
+            if self.ping():
+                time.sleep(0.3)
+                # Another helper already on the port answers the ping, but this one then exits.
+                if self.process.poll() is None:
+                    return
+                break
+            time.sleep(0.3)
+        sys.exit("The fold helper did not start:\n" + open(self.log).read()[-800:])
+
+    @staticmethod
+    def ping():
+        try:
+            with socket.create_connection(("127.0.0.1", FOLD_HELPER_PORT), timeout=2) as connection:
+                connection.sendall(b"ping\n")
+                return connection.makefile().readline().strip() == "ok"
+        except OSError:
+            return False
 
 
 def host_log(since):
@@ -153,37 +242,40 @@ def near(event, x, y, tolerance):
 
 
 class Phone:
+    """The phone app in the simulator, and the test that drives it."""
+
     def __init__(self, udid, mac_name, work):
         self.udid, self.mac_name, self.work = udid, mac_name, work
         self.output = ""  # what the last phase printed
 
     def build(self):
-        print("Building the phone app and its test...", flush=True)
+        print("Building the phone app and its test for the simulator...", flush=True)
         code, out = run(["xcodebuild", "-project", PROJECT, "-scheme", "SidecarPhone",
-                         "-destination", f"id={self.udid}", "-allowProvisioningUpdates", "build-for-testing"],
-                        timeout=1200)
+                         "-destination", f"id={self.udid}", "build-for-testing"], timeout=1200)
         if code != 0:
-            sys.exit("The build failed:\n" + "\n".join(l for l in out.splitlines() if "error" in l)[-3000:])
+            sys.exit("The build failed:\n" + errors(out))
 
-    def install_and_start(self):
-        """Puts the freshly built app on the phone and opens it.
+    def install_and_start(self, key):
+        """Puts the freshly built app in the simulator and opens it with the Mac's key.
 
-        The tests do neither reliably: they leave an app that is already installed alone, even an
-        older build, and they close any app they had to launch themselves when a phase ends.
+        The app saves the key it finds in SIDECAR_TEST_MAC_KEY (simulator builds only; see
+        PhoneModel.init), so it trusts the real Mac app from then on. The tests leave an app that
+        is already running alone, so the session carries over from one phase to the next.
         """
-        _, out = run(["xcodebuild", "-project", PROJECT, "-scheme", "SidecarPhone",
-                      "-destination", f"id={self.udid}", "-showBuildSettings"], timeout=120)
-        settings = dict(re.findall(r"^\s*(TARGET_BUILD_DIR|FULL_PRODUCT_NAME) = (.*)$", out, re.M))
-        app = os.path.join(settings.get("TARGET_BUILD_DIR", ""), settings.get("FULL_PRODUCT_NAME", ""))
+        settings = build_settings(["-scheme", "SidecarPhone", "-destination", f"id={self.udid}"],
+                                  ("TARGET_BUILD_DIR", "FULL_PRODUCT_NAME"))
+        app = os.path.join(settings["TARGET_BUILD_DIR"], settings["FULL_PRODUCT_NAME"])
         if not os.path.isdir(app):
             sys.exit(f"Could not find the built phone app (looked for {app}). Run without --no-build.")
-        code, out = run(["xcrun", "devicectl", "device", "install", "app", "--device", self.udid, app], timeout=300)
+        run(["xcrun", "simctl", "terminate", self.udid, PHONE_APP], timeout=60)
+        code, out = run(["xcrun", "simctl", "install", self.udid, app], timeout=300)
         if code != 0:
-            sys.exit("Could not install the app on the phone (is it unlocked?):\n" + out[-800:])
-        code, out = run(["xcrun", "devicectl", "device", "process", "launch", "--device", self.udid, PHONE_APP],
-                        timeout=120)
+            sys.exit("Could not install the app in the simulator:\n" + out[-800:])
+        # simctl hands the app every variable that starts with SIMCTL_CHILD_, without the prefix.
+        code, out = run(["xcrun", "simctl", "launch", self.udid, PHONE_APP], timeout=120,
+                        env=dict(os.environ, SIMCTL_CHILD_SIDECAR_TEST_MAC_KEY=key))
         if code != 0:
-            sys.exit("Could not open the app on the phone (is it unlocked?):\n" + out[-800:])
+            sys.exit("Could not open the app in the simulator:\n" + out[-800:])
         time.sleep(3)
 
     def phase(self, name, seconds=240, extra=None):
@@ -195,13 +287,13 @@ class Phone:
         self.output = ""
         try:
             code, out = run(["xcodebuild", "-project", PROJECT, "-scheme", "SidecarPhone",
-                             "-destination", f"id={self.udid}", "-allowProvisioningUpdates",
+                             "-destination", f"id={self.udid}",
                              # Without this a failed phase spends minutes collecting diagnostics.
                              "-collect-test-diagnostics", "never",
                              f"-only-testing:{TESTS}/{name}", "-resultBundlePath", bundle,
                              "test-without-building"], timeout=seconds, env=env)
         except subprocess.TimeoutExpired:
-            return False, f"the phone did not finish within {seconds} s"
+            return False, f"the simulator did not finish within {seconds} s"
         self.output = out
         if code == 0 and "TEST EXECUTE SUCCEEDED" in out:
             return True, ""
@@ -214,26 +306,16 @@ class Phone:
         """What the last phase printed after "DEVICECHECK <prefix>", one entry per line."""
         return re.findall(r"DEVICECHECK " + re.escape(prefix) + r"(.*)", self.output)
 
-    def keep_screenshots(self, name, folder):
-        """Copies a phase's screenshots out of its results file. Returns the files copied."""
-        bundle = os.path.join(self.work, name + ".xcresult")
-        target = os.path.join(folder, name)
-        if not os.path.isdir(bundle):
-            return []
-        run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", target], timeout=120)
-        if not os.path.isdir(target):
-            return []
-        return sorted(os.path.join(target, f) for f in os.listdir(target) if f.lower().endswith((".png", ".jpg", ".jpeg", ".heic")))
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--device", help="the iPhone's name or ID, when more than one is reachable")
+    parser.add_argument("--simulator", default="iPhone Duo",
+                        help="the simulator's name or UDID (default: iPhone Duo; the one running, if several)")
     parser.add_argument("--mac-name", help="this Mac's name as the phone lists it (default: its computer name)")
-    parser.add_argument("--no-build", action="store_true", help="reuse the last build of the phone app and test")
+    parser.add_argument("--no-build", action="store_true", help="reuse the last build of the phone app, its test and the Viewer")
     parser.add_argument("--report", help="also write the results to this file, as JSON")
     parser.add_argument("--keep", action="store_true", help="keep the working folder (logs, screenshots)")
-    parser.add_argument("--screenshots", help="folder to copy layout A's screenshot into (default: the working folder)")
+    parser.add_argument("--screenshots", help="folder for the screenshots AXe takes (default: screenshots in the working folder)")
     args = parser.parse_args()
 
     code, pids = run(["pgrep", "-f", "Sidecar Mini.app/Contents/MacOS/Sidecar Mini"])
@@ -241,18 +323,21 @@ def main():
         sys.exit("Open the Sidecar Mini app on this Mac first.")
     host_pid = int(pids.split()[0])
     mac_name = args.mac_name or run(["scutil", "--get", "ComputerName"])[1].strip()
-    phone_name, udid = find_device(args.device)
+    simulator_name, udid = find_simulator(args.simulator)
     work = tempfile.mkdtemp(prefix="sidecar-device-check-")
-    print(f"Phone: {phone_name}. Mac: {mac_name}. Working folder: {work}", flush=True)
+    screenshots = os.path.abspath(args.screenshots) if args.screenshots else os.path.join(work, "screenshots")
+    print(f"Simulator: {simulator_name} ({udid}). Mac: {mac_name}. Working folder: {work}", flush=True)
 
+    key = mac_key(build=not args.no_build)
     phone = Phone(udid, mac_name, work)
     if not args.no_build:
         phone.build()
-    print("Installing and opening the phone app...", flush=True)
-    phone.install_and_start()
+    FoldHelper(udid, screenshots, work)
+    print("Installing and opening the phone app with the Mac's key...", flush=True)
+    phone.install_and_start(key)
     probe = Probe(work, host_pid)
 
-    # Step 2: connect from the phone over Wi-Fi.
+    # Step 2: connect from the phone over Wi-Fi. Every later step depends on this one.
     print("Connecting over Wi-Fi...", flush=True)
     began = time.time()
     ok, why = phone.phase("test01_connectOverWiFi")
@@ -405,21 +490,20 @@ def main():
 
     print("Measuring layout A...", flush=True)
     ok, why = phone.phase("test04f_sizes")
-    shots = phone.keep_screenshots("test04f_sizes", args.screenshots or work)
+    shots = phone.printed("screenshot ")
     sizes = phone.printed("size ")
     bottom = phone.printed("the phone keeps ")
-    note("A5", "Each part of layout A has the size the design gives, within 1 pt", ok,
+    note("A5", "Folded to a laptop angle, each part of layout A has the size the design gives, within 1 pt", ok,
          (why or f"{len(sizes)} measurements matched"
           + (f"; the phone keeps {bottom[0].strip()}" if bottom else ""))
-         + (f". Screenshot kept: {shots[0]}" if shots else ". No screenshot could be copied out of the results file."))
+         + (f". Screenshot kept: {shots[-1].strip()}" if shots else ". AXe took no screenshot."))
 
     if laptop_before is None:
         note("A6", "Laptop layout is put back to what it was", False,
              "the phone never reported the choice from before, so Laptop layout was left on \"On\"")
     else:
         ok, why = phone.phase("test04g_restoreLaptopLayout", extra={"LAPTOP_LAYOUT": laptop_before})
-        if not ok:
-            note("A6", f"Laptop layout is put back to {laptop_before}", False, why)
+        note("A6", f"Laptop layout is put back to {laptop_before}", ok, why or "the controls show it again")
 
     # Step 16: a connection without the key must not end the session.
     print("Knocking on the Mac's port without the key...", flush=True)
@@ -441,14 +525,14 @@ def main():
     note("17", "The session survives a minute with the app off screen", ok and not ended,
          why or f"Mac log: the session ended {ended}")
 
-    # Step 13 (the part without a cable): Disconnect on the phone.
+    # Step 13a: Disconnect on the phone.
     print("Disconnecting...", flush=True)
     began = time.time()
     ok, why = phone.phase("test07_disconnect")
     time.sleep(2)
     closed = any("client closed" in l for l in host_log(began))
     gone = any(e["type"] == "noScreen" for e in probe.events(began))
-    note("13a", "Disconnect on the phone removes the display from the Mac (cable part not covered)",
+    note("13a", "Disconnect on the phone removes the display from the Mac",
          ok and closed and gone, why or f"Mac log: session closed {closed}; the display disappeared {gone}")
 
     finish(args, work, "")
@@ -458,7 +542,9 @@ def finish(args, work, remark):
     failed = [r for r in results if r[2] == "FAIL"]
     skipped = [r for r in results if r[2] == "SKIP"]
     print(f"\n{len(results) - len(failed) - len(skipped)} passed, {len(failed)} failed, {len(skipped)} skipped. {remark}")
-    print("Not covered, still for a person: steps 1, 3, 4, 5, 6, 9, 12, 13b, 14, 15, 18 and the cable half of 13a.")
+    print("Not covered, because the simulator cannot do them: steps 1, 3, 4, 5, 6, 9, 12, 13b, 14, 15 and 18 "
+          "(the cable, turning the phone, two fingers, the Mac's menu, a permission switched off), and the real hinge sensor.")
+    print(f"Screenshots, if any: {os.path.join(work, 'screenshots')} unless --screenshots named another folder.")
     if args.report:
         with open(args.report, "w") as out:
             json.dump([dict(step=s, what=w, status=st, detail=d) for s, w, st, d in results], out, indent=2)

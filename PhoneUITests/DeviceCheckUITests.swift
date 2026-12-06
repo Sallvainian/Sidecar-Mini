@@ -1,13 +1,17 @@
 import XCTest
 
-/// Drives the phone app on a real iPhone while `DeviceCheck/run.py` watches the Mac's side.
+/// Drives the phone app in the iPhone Duo simulator, connected to the real Mac app on the same
+/// Mac, while `DeviceCheck/run.py` watches the Mac's side. `run.py` hands the phone app the
+/// Mac app's key when it starts it, and starts `PhoneSimTests/fold-helper.py`, through which the
+/// size phase folds the simulator and every phase has AXe take its screenshots (`FoldHelper`).
 ///
 /// Each method is one phase. `run.py` starts them one at a time and checks in between what the
 /// Mac received, so these are not independent tests: the app is left running and the session
 /// carries over from one phase to the next. Run them through `run.py`, not from Xcode.
 ///
-/// No test can bend the phone, so the phases that need the laptop deck turn Laptop layout "On"
-/// (`test04_showLayoutA`) and `test04g_restoreLaptopLayout` puts the old choice back.
+/// The phases that need the laptop deck turn Laptop layout "On" (`test04_showLayoutA`), and
+/// `test04g_restoreLaptopLayout` puts the old choice back; the size phase also folds the
+/// simulator to a laptop angle with AXe.
 final class DeviceCheckUITests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -41,7 +45,7 @@ final class DeviceCheckUITests: XCTestCase {
             XCTFail("the phone refused to connect: \(text)")
         }
         XCTAssertTrue(waitForSession(20), "no picture appeared after tapping the Mac")
-        attachScreenshot("connected")
+        keepScreenshot("connected")
     }
 
     /// A tap and a drag at fixed places on the picture. `run.py` checks that the Mac got a click
@@ -73,7 +77,7 @@ final class DeviceCheckUITests: XCTestCase {
         XCTAssertTrue(element("key-h").waitForExistence(timeout: 5), "the keyboard did not appear with Laptop layout on")
         XCTAssertTrue(deckMore.exists, "layout A's button row did not appear with Laptop layout on")
         XCTAssertFalse(showControls.exists, "the floating … button stayed while the deck shows")
-        attachScreenshot("layout A")
+        keepScreenshot("layout-a")
     }
 
     /// Types "the quick brown fox" and ⌘C on layout A's keys.
@@ -108,7 +112,7 @@ final class DeviceCheckUITests: XCTestCase {
         XCTAssertTrue(click.waitForExistence(timeout: 5), "the Keyboard button did not show the big trackpad")
         XCTAssertTrue(app.buttons["Right-click"].exists, "the big trackpad has no Right-click button")
         XCTAssertTrue(keyboardButton.isSelected, "the Keyboard button does not report on")
-        attachScreenshot("big trackpad")
+        keepScreenshot("big-trackpad")
         let pad = element("trackpad-pad")
         pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
@@ -127,11 +131,11 @@ final class DeviceCheckUITests: XCTestCase {
         deckMore.tap()
         XCTAssertTrue(app.staticTexts["Layout"].waitForExistence(timeout: 5), "More did not open its panel")
         XCTAssertTrue(app.buttons["layout-a"].isSelected, "layout A is not marked as the current layout")
-        attachScreenshot("More panel")
+        keepScreenshot("more-panel")
         app.buttons["Connection and screen"].tap()
         XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["On"].isSelected, "the controls do not show Laptop layout On")
-        attachScreenshot("controls from More")
+        keepScreenshot("controls-from-more")
         app.buttons["Hide"].tap()
         XCTAssertTrue(waitForSession(5), "the controls did not close")
     }
@@ -146,13 +150,19 @@ final class DeviceCheckUITests: XCTestCase {
         sleep(3)
     }
 
-    /// Measures layout A against EXPERIENCE.md, "Sizes on the iPhone Duo", within 1 pt, and
-    /// keeps a screenshot as a record. If the phone keeps more than 16 pt free at the bottom,
-    /// only the trackpad may be shorter, by the difference.
-    func test04f_sizes() {
+    /// Folds the simulator to a laptop angle with AXe, then measures layout A against
+    /// EXPERIENCE.md, "Sizes on the iPhone Duo", within 1 pt, and keeps a screenshot as a record.
+    /// If the phone keeps more than 16 pt free at the bottom, only the trackpad may be shorter, by
+    /// the difference.
+    func test04f_sizes() throws {
         requireDeck()
+        try FoldHelper.setHinge(90)
+        // Let any relayout and the 0.25 s slide finish before measuring.
+        sleep(2)
         XCTAssertTrue(element("key-q").waitForExistence(timeout: 5), "the keys are hidden")
-        attachScreenshot("layout A sizes")
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(screen.height, screen.width, "the fold does not run across the screen (\(screen.size))")
+        keepScreenshot("layout-a-sizes")
         var wrong: [String] = []
         func check(_ name: String, _ found: CGFloat, _ expected: CGFloat) {
             print(String(format: "DEVICECHECK size %@: %.1f (design %.1f)", name, found, expected))
@@ -237,7 +247,7 @@ final class DeviceCheckUITests: XCTestCase {
     func test07_disconnect() {
         requireSession()
         disconnect()
-        attachScreenshot("after-disconnect")
+        keepScreenshot("after-disconnect")
     }
 
     // MARK: - Helpers
@@ -302,10 +312,14 @@ final class DeviceCheckUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    private func attachScreenshot(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+    /// Has AXe save a picture of the simulator's screen on the Mac and prints where, for
+    /// `run.py`. A picture the test takes itself comes out black in the iPhone Duo simulator.
+    /// A missing picture is printed, not failed: the pictures are a record, not a check.
+    private func keepScreenshot(_ name: String) {
+        do {
+            print("DEVICECHECK screenshot \(try FoldHelper.screenshot(name))")
+        } catch {
+            print("DEVICECHECK no screenshot \(name): \(error)")
+        }
     }
 }

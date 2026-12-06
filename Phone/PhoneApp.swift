@@ -55,7 +55,8 @@ final class PhoneModel: ObservableObject {
 
     init() {
         #if targetEnvironment(simulator)
-        // The simulator check (PhoneSimTests) plays the Mac and hands over its key here: the
+        // The simulator check (PhoneSimTests) plays the Mac and hands over its key here, and the
+        // local simulator check (DeviceCheck/run.py) hands over the real Mac app's key: the
         // simulator has no iCloud Keychain to bring one, and Xcode gives the test no access to
         // this app's Keychain. Never compiled for a real phone.
         if let json = ProcessInfo.processInfo.environment["SIDECAR_TEST_MAC_KEY"]?.data(using: .utf8),
