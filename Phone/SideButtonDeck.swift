@@ -5,10 +5,15 @@ import UIKit
 /// The whole deck in layout B: the keyboard above a narrower trackpad, with a column of five
 /// key-shaped buttons on each side of it. The six extra keys and the Zoom pair lie on the trackpad.
 ///
-/// One UIKit view holds all three parts, placed from `DeckLayoutB.frames`. The buttons view lies
-/// on top over the whole deck and takes only the touches that land on a button, an extra key or
-/// the open Zoom pair (`DeckButtonRowView.point(inside:with:)`); UIKit hands every other touch to
-/// the keyboard or the trackpad beneath it.
+/// And in layout C: the keyboard above a trackpad as wide as layout A's, with the ten buttons
+/// drawn on it as plain icons, five along each side.
+///
+/// One UIKit view holds all three parts, placed from `DeckLayoutB.frames` or `DeckLayoutC.frames`.
+/// The buttons view lies on top over the whole deck and takes only the touches that land on a
+/// button, an extra key or the open Zoom pair (`DeckButtonRowView.point(inside:with:)`); UIKit
+/// hands every other touch to the keyboard or the trackpad beneath it, and keeps sending it there
+/// until the finger lifts. In layout C that is the whole touch rule: a touch that starts on the
+/// trackpad never reaches an icon it slides over.
 final class SideButtonDeckView: UIView {
     let buttons: DeckButtonRowView
     let trackpad: TrackpadUIView
@@ -37,11 +42,14 @@ final class SideButtonDeckView: UIView {
     }
 
     private let modifiers: ModifierState
+    /// B or C. A view is made for one layout and never changes it.
+    let layout: DeckLayoutChoice
 
-    init(modifiers: ModifierState, keysHidden: Bool) {
+    init(modifiers: ModifierState, keysHidden: Bool, layout: DeckLayoutChoice) {
         self.modifiers = modifiers
         self.keysHidden = keysHidden
-        buttons = DeckButtonRowView(modifiers: modifiers, layout: .b)
+        self.layout = layout
+        buttons = DeckButtonRowView(modifiers: modifiers, layout: layout)
         trackpad = TrackpadUIView(modifiers: modifiers)
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -73,7 +81,9 @@ final class SideButtonDeckView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         // The same rectangles the tests compare with the design.
-        let frames = DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden)
+        let frames = layout == .c
+            ? DeckLayoutC.frames(deck: bounds.size, keyboardHidden: keysHidden)
+            : DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden)
         buttons.frame = bounds
         trackpad.frame = frames.trackpadArea
         if let keys = frames.keyboard {
@@ -85,11 +95,14 @@ final class SideButtonDeckView: UIView {
     }
 }
 
-/// Layout B's deck for SwiftUI. `InputDeck` owns what is on and what a button does; this only
-/// hands it on.
+/// Layout B's or layout C's deck for SwiftUI. `InputDeck` owns what is on and what a button does;
+/// this only hands it on.
 struct SideButtonDeck: UIViewRepresentable {
     let session: ClientSession
     let modifiers: ModifierState
+    /// B or C. The UIKit view keeps the layout it was made with, so `InputDeck` gives each
+    /// layout its own view (`.id`).
+    let layout: DeckLayoutChoice
     let keysHidden: Bool
     let swipeEnabled: Bool
     let onButtons: Set<DeckButton>
@@ -100,7 +113,7 @@ struct SideButtonDeck: UIViewRepresentable {
     let closeZoomPair: () -> Void
 
     func makeUIView(context: Context) -> SideButtonDeckView {
-        let view = SideButtonDeckView(modifiers: modifiers, keysHidden: keysHidden)
+        let view = SideButtonDeckView(modifiers: modifiers, keysHidden: keysHidden, layout: layout)
         view.onKey = { [session] in session.send($0) }
         view.onPointer = { [session] in session.send($0) }
         view.trackpad.onScroll = { [session] in session.send($0) }

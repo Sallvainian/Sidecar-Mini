@@ -176,7 +176,7 @@ public enum DeckTarget: Equatable, Sendable {
     case zoomPair
 }
 
-/// Which of the three deck layouts is shown. A and B are built; C is drawn "off" in the picker.
+/// Which of the three deck layouts is shown. All three are built and can be picked.
 public enum DeckLayoutChoice: String, CaseIterable, Sendable {
     case a, b, c
 
@@ -198,11 +198,12 @@ public enum DeckLayoutChoice: String, CaseIterable, Sendable {
 
     public var identifier: String { "layout-" + rawValue }
 
-    /// False draws the picture "off" and ignores taps.
-    public var isAvailable: Bool { self != .c }
+    /// False draws the picture "off" and ignores taps. Every layout is built, so it is true for
+    /// all three.
+    public var isAvailable: Bool { true }
 
     /// The layout the deck draws for a saved value: the saved one, or A when this build cannot
-    /// show it (C, nothing saved, a value it doesn't know).
+    /// show it (nothing saved, a value it doesn't know).
     public static func shown(_ rawValue: String?) -> DeckLayoutChoice {
         let choice = saved(rawValue)
         return choice.isAvailable ? choice : .a
@@ -380,16 +381,17 @@ public enum DeckLayoutB {
     public struct Frames: Equatable, Sendable {
         /// Nil while the keys are hidden.
         public var keyboard: CGRect?
-        /// The area the trackpad view fills, from column to column: the pad with 6 pt free on
-        /// each side, plus the click buttons when shown.
+        /// The area the trackpad view fills: the pad with 6 pt free on each side, plus the click
+        /// buttons when shown. Layout B: from column to column. Layout C: the deck's full width.
         public var trackpadArea: CGRect
         /// The surface a finger moves on.
         public var trackpad: CGRect
         /// Nil while the keys show: the small trackpad has no click buttons.
         public var clickButtons: DeckLayoutA.ClickButtons?
-        /// Each column button as drawn: a key.
+        /// Each button as drawn. Layout B: a key in a column. Layout C: the picture of an icon.
         public var buttons: [DeckButton: CGRect]
-        /// The area in which a touch counts for each button: the key and the gaps around it.
+        /// The area in which a touch counts for each button. Layout B: the key and the gaps
+        /// around it. Layout C: the area around the icon's picture, 44 × 44 pt on the iPhone Duo.
         public var touchAreas: [DeckButton: CGRect]
         /// The desktops' room at the top of the trackpad, empty until they are built. Nil while
         /// the six extra keys show in its place.
@@ -398,7 +400,8 @@ public enum DeckLayoutB {
         public var extraKeys: [ExtraKey: CGRect]
         /// The area in which a touch counts for each extra key.
         public var extraKeyTouchAreas: [ExtraKey: CGRect]
-        /// Where the Zoom button's pair sits while it is open: over the trackpad's right edge.
+        /// Where the Zoom button's pair sits while it is open: over the trackpad's right edge
+        /// (layout B) or on the trackpad, left of the magnifier icon (layout C).
         public var zoomPair: DeckLayoutA.ZoomPair
 
         /// What a point in the deck is on. Nil leaves the touch to the trackpad or the keyboard
@@ -492,6 +495,133 @@ public enum DeckLayoutB {
 
         // The capsule sits left of the Zoom button, centred on it.
         let zoom = buttons[.zoom] ?? .zero
+        let size = DeckLayoutA.zoomPairSize
+        let capsule = CGRect(x: zoom.minX - zoomPairGap - size.width, y: zoom.midY - size.height / 2,
+                             width: size.width, height: size.height)
+        var zoomButtons: [ZoomButton: CGRect] = [:]
+        let halfCapsule = capsule.width / CGFloat(ZoomButton.allCases.count)
+        for (index, button) in ZoomButton.allCases.enumerated() {
+            zoomButtons[button] = CGRect(x: capsule.minX + halfCapsule * CGFloat(index), y: capsule.minY,
+                                         width: halfCapsule, height: capsule.height)
+        }
+
+        return Frames(keyboard: keyboard, trackpadArea: area, trackpad: pad, clickButtons: clicks,
+                      buttons: buttons, touchAreas: touchAreas, desktops: extraKeysOpen ? nil : room,
+                      extraKeys: extraKeys, extraKeyTouchAreas: extraKeyTouchAreas,
+                      zoomPair: DeckLayoutA.ZoomPair(capsule: capsule, buttons: zoomButtons))
+    }
+}
+
+/// Where every part of layout C sits inside the deck: the keyboard on top and under it a
+/// trackpad as wide as layout A's, with the ten buttons drawn on it as plain icons, five along
+/// its left edge and five along its right. The desktops' room, the six extra keys and the Zoom
+/// pair lie on the trackpad between the two columns of icons. Sizes from EXPERIENCE.md, "Sizes on
+/// the iPhone Duo" and "Touch Targets".
+///
+/// The rectangles come back in layout B's `Frames`, so the phone places both layouts with the
+/// same code: `buttons` holds each icon's picture and `touchAreas` the area around it in which a
+/// touch counts as a press of the icon (`DeckTouchRule`).
+public enum DeckLayoutC {
+    public static let leftIcons: [DeckButton] = [.escape, .tab, .apps, .microphone, .keyboard]
+    public static let rightIcons: [DeckButton] = [.emoji, .displays, .zoom, .extraKeys, .more]
+
+    public static let topGap: CGFloat = 6
+    public static let keyboardHeight: CGFloat = 202
+    public static let gapAboveTrackpad: CGFloat = 8
+    /// The area in which a touch counts as a press of an icon.
+    public static let touchAreaSize = CGSize(width: 44, height: 44)
+    /// An icon's touch area starts this far inside the trackpad's left or right edge.
+    public static let iconInset: CGFloat = 12
+    /// The picture drawn in the middle of an icon's touch area is this wide and tall.
+    public static let pictureSize: CGFloat = 23
+    /// The icons leave this much of the trackpad free above the first and below the last. On a
+    /// trackpad too short for that, these two strips shrink before the touch areas do.
+    public static let freeStrip: CGFloat = 8
+    /// The Zoom pair's right edge stops this far left of the magnifier icon's touch area.
+    public static let zoomPairGap: CGFloat = 2
+
+    public typealias Frames = DeckLayoutB.Frames
+
+    /// A shorter deck shortens only the trackpad: the icons keep their 44 × 44 touch areas and
+    /// sit closer together, and on a trackpad under 220 pt tall the five areas of a column share
+    /// its height evenly. A narrower deck narrows the trackpad, and with it the desktops' room
+    /// and, under 300 pt of room, the six extra keys' places. The icons are on the trackpad, so
+    /// when the keys hide they spread over the big trackpad's height.
+    public static func frames(deck: CGSize, keyboardHidden: Bool, extraKeysOpen: Bool = false) -> Frames {
+        let inset = DeckLayoutA.trackpadInset
+        let padWidth = max(0, deck.width - inset * 2)
+
+        // The keyboard, the trackpad and the click buttons.
+        let keyboard: CGRect?
+        let area: CGRect
+        let pad: CGRect
+        let clicks: DeckLayoutA.ClickButtons?
+        if keyboardHidden {
+            area = CGRect(x: 0, y: topGap, width: deck.width, height: max(0, deck.height - topGap))
+            let padHeight = max(0, area.height - DeckLayoutA.clickButtonGap - DeckLayoutA.clickButtonHeight)
+            pad = CGRect(x: inset, y: area.minY, width: padWidth, height: padHeight)
+            let half = max(0, (deck.width - inset * 3) / 2)
+            let buttonY = pad.maxY + DeckLayoutA.clickButtonGap
+            clicks = DeckLayoutA.ClickButtons(
+                left: CGRect(x: inset, y: buttonY, width: half, height: DeckLayoutA.clickButtonHeight),
+                right: CGRect(x: inset * 2 + half, y: buttonY, width: half, height: DeckLayoutA.clickButtonHeight))
+            keyboard = nil
+        } else {
+            let keys = CGRect(x: 0, y: topGap, width: deck.width, height: keyboardHeight)
+            let padY = keys.maxY + gapAboveTrackpad
+            area = CGRect(x: 0, y: padY, width: deck.width, height: max(0, deck.height - padY))
+            pad = CGRect(x: inset, y: padY, width: padWidth, height: area.height)
+            keyboard = keys
+            clicks = nil
+        }
+
+        // The icons. The trackpad's height, less a free strip at its top and bottom, is split
+        // into five equal bands, and each touch area is centred in its band.
+        let count = CGFloat(leftIcons.count)
+        let strip = min(freeStrip, max(0, (pad.height - touchAreaSize.height * count) / 2))
+        let band = max(0, pad.height - strip * 2) / count
+        let areaHeight = min(touchAreaSize.height, band)
+        // A trackpad too narrow for two columns gives each half of what is left.
+        let areaWidth = min(touchAreaSize.width, max(0, (pad.width - iconInset * 2) / 2))
+        let picture = min(pictureSize, areaWidth, areaHeight)
+        var buttons: [DeckButton: CGRect] = [:]
+        var touchAreas: [DeckButton: CGRect] = [:]
+        for (column, x) in [(leftIcons, pad.minX + iconInset), (rightIcons, pad.maxX - iconInset - areaWidth)] {
+            for (index, button) in column.enumerated() {
+                let top = pad.minY + strip + band * CGFloat(index) + (band - areaHeight) / 2
+                let touchArea = CGRect(x: x, y: top, width: areaWidth, height: areaHeight)
+                touchAreas[button] = touchArea
+                buttons[button] = CGRect(x: touchArea.midX - picture / 2, y: touchArea.midY - picture / 2,
+                                         width: picture, height: picture)
+            }
+        }
+
+        // The desktops' room at the top of the trackpad, between the two columns of icons, or
+        // the six extra keys in its place.
+        let roomTop = DeckLayoutA.desktopsOnTrackpadInset
+        let roomSide = iconInset + touchAreaSize.width
+        let room = CGRect(x: pad.minX + roomSide, y: pad.minY + roomTop, width: max(0, pad.width - roomSide * 2),
+                          height: min(DeckLayoutA.desktopsOnTrackpadHeight, max(0, pad.height - roomTop)))
+        var extraKeys: [ExtraKey: CGRect] = [:]
+        var extraKeyTouchAreas: [ExtraKey: CGRect] = [:]
+        if extraKeysOpen {
+            // The same keys and places as on layout B's trackpad.
+            let keys = ExtraKey.allCases
+            let slot = min(DeckLayoutB.extraKeySlotWidth, room.width / CGFloat(keys.count))
+            let side = (DeckLayoutB.extraKeySlotWidth - DeckLayoutB.extraKeySize.width) / 2
+            let keyWidth = max(0, slot - side * 2)
+            let keyHeight = min(DeckLayoutB.extraKeySize.height, max(0, pad.height - roomTop))
+            let reach = DeckLayoutB.extraKeyTouchReach
+            let left = room.midX - slot * CGFloat(keys.count) / 2
+            for (index, key) in keys.enumerated() {
+                let x = left + slot * CGFloat(index)
+                extraKeys[key] = CGRect(x: x + (slot - keyWidth) / 2, y: room.minY, width: keyWidth, height: keyHeight)
+                extraKeyTouchAreas[key] = CGRect(x: x, y: room.minY - reach, width: slot, height: keyHeight + reach * 2)
+            }
+        }
+
+        // The capsule sits left of the magnifier icon's touch area, centred on it.
+        let zoom = touchAreas[.zoom] ?? .zero
         let size = DeckLayoutA.zoomPairSize
         let capsule = CGRect(x: zoom.minX - zoomPairGap - size.width, y: zoom.midY - size.height / 2,
                              width: size.width, height: size.height)

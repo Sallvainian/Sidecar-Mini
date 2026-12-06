@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Folds, turns and taps the iPhone Duo simulator for the simulator check.
+"""Folds, turns, taps and swipes the iPhone Duo simulator for the simulator check.
 
 The check (PhoneSimTests/SimulatorCheckUITests.swift) runs inside the simulator and cannot run a
-program on the Mac. AXe, the tool that moves the simulator's hinge and taps its screen at an exact
-point, runs on the Mac. This helper sits between them: it listens on the Mac's own loopback
+program on the Mac. AXe, the tool that moves the simulator's hinge and touches its screen at exact
+points, runs on the Mac. This helper sits between them: it listens on the Mac's own loopback
 address, which the simulator shares, and runs one AXe command for each line the test sends
 (PhoneSimTests/FoldHelper.swift).
 
@@ -16,6 +16,11 @@ Lines it understands, and what it runs:
     rotate <left|right>          axe rotate <direction> --udid <UDID> --verbose
     displays                     axe displays --udid <UDID> --verbose
     tap <x> <y>                  axe tap -x <x> -y <y> --udid <UDID> --verbose
+    swipe <x1> <y1> <x2> <y2>    axe swipe --start-x <x1> --start-y <y1> --end-x <x2> --end-y <y2>
+                                 --udid <UDID> --verbose
+    two-finger-tap <x1> <y1> <x2> <y2>
+                                 axe gesture two-finger-tap -x <x1> -y <y1> --x2 <x2> --y2 <y2>
+                                 --udid <UDID> --verbose
     screenshot <name>            axe screenshot --udid <UDID> --output <folder>/<name>.png
 
 It answers each with one line: "ok", then what AXe printed (JSON, on one line), or "error" and
@@ -53,8 +58,15 @@ def axe_arguments(words):
     if words == ["displays"]:
         return ["displays"]
     # A point on the screen, in points: digits with an optional decimal part, nothing else.
-    if len(words) == 3 and words[0] == "tap" and all(re.fullmatch(r"\d{1,4}(\.\d{1,3})?", word) for word in words[1:]):
+    numbers = all(re.fullmatch(r"\d{1,4}(\.\d{1,3})?", word) for word in words[1:])
+    if len(words) == 3 and words[0] == "tap" and numbers:
         return ["tap", "-x", words[1], "-y", words[2]]
+    # One finger from the first point to the second in a straight line, taking a second.
+    if len(words) == 5 and words[0] == "swipe" and numbers:
+        return ["swipe", "--start-x", words[1], "--start-y", words[2], "--end-x", words[3], "--end-y", words[4]]
+    # Two fingers down and up together, one at each point.
+    if len(words) == 5 and words[0] == "two-finger-tap" and numbers:
+        return ["gesture", "two-finger-tap", "-x", words[1], "-y", words[2], "--x2", words[3], "--y2", words[4]]
     return None
 
 

@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Folds, turns and taps the iPhone Duo simulator from a test, through AXe.
+/// Folds, turns, taps and swipes the iPhone Duo simulator from a test, through AXe.
 ///
 /// AXe runs on the Mac and a test runs inside the simulator, so the test cannot start it. The two
 /// take turns through `PhoneSimTests/fold-helper.py`, which must be running on the Mac: the test
@@ -45,6 +45,20 @@ enum FoldHelper {
     static func tap(_ point: CGPoint) throws {
         try ask(String(format: "tap %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
                        Double(point.x), Double(point.y)))
+    }
+
+    /// Has AXe slide one finger across the simulator's screen in a straight line, in points,
+    /// taking one second. The touch starts at `start`, which is what decides who gets it, and
+    /// lifts at `end`. Returns when the finger has lifted.
+    static func swipe(from start: CGPoint, to end: CGPoint) throws {
+        try ask(String(format: "swipe %.2f %.2f %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(start.x), Double(start.y), Double(end.x), Double(end.y)))
+    }
+
+    /// Has AXe tap the simulator's screen with two fingers at once, one at each point, in points.
+    static func twoFingerTap(_ first: CGPoint, _ second: CGPoint) throws {
+        try ask(String(format: "two-finger-tap %.2f %.2f %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
+                       Double(first.x), Double(first.y), Double(second.x), Double(second.y)))
     }
 
     /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).

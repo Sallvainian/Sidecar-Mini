@@ -63,11 +63,15 @@ jobs:
     # The phone app's side of the device checklist, against a stand-in Mac: connecting, tap and
     # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the buttons not
     # built yet, the More panel; layout B's side keys, sizes, touch areas, extra keys and Zoom
-    # pair, and switching between A and B), Disconnect, the background, a stranger without the
-    # key, the "update this device" message, and folding (PhoneSimTests/). The Mac's side and
-    # the USB cable still need the real devices.
+    # pair; layout C's icons on the trackpad, sizes, the rule that only a touch that starts on
+    # an icon presses it, extra keys and Zoom pair; and switching between A, B and C),
+    # Disconnect, the background, a stranger without the key, the "update this device" message,
+    # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
+    #
+    # 60 minutes: the run before layouts B and C had tests took 27 in all, and B added six tests
+    # and C five.
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -82,8 +86,9 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      # AXe moves the simulator's hinge and turns it for the fold tests, taps its screen at
-      # exact points for layout B's touch areas, and takes the pictures of the deck.
+      # AXe moves the simulator's hinge and turns it for the fold tests, takes the pictures of
+      # the deck, and touches its screen at exact points: taps for layout B's touch areas, and
+      # taps, swipes and two-finger taps for layout C's icons on the trackpad.
       - name: Install AXe
         run: brew install cameroncooke/axe/axe
 
@@ -119,7 +124,7 @@ jobs:
       # The fold helper is started first, in this same step so it lives as long as the tests:
       # a test runs inside the simulator and cannot start AXe on the Mac, so it asks the helper
       # to (PhoneSimTests/FoldHelper.swift). Without it the tests that fold the simulator or
-      # tap it at exact points fail.
+      # touch it at exact points fail.
       - name: Run the simulator check
         run: |
           python3 PhoneSimTests/fold-helper.py --udid "$SIM_UDID" --screenshots build/screenshots > build/fold-helper.log 2>&1 &

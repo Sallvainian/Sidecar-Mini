@@ -1,7 +1,7 @@
 import XCTest
 @testable import SidecarKit
 
-/// Layout A's and layout B's rectangles against EXPERIENCE.md, "Sizes on the iPhone Duo".
+/// Layout A's, B's and C's rectangles against EXPERIENCE.md, "Sizes on the iPhone Duo".
 final class DeckLayoutTests: XCTestCase {
     /// The deck on the iPhone Duo: 637 pt wide, 459.5 pt tall.
     private let duo = CGSize(width: 637, height: 459.5)
@@ -260,14 +260,14 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertEqual(DeckLayoutChoice.saved(""), .a)
         XCTAssertEqual(DeckLayoutChoice.allCases.map(\.title), ["A · Button row", "B · Side buttons", "C · Icons on trackpad"])
         XCTAssertEqual(DeckLayoutChoice.allCases.map(\.identifier), ["layout-a", "layout-b", "layout-c"])
-        XCTAssertEqual(DeckLayoutChoice.allCases.filter(\.isAvailable), [.a, .b])
+        XCTAssertEqual(DeckLayoutChoice.allCases.filter(\.isAvailable), [.a, .b, .c], "every layout can be picked")
     }
 
-    /// E01-REQ-27, -29: the deck draws the saved layout, or A for one this build cannot show.
+    /// E01-REQ-27, -29: the deck draws the saved layout, or A for a value this build does not know.
     func testShownLayout() {
         XCTAssertEqual(DeckLayoutChoice.shown("a"), .a)
         XCTAssertEqual(DeckLayoutChoice.shown("b"), .b)
-        XCTAssertEqual(DeckLayoutChoice.shown("c"), .a, "layout C is not built: the deck draws A")
+        XCTAssertEqual(DeckLayoutChoice.shown("c"), .c)
         XCTAssertEqual(DeckLayoutChoice.shown(nil), .a)
         XCTAssertEqual(DeckLayoutChoice.shown("z"), .a)
         XCTAssertEqual(DeckLayoutChoice.shown(""), .a)
@@ -584,5 +584,274 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertNil(closed.target(at: CGPoint(x: pair.midX, y: pair.minY - 5), zoomPairOpen: true))
         let zoom = try XCTUnwrap(closed.buttons[.zoom])
         XCTAssertEqual(closed.target(at: CGPoint(x: zoom.midX, y: zoom.midY), zoomPairOpen: true), .button(.zoom))
+    }
+
+    // MARK: - Layout C
+
+    /// E01-REQ-07: no button row and nothing beside the trackpad. The keyboard, 202 pt tall with
+    /// rows of 46, above a trackpad 625 pt wide that reaches the deck's bottom.
+    func testLayoutCKeysShowing() {
+        let frames = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        // Gap 6, keyboard 202, gap 8, trackpad 243.5.
+        XCTAssertEqual(frames.keyboard, CGRect(x: 0, y: 6, width: 637, height: 202))
+        XCTAssertEqual(frames.trackpad, CGRect(x: 6, y: 216, width: 625, height: 243.5))
+        XCTAssertEqual(frames.trackpadArea, CGRect(x: 0, y: 216, width: 637, height: 243.5))
+        XCTAssertEqual(frames.trackpad.maxY, duo.height)
+        XCTAssertNil(frames.clickButtons, "the small trackpad has no click buttons")
+        // The trackpad is as wide as layout A's, 6 pt in from each side of the deck.
+        XCTAssertEqual(frames.trackpad.minX, DeckLayoutA.frames(deck: duo, keyboardHidden: false).trackpad.minX)
+        XCTAssertEqual(frames.trackpad.width, DeckLayoutA.frames(deck: duo, keyboardHidden: false).trackpad.width)
+
+        var bottom: CGFloat = -6
+        for index in 0..<DeckLayoutA.keyboardRows {
+            let row = DeckLayoutA.keyboardRow(index, height: DeckLayoutC.keyboardHeight)
+            XCTAssertEqual(row.height, 46)
+            XCTAssertEqual(row.y, bottom + 6)
+            bottom = row.y + row.height
+        }
+        XCTAssertEqual(bottom, 202)
+    }
+
+    /// E01-REQ-07: ten 44 × 44 touch areas on the trackpad, five 12 pt in from its left edge and
+    /// five 12 pt in from its right, evenly spaced, in layout B's order; a 23 × 23 picture in
+    /// the middle of each.
+    func testLayoutCIcons() throws {
+        XCTAssertEqual(DeckLayoutC.leftIcons, [.escape, .tab, .apps, .microphone, .keyboard])
+        XCTAssertEqual(DeckLayoutC.rightIcons, [.emoji, .displays, .zoom, .extraKeys, .more])
+        XCTAssertEqual(DeckLayoutC.leftIcons, DeckLayoutB.leftColumn, "the same order as layout B")
+        XCTAssertEqual(DeckLayoutC.rightIcons, DeckLayoutB.rightColumn, "the same order as layout B")
+        XCTAssertEqual(Set(DeckLayoutC.leftIcons + DeckLayoutC.rightIcons), Set(DeckButton.allCases))
+
+        let frames = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        XCTAssertEqual(frames.touchAreas.count, 10)
+        XCTAssertEqual(frames.buttons.count, 10)
+        let tops: [CGFloat] = [224.75, 270.25, 315.75, 361.25, 406.75]
+        for (column, x) in [(DeckLayoutC.leftIcons, CGFloat(18)), (DeckLayoutC.rightIcons, CGFloat(575))] {
+            for (index, button) in column.enumerated() {
+                let area = try XCTUnwrap(frames.touchAreas[button]), picture = try XCTUnwrap(frames.buttons[button])
+                XCTAssertEqual(area, CGRect(x: x, y: tops[index], width: 44, height: 44), "\(button)")
+                XCTAssertEqual(picture, CGRect(x: x + 10.5, y: tops[index] + 10.5, width: 23, height: 23), "\(button)")
+                XCTAssertEqual(picture.midX, area.midX, "\(button)")
+                XCTAssertEqual(picture.midY, area.midY, "\(button)")
+                XCTAssertTrue(frames.trackpad.contains(area), "\(button) is not on the trackpad")
+            }
+        }
+        // 12 pt from the trackpad's edge to the touch area, on both sides.
+        XCTAssertEqual(try XCTUnwrap(frames.touchAreas[.escape]).minX - frames.trackpad.minX, 12)
+        XCTAssertEqual(frames.trackpad.maxX - (try XCTUnwrap(frames.touchAreas[.emoji])).maxX, 12)
+        // Evenly spaced: 8 pt of the trackpad free above and below, five bands of 45.5 between.
+        XCTAssertEqual(try XCTUnwrap(frames.touchAreas[.escape]).minY - frames.trackpad.minY, 8.75)
+        XCTAssertEqual(frames.trackpad.maxY - (try XCTUnwrap(frames.touchAreas[.keyboard])).maxY, 8.75)
+        // The extra keys opening moves no icon.
+        let open = DeckLayoutC.frames(deck: duo, keyboardHidden: false, extraKeysOpen: true)
+        XCTAssertEqual(open.touchAreas, frames.touchAreas)
+        XCTAssertEqual(open.buttons, frames.buttons)
+    }
+
+    /// E01-REQ-10: the big trackpad, 625 × 399.5, with Click and Right-click below it, and the
+    /// icons spread over its height.
+    func testLayoutCKeysHidden() throws {
+        let frames = DeckLayoutC.frames(deck: duo, keyboardHidden: true)
+        XCTAssertNil(frames.keyboard)
+        XCTAssertEqual(frames.trackpad, CGRect(x: 6, y: 6, width: 625, height: 399.5))
+        // The design says 625 × 400; the room left is half a point less.
+        XCTAssertEqual(frames.trackpad.height, 400, accuracy: 1)
+        let clicks = try XCTUnwrap(frames.clickButtons)
+        XCTAssertEqual(clicks.left, CGRect(x: 6, y: 411.5, width: 309.5, height: 48))
+        XCTAssertEqual(clicks.right, CGRect(x: 321.5, y: 411.5, width: 309.5, height: 48))
+        XCTAssertEqual(clicks.left.minY, frames.trackpad.maxY + 6)
+        XCTAssertEqual(clicks.left.maxY, duo.height)
+        XCTAssertEqual(clicks.right.maxX, frames.trackpad.maxX)
+        XCTAssertEqual(frames.trackpadArea, CGRect(x: 0, y: 6, width: 637, height: 453.5))
+        XCTAssertEqual(frames.trackpadArea, frames.trackpad.union(clicks.left).union(clicks.right).insetBy(dx: -6, dy: 0))
+        // The same trackpad and click buttons the trackpad view draws for layout A's sums.
+        XCTAssertEqual(clicks.left.width, (637 - 6 * 3) / 2)
+
+        let tops: [CGFloat] = [30.35, 107.05, 183.75, 260.45, 337.15]
+        for (column, x) in [(DeckLayoutC.leftIcons, CGFloat(18)), (DeckLayoutC.rightIcons, CGFloat(575))] {
+            for (index, button) in column.enumerated() {
+                let area = try XCTUnwrap(frames.touchAreas[button]), picture = try XCTUnwrap(frames.buttons[button])
+                XCTAssertEqual(area.minX, x, "\(button)")
+                XCTAssertEqual(area.minY, tops[index], accuracy: 0.001, "\(button)")
+                XCTAssertEqual(area.size, CGSize(width: 44, height: 44), "\(button)")
+                XCTAssertEqual(picture.size, CGSize(width: 23, height: 23), "\(button)")
+                XCTAssertEqual(picture.midX, area.midX, accuracy: 0.001, "\(button)")
+                XCTAssertEqual(picture.midY, area.midY, accuracy: 0.001, "\(button)")
+                XCTAssertTrue(frames.trackpad.contains(area), "\(button) is not on the big trackpad")
+            }
+        }
+    }
+
+    /// E01-REQ-07, -18: a bottom safe area over 16 pt makes the deck shorter. Only the trackpad
+    /// gives way: the keyboard is unchanged and the touch areas stay 44 × 44, closer together.
+    func testLayoutCOnAShorterDeck() throws {
+        let short = CGSize(width: 637, height: 441.5)
+        let tall = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        let frames = DeckLayoutC.frames(deck: short, keyboardHidden: false)
+        XCTAssertEqual(frames.keyboard, tall.keyboard)
+        XCTAssertEqual(frames.trackpad, CGRect(x: 6, y: 216, width: 625, height: 225.5))
+        for (column, x) in [(DeckLayoutC.leftIcons, CGFloat(18)), (DeckLayoutC.rightIcons, CGFloat(575))] {
+            for (index, button) in column.enumerated() {
+                XCTAssertEqual(frames.touchAreas[button],
+                               CGRect(x: x, y: 218.75 + 44 * CGFloat(index), width: 44, height: 44), "\(button)")
+                XCTAssertEqual(frames.buttons[button]?.size, CGSize(width: 23, height: 23), "\(button)")
+            }
+        }
+        XCTAssertEqual(frames.desktops, CGRect(x: 62, y: 224, width: 513, height: 26))
+        // The Zoom pair follows the magnifier.
+        XCTAssertEqual(frames.zoomPair.capsule, CGRect(x: 485, y: 309.75, width: 88, height: 38))
+
+        let hidden = DeckLayoutC.frames(deck: short, keyboardHidden: true)
+        XCTAssertEqual(hidden.trackpad, CGRect(x: 6, y: 6, width: 625, height: 381.5))
+        XCTAssertEqual(hidden.clickButtons?.left.height, 48)
+        XCTAssertEqual(hidden.clickButtons?.left.maxY, short.height)
+    }
+
+    /// E01-REQ-07: on a trackpad under 220 pt tall the five touch areas of a column share its
+    /// height evenly, and too little room never gives a negative size.
+    func testLayoutCOnADeckTooSmallForItsParts() throws {
+        // A 150-pt trackpad: five areas of 30, with no strip above, below or between them.
+        let cramped = DeckLayoutC.frames(deck: CGSize(width: 637, height: 216 + 150), keyboardHidden: false)
+        XCTAssertEqual(cramped.trackpad.height, 150)
+        for column in [DeckLayoutC.leftIcons, DeckLayoutC.rightIcons] {
+            for (index, button) in column.enumerated() {
+                let area = try XCTUnwrap(cramped.touchAreas[button])
+                XCTAssertEqual(area.minY, 216 + 30 * CGFloat(index), "\(button)")
+                XCTAssertEqual(area.size, CGSize(width: 44, height: 30), "\(button)")
+                XCTAssertEqual(cramped.buttons[button]?.size, CGSize(width: 23, height: 23), "\(button)")
+            }
+        }
+        XCTAssertEqual(cramped.touchAreas[.more]?.maxY, 366)
+        // Exactly 220 pt: the areas are 44 again and touch.
+        let exact = DeckLayoutC.frames(deck: CGSize(width: 637, height: 216 + 220), keyboardHidden: false)
+        XCTAssertEqual(exact.touchAreas[.escape], CGRect(x: 18, y: 216, width: 44, height: 44))
+        XCTAssertEqual(exact.touchAreas[.keyboard], CGRect(x: 18, y: 392, width: 44, height: 44))
+        // Between 220 and 236 pt the free strips shrink first and the areas stay 44.
+        let tight = DeckLayoutC.frames(deck: CGSize(width: 637, height: 216 + 230), keyboardHidden: false)
+        XCTAssertEqual(tight.touchAreas[.escape], CGRect(x: 18, y: 221, width: 44, height: 44))
+        XCTAssertEqual(tight.touchAreas[.tab], CGRect(x: 18, y: 265, width: 44, height: 44))
+
+        for hidden in [false, true] {
+            for extraKeysOpen in [false, true] {
+                let frames = DeckLayoutC.frames(deck: CGSize(width: 300, height: 100), keyboardHidden: hidden,
+                                                extraKeysOpen: extraKeysOpen)
+                var rects = [frames.trackpad, frames.trackpadArea, frames.zoomPair.capsule]
+                rects += frames.buttons.values
+                rects += frames.touchAreas.values
+                rects += frames.extraKeys.values
+                rects += frames.extraKeyTouchAreas.values
+                rects += [frames.keyboard, frames.desktops, frames.clickButtons?.left, frames.clickButtons?.right].compactMap { $0 }
+                for rect in rects {
+                    // `CGRect.width` hides a negative size, so the stored size is what is checked.
+                    XCTAssertGreaterThanOrEqual(rect.size.width, 0, "\(rect)")
+                    XCTAssertGreaterThanOrEqual(rect.size.height, 0, "\(rect)")
+                }
+                if !hidden {
+                    XCTAssertTrue(frames.touchAreas.values.allSatisfy { $0.height == 0 }, "no room for the icons")
+                    XCTAssertNil(frames.target(at: CGPoint(x: 30, y: 216), zoomPairOpen: false),
+                                 "an icon with no room still takes touches")
+                }
+            }
+        }
+        // No width at all.
+        let none = DeckLayoutC.frames(deck: .zero, keyboardHidden: false, extraKeysOpen: true)
+        XCTAssertEqual(none.trackpad.size.width, 0)
+        XCTAssertTrue(none.touchAreas.values.allSatisfy { $0.size.width == 0 })
+        XCTAssertTrue(none.extraKeys.values.allSatisfy { $0.size.width == 0 })
+    }
+
+    /// E01-REQ-18: the desktops' empty room at the top of the trackpad, 8 pt down, centred
+    /// between the two columns of icons, 513 pt wide; on a narrower trackpad, its width less 112.
+    func testLayoutCDesktopSpace() throws {
+        let showing = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        XCTAssertEqual(showing.desktops, CGRect(x: 62, y: 224, width: 513, height: 26))
+        XCTAssertEqual(showing.desktops?.midX, showing.trackpad.midX)
+        // Exactly the space between the columns: it starts where esc's touch area ends and ends
+        // where Emoji's starts.
+        XCTAssertEqual(showing.desktops?.minX, showing.touchAreas[.escape]?.maxX)
+        XCTAssertEqual(showing.desktops?.maxX, showing.touchAreas[.emoji]?.minX)
+        XCTAssertTrue(showing.extraKeys.isEmpty)
+        XCTAssertTrue(showing.extraKeyTouchAreas.isEmpty)
+        let hidden = DeckLayoutC.frames(deck: duo, keyboardHidden: true)
+        XCTAssertEqual(hidden.desktops, CGRect(x: 62, y: 14, width: 513, height: 26))
+
+        let narrow = DeckLayoutC.frames(deck: CGSize(width: 500, height: 459.5), keyboardHidden: false)
+        XCTAssertEqual(narrow.trackpad, CGRect(x: 6, y: 216, width: 488, height: 243.5))
+        XCTAssertEqual(narrow.desktops, CGRect(x: 62, y: 224, width: 376, height: 26))
+        XCTAssertEqual(narrow.touchAreas[.more]?.minX, 438)
+    }
+
+    /// E01-REQ-19: six 44 × 36 keys at x 171.5 + 50·n, 8 pt below the trackpad's top, in place
+    /// of the desktops' room; each takes touches in 50 × 44. The same places as in layout B.
+    func testLayoutCExtraKeys() throws {
+        let closed = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        XCTAssertEqual(DeckLayoutC.frames(deck: duo, keyboardHidden: false, extraKeysOpen: false), closed)
+        for (hidden, top) in [(false, CGFloat(216)), (true, CGFloat(6))] {
+            let open = DeckLayoutC.frames(deck: duo, keyboardHidden: hidden, extraKeysOpen: true)
+            XCTAssertNil(open.desktops, "the six keys take the desktops' room")
+            XCTAssertEqual(open.extraKeys.count, 6)
+            for (index, key) in ExtraKey.allCases.enumerated() {
+                let n = CGFloat(index)
+                XCTAssertEqual(open.extraKeys[key], CGRect(x: 171.5 + 50 * n, y: top + 8, width: 44, height: 36), "\(key)")
+                XCTAssertEqual(open.extraKeyTouchAreas[key], CGRect(x: 168.5 + 50 * n, y: top + 4, width: 50, height: 44), "\(key)")
+                XCTAssertTrue(open.trackpad.contains(try XCTUnwrap(open.extraKeyTouchAreas[key])), "\(key)")
+                // No extra key's touch area reaches an icon's.
+                for area in open.touchAreas.values {
+                    XCTAssertFalse(area.intersects(try XCTUnwrap(open.extraKeyTouchAreas[key])), "\(key)")
+                }
+            }
+            XCTAssertEqual(try XCTUnwrap(open.extraKeys[.undo]).minX - open.trackpad.minX,
+                           open.trackpad.maxX - (try XCTUnwrap(open.extraKeys[.volumeUp])).maxX)
+            // Nothing else moves.
+            let same = DeckLayoutC.frames(deck: duo, keyboardHidden: hidden)
+            XCTAssertEqual(open.buttons, same.buttons)
+            XCTAssertEqual(open.touchAreas, same.touchAreas)
+            XCTAssertEqual(open.trackpad, same.trackpad)
+            XCTAssertEqual(open.keyboard, same.keyboard)
+            XCTAssertEqual(open.zoomPair, same.zoomPair)
+        }
+        // The same x as on layout B's trackpad.
+        let b = DeckLayoutB.frames(deck: duo, keyboardHidden: false, extraKeysOpen: true)
+        let c = DeckLayoutC.frames(deck: duo, keyboardHidden: false, extraKeysOpen: true)
+        for key in ExtraKey.allCases {
+            XCTAssertEqual(c.extraKeys[key]?.minX, b.extraKeys[key]?.minX, "\(key)")
+        }
+
+        // A room under 300 pt shrinks the six places evenly: 240 pt gives six of 40.
+        let narrow = DeckLayoutC.frames(deck: CGSize(width: 364, height: 459.5), keyboardHidden: false, extraKeysOpen: true)
+        XCTAssertEqual(narrow.trackpad.width, 352)
+        for (index, key) in ExtraKey.allCases.enumerated() {
+            let n = CGFloat(index)
+            XCTAssertEqual(narrow.extraKeyTouchAreas[key], CGRect(x: 62 + 40 * n, y: 220, width: 40, height: 44), "\(key)")
+            XCTAssertEqual(narrow.extraKeys[key], CGRect(x: 65 + 40 * n, y: 224, width: 34, height: 36), "\(key)")
+        }
+    }
+
+    /// E01-REQ-23: an 88 × 38-pt capsule at (485, 318.75): its right edge 2 pt left of the
+    /// magnifier's touch area, centred on it, over the trackpad. With the keys hidden the same
+    /// rule from the icon's new place.
+    func testLayoutCZoomPair() throws {
+        let frames = DeckLayoutC.frames(deck: duo, keyboardHidden: false)
+        let pair = frames.zoomPair, zoom = try XCTUnwrap(frames.touchAreas[.zoom])
+        XCTAssertEqual(pair.capsule, CGRect(x: 485, y: 318.75, width: 88, height: 38))
+        XCTAssertEqual(pair.capsule.maxX, zoom.minX - 2)
+        XCTAssertEqual(pair.capsule.midY, zoom.midY)
+        XCTAssertEqual(pair.buttons[.zoomOut], CGRect(x: 485, y: 318.75, width: 44, height: 38))
+        XCTAssertEqual(pair.buttons[.zoomIn], CGRect(x: 529, y: 318.75, width: 44, height: 38))
+        XCTAssertTrue(frames.trackpad.contains(pair.capsule), "the pair is not over the trackpad")
+        // It covers no icon's touch area.
+        for area in frames.touchAreas.values {
+            XCTAssertFalse(area.intersects(pair.capsule))
+        }
+
+        let hidden = DeckLayoutC.frames(deck: duo, keyboardHidden: true)
+        let zoomHidden = try XCTUnwrap(hidden.touchAreas[.zoom])
+        XCTAssertEqual(zoomHidden.minY, 183.75, accuracy: 0.001)
+        XCTAssertEqual(hidden.zoomPair.capsule.minX, 485)
+        XCTAssertEqual(hidden.zoomPair.capsule.minY, 186.75, accuracy: 0.001)
+        XCTAssertEqual(hidden.zoomPair.capsule.size, CGSize(width: 88, height: 38))
+        XCTAssertEqual(hidden.zoomPair.capsule.maxX, zoomHidden.minX - 2)
+        XCTAssertEqual(hidden.zoomPair.capsule.midY, zoomHidden.midY, accuracy: 0.001)
+        XCTAssertTrue(hidden.trackpad.contains(hidden.zoomPair.capsule))
     }
 }

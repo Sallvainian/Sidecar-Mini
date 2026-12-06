@@ -1,0 +1,118 @@
+import CoreGraphics
+import Foundation
+
+/// Who a touch on layout C's deck belongs to. In layout C the ten buttons are icons drawn on the
+/// trackpad, so one rule has to say which touches press an icon and which stay the trackpad's.
+///
+/// The rule: where a touch **starts** decides who owns it, and the owner keeps it until the
+/// finger lifts. A touch that starts on an icon is a press of that icon. A touch that starts
+/// anywhere else on the trackpad is a trackpad touch for its whole path, even while it slides
+/// over an icon, the desktops' room or the open extra keys: it presses nothing there.
+///
+/// The phone's buttons view asks this rule which touches to take (`Phone/DeckButtonRow.swift`);
+/// the tests run whole touch paths through `Touch`.
+public enum DeckTouchRule {
+    /// Who owns a touch, from the moment it starts until it lifts.
+    public enum Owner: Equatable, Sendable {
+        /// A press of an icon or of one of the six extra keys.
+        case press(DeckTarget)
+        /// The touch started on something drawn "off": an icon a later change wires (Apps,
+        /// Microphone, Displays) or the open Zoom pair. Nothing is sent for it, and it never
+        /// becomes a trackpad touch, however far it slides.
+        case swallowed(DeckTarget)
+        /// A trackpad touch: the pointer moves, a tap clicks. It presses nothing it slides over.
+        case trackpad
+        /// Not on the trackpad at all: the keyboard, Click and Right-click, the gaps between
+        /// the parts.
+        case elsewhere
+    }
+
+    /// What lifting the finger does.
+    public enum Lift: Equatable, Sendable {
+        /// Nothing from the deck's buttons. A trackpad touch is finished by the trackpad's own
+        /// gestures (a tap clicks), which this rule does not decide.
+        case nothing
+        /// The key the touch pressed comes up: esc, tab or an extra key.
+        case keyUp(DeckTarget)
+        /// The button does its job: Keyboard, Emoji, Zoom, Extra keys or More.
+        case action(DeckButton)
+    }
+
+    /// Who owns a touch that starts at `point`, in the deck's coordinates. The open Zoom pair
+    /// comes first, then the extra keys, then the icons, as in `DeckLayoutB.Frames.target`.
+    public static func owner(ofTouchStartingAt point: CGPoint, in frames: DeckLayoutC.Frames,
+                             zoomPairOpen: Bool) -> Owner {
+        guard let target = frames.target(at: point, zoomPairOpen: zoomPairOpen) else {
+            return frames.trackpad.contains(point) ? .trackpad : .elsewhere
+        }
+        switch target {
+        case .zoomPair:
+            // Zoom out and zoom in are "off" until a later change gives them something to do.
+            return .swallowed(target)
+        case .extraKey:
+            return .press(target)
+        case .button(let button):
+            return button.behaviour == .off ? .swallowed(target) : .press(target)
+        }
+    }
+
+    /// Whether a finger at `point` is still on the icon or extra key it pressed: inside that
+    /// one's own touch area, whatever else is drawn nearby.
+    public static func fingerIsOn(_ target: DeckTarget, at point: CGPoint, in frames: DeckLayoutC.Frames) -> Bool {
+        switch target {
+        case .button(let button): frames.touchAreas[button]?.contains(point) == true
+        case .extraKey(let key): frames.extraKeyTouchAreas[key]?.contains(point) == true
+        case .zoomPair: frames.zoomPair.capsule.contains(point)
+        }
+    }
+
+    /// One touch, from where it starts to where it lifts.
+    public struct Touch: Equatable, Sendable {
+        /// Decided where the touch started; nothing that happens later changes it.
+        public let owner: Owner
+        /// The finger left the touch area of an icon that acts on lift. Sliding back does not
+        /// undo it: lifting then does nothing.
+        public private(set) var slidOff = false
+
+        public init(startingAt point: CGPoint, in frames: DeckLayoutC.Frames, zoomPairOpen: Bool) {
+            owner = DeckTouchRule.owner(ofTouchStartingAt: point, in: frames, zoomPairOpen: zoomPairOpen)
+        }
+
+        /// The icon or extra key this touch presses; nil for every touch that presses nothing.
+        public var pressed: DeckTarget? {
+            if case .press(let target) = owner { return target }
+            return nil
+        }
+
+        /// Whether nothing at all is sent for this touch: no key, no click, no pointer move.
+        public var sendsNothing: Bool {
+            if case .swallowed = owner { return true }
+            return false
+        }
+
+        /// The finger moved to `point`. The owner stays; only a press of an icon that acts on
+        /// lift can change, by sliding off its icon.
+        public mutating func move(to point: CGPoint, in frames: DeckLayoutC.Frames) {
+            guard case .press(let target) = owner, case .button(let button) = target,
+                  button.behaviour == .actsOnLift else { return }
+            if !DeckTouchRule.fingerIsOn(target, at: point, in: frames) { slidOff = true }
+        }
+
+        /// What lifting the finger does. `cancelled` is the system taking the touch away.
+        public func lift(cancelled: Bool = false) -> Lift {
+            guard case .press(let target) = owner else { return .nothing }
+            switch target {
+            case .zoomPair:
+                return .nothing
+            case .extraKey:
+                return .keyUp(target)
+            case .button(let button):
+                switch button.behaviour {
+                case .key: return .keyUp(target)
+                case .actsOnLift: return cancelled || slidOff ? .nothing : .action(button)
+                case .off: return .nothing
+                }
+            }
+        }
+    }
+}

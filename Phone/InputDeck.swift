@@ -30,6 +30,10 @@ enum LaptopSetting: String, CaseIterable {
 ///
 /// Layout B: the same buttons as keys in a column on each side of a narrower trackpad, under a
 /// taller keyboard; the extra keys and the Zoom pair show on the trackpad (`SideButtonDeck`).
+///
+/// Layout C: the same buttons as plain icons on a full-width trackpad, five along each side,
+/// under a keyboard taller still; the extra keys and the Zoom pair show on the trackpad between
+/// them. A touch presses an icon only if it starts on it (`SideButtonDeck`, `DeckTouchRule`).
 struct InputDeck: View {
     let session: ClientSession
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
@@ -40,7 +44,7 @@ struct InputDeck: View {
     /// "trackpad" means the keys are hidden. Kept when the deck goes away and when the app restarts.
     @AppStorage("deckMode") private var mode = DeckMode.keyboard
     /// The layout the More panel saved. Read through `DeckLayoutChoice.shown`, so a value this
-    /// build cannot show draws layout A.
+    /// build does not know draws layout A.
     @AppStorage(DeckLayoutChoice.storageKey) private var savedLayout = DeckLayoutChoice.a.rawValue
     /// The More panel's switch: three fingers sliding on the trackpad send Undo or Redo.
     @AppStorage(PhoneModel.threeFingerSwipeKey) private var swipeEnabled = false
@@ -52,12 +56,14 @@ struct InputDeck: View {
         let layout = DeckLayoutChoice.shown(savedLayout)
         return GeometryReader { geometry in
             let keysHidden = mode == .trackpad
-            if layout == .b {
-                // One UIKit view for the whole deck, placed from `DeckLayoutB.frames`.
-                SideButtonDeck(session: session, modifiers: modifiers.state, keysHidden: keysHidden,
+            if layout != .a {
+                // One UIKit view for the whole deck, placed from `DeckLayoutB.frames` or
+                // `DeckLayoutC.frames`. B and C each get a view of their own.
+                SideButtonDeck(session: session, modifiers: modifiers.state, layout: layout, keysHidden: keysHidden,
                                swipeEnabled: swipeEnabled, onButtons: onButtons(keysHidden: keysHidden),
                                extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen,
                                act: act, closeZoomPair: { zoomPairOpen = false })
+                    .id(layout)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             } else {
                 rowLayout(deck: geometry.size, keysHidden: keysHidden)

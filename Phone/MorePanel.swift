@@ -13,8 +13,7 @@ struct MorePanel: View {
     /// Off on a fresh install; kept when the app restarts.
     @AppStorage(PhoneModel.threeFingerSwipeKey) private var swipeEnabled = false
 
-    /// The layout the deck draws: the saved one, or A for a value this build doesn't know or a
-    /// layout it cannot show yet (C).
+    /// The layout the deck draws: the saved one, or A for a value this build doesn't know.
     private var current: DeckLayoutChoice { DeckLayoutChoice.shown(savedLayout) }
 
     var body: some View {
@@ -75,8 +74,7 @@ struct MorePanel: View {
     private var rowColor: Color { Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255) }
 
     /// One layout's picture with its name. The current one has a blue outline and a tick. A tap
-    /// on A or B saves it, which switches the deck at once, and closes the panel; C is not built
-    /// yet, so it is drawn faint and ignores taps.
+    /// on A, B or C saves it, which switches the deck at once, and closes the panel.
     private func picture(_ choice: DeckLayoutChoice) -> some View {
         let isCurrent = choice == current
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -107,7 +105,8 @@ struct MorePanel: View {
         .accessibilityLabel(choice.title)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier(choice.identifier)
-        // Last, so VoiceOver and the checks see a layout that is not built yet as dimmed.
+        // Last, so VoiceOver and the checks would see a layout that is not built as dimmed. All
+        // three are built, so today this dims none.
         .disabled(!choice.isAvailable)
         .opacity(choice.isAvailable ? 1 : 0.35)
     }
