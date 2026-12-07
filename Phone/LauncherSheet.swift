@@ -6,12 +6,20 @@ import UIKit
 /// sections, My Apps above All Apps, with a search field over them. A tap on an app asks the
 /// Mac to open it and closes the sheet.
 ///
-/// The sheet decides nothing itself. Which apps each section shows and in what order, what the
-/// search keeps, every identifier and all the wording are `AppLauncher`'s, and every size is
-/// `LauncherSheetLayout`'s (both in `SidecarKit`, tested there). What the list area shows while
-/// the Mac has not answered comes in as `area`, decided by `AppLauncher.listArea`.
+/// Edit starts Edit mode, in which the user changes My Apps: a minus badge on an app in My
+/// Apps takes it out, a plus badge on an app in All Apps adds it at the end, a grey tick marks
+/// an app that is there already, and an app in My Apps is dragged to another place. A tap on
+/// an app opens nothing in Edit mode. Done, or Edit again, ends it and the sheet stays open.
+/// Edit mode lives in the sheet's own state, like the search text, so every way of closing
+/// the sheet ends it. Each change goes to the phone's model at once, which saves it.
 ///
-/// Edit is drawn "off": changing My Apps is not built yet.
+/// The sheet decides nothing itself. Which apps each section shows and in what order, what the
+/// search keeps, each badge, every identifier, all the wording, whether a tap on an app opens
+/// it and when My Apps' apps slide are `AppLauncher`'s, the list My Apps is kept in and its
+/// edits are `MyApps`', and every size, which place of My Apps is under a finger and what a
+/// touch on My Apps does in Edit mode (`myAppsTouch`: a tap on a minus, or the app picked up)
+/// are `LauncherSheetLayout`'s (all in `SidecarKit`, tested there). What the list area shows
+/// while the Mac has not answered comes in as `area`, decided by `AppLauncher.listArea`.
 struct LauncherSheet: View {
     /// The Mac's name for the title and the messages; nil when the phone knows none.
     let macName: String?
@@ -21,20 +29,51 @@ struct LauncherSheet: View {
     let apps: [MacApp]
     /// The icons that have arrived this session, by the app's id.
     let icons: [String: UIImage]
+    /// My Apps as the phone keeps it: one list for every Mac.
+    let myApps: MyApps
     /// Whether the search field has the keyboard. The screen raises the sheet while it has.
     @Binding var isSearching: Bool
     let onOpen: (MacApp) -> Void
     let onTryAgain: () -> Void
     let onClose: () -> Void
+    /// A minus badge was tapped: the app leaves My Apps.
+    let onRemove: (MacApp) -> Void
+    /// A plus badge was tapped: the app joins the end of My Apps.
+    let onAdd: (MacApp) -> Void
+    /// A dragged app was let go over a place of My Apps, counted from 0.
+    let onMove: (MacApp, Int) -> Void
 
     /// The text in the search field. It lives as long as the sheet is open: the next opening
     /// starts with an empty field.
     @State private var search = ""
+    /// Whether the sheet is in Edit mode. Like the search text it lives as long as the sheet
+    /// is open: the next opening starts outside Edit mode.
+    @State private var isEditing = false
+    /// The app of My Apps a finger holds, from the moment it is picked up until the finger
+    /// lifts; nil while none is held.
+    @State private var held: Held?
     /// Where the iPhone keyboard's top edge is on the screen; nil while there is no keyboard.
     @State private var keyboardTop: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias Layout = LauncherSheetLayout
+
+    /// An app of My Apps while a finger drags it to another place.
+    private struct Held: Equatable {
+        /// Which cell it is (`AppLauncher.Cell.id`).
+        var cellID: String
+        var app: MacApp
+        /// The cell's place when it was picked up, counted like `LauncherSheetLayout.cellFrame`.
+        var frame: CGRect
+        /// Where the finger was when the touch began, and where it is now, counted the same way.
+        var start: CGPoint
+        var location: CGPoint
+    }
+
+    /// How Edit mode's changes are shown: over 0.2 s, and at once with Reduce Motion.
+    private var change: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
+    }
 
     private static let panelColor = Color(red: 0x23 / 255, green: 0x23 / 255, blue: 0x25 / 255)
     static let rowColor = Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
@@ -75,12 +114,19 @@ struct LauncherSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardTop = nil
         }
-        // VoiceOver reads the no-answer message out when it appears.
         .onChange(of: area) { _, area in
+            // Edit mode needs the list: with the list gone it is over.
+            if !area.editIsOn { isEditing = false }
+            // VoiceOver reads the no-answer message out when it appears.
             guard area == .noAnswer else { return }
             UIAccessibility.post(notification: .announcement,
                                  argument: "\(AppLauncher.noAnswer(macName: macName)) \(AppLauncher.noAnswerHint)")
         }
+        // An app is held only while it can be dragged: text in the search field, the end of
+        // Edit mode and another list from the Mac each put it back where it was.
+        .onChange(of: search) { held = nil }
+        .onChange(of: isEditing) { held = nil }
+        .onChange(of: apps) { held = nil }
     }
 
     /// A swipe down closes the sheet when it starts on the header, the grabber included, or on
@@ -111,14 +157,20 @@ struct LauncherSheet: View {
                 .accessibilityHidden(true)
 
             HStack(spacing: 0) {
-                // Edit is "off" until My Apps can be changed.
-                pill(AppLauncher.editTitle, width: Layout.editWidth, weight: .regular, action: {})
-                    .disabled(true)
-                    .opacity(0.35)
+                // Edit starts Edit mode and, blue while it is on, ends it. It is "off" while
+                // no list shows.
+                pill(AppLauncher.editTitle, width: Layout.editWidth, weight: .regular, isOn: isEditing,
+                     action: { isEditing.toggle() })
+                    .disabled(!area.editIsOn)
+                    .opacity(area.editIsOn ? 1 : 0.35)
+                    .accessibilityAddTraits(isEditing ? .isSelected : [])
                     .accessibilityIdentifier(AppLauncher.Identifier.edit)
                 Spacer(minLength: 0)
-                pill(AppLauncher.doneTitle, width: Layout.doneWidth, weight: .semibold, action: onClose)
-                    .accessibilityIdentifier(AppLauncher.Identifier.done)
+                // Done ends Edit mode first, and the sheet stays; outside it, it closes the sheet.
+                pill(AppLauncher.doneTitle, width: Layout.doneWidth, weight: .semibold, action: {
+                    if AppLauncher.doneClosesSheet(isEditing: isEditing) { onClose() } else { isEditing = false }
+                })
+                .accessibilityIdentifier(AppLauncher.Identifier.done)
             }
             .padding(.horizontal, Layout.sideInset)
             .padding(.top, Layout.headerTop)
@@ -144,16 +196,20 @@ struct LauncherSheet: View {
         .gesture(closeSwipe)
     }
 
-    /// Edit and Done: a 36-pt pill that takes touches 44 pt high.
-    private func pill(_ title: String, width: CGFloat, weight: Font.Weight, action: @escaping () -> Void) -> some View {
+    /// Edit and Done: a 36-pt pill that takes touches 44 pt high. "On", which Edit is in Edit
+    /// mode, is white on blue.
+    private func pill(_ title: String, width: CGFloat, weight: Font.Weight, isOn: Bool = false,
+                      action: @escaping () -> Void) -> some View {
         let reach = (Layout.pillTouchHeight - Layout.pillHeight) / 2
+        let blue = Color(uiColor: .systemBlue)
         return Button(action: action) {
             Text(title)
                 .font(.system(size: 17, weight: weight))
-                .foregroundStyle(Color(uiColor: .systemBlue))
+                .foregroundStyle(isOn ? Color.white : blue)
                 .frame(width: width, height: Layout.pillHeight)
-                .background(Self.rowColor, in: Capsule())
+                .background(isOn ? blue : Self.rowColor, in: Capsule())
                 .contentShape(.interaction, Rectangle().size(width: width, height: Layout.pillTouchHeight).offset(x: 0, y: -reach))
+                .animation(change, value: isOn)
         }
         .buttonStyle(.plain)
     }
@@ -203,8 +259,19 @@ struct LauncherSheet: View {
                     .accessibilityIdentifier(AppLauncher.Identifier.macEmpty)
             }
         case .list:
-            list(AppLauncher.sections(in: apps, search: search), width: width, keyboardCovers: keyboardCovers)
+            list(sections(width: width), width: width, keyboardCovers: keyboardCovers)
         }
+    }
+
+    /// What the list shows now. While an app of My Apps is held over a place of My Apps, the
+    /// apps are in the order that letting go there would give; held anywhere else, they are
+    /// in the order they had.
+    private func sections(width: CGFloat) -> AppLauncher.Sections {
+        var list = myApps
+        if let held, let place = Layout.myAppsPlace(at: held.location, count: myApps.apps(in: apps).count, sheetWidth: width) {
+            list = myApps.moved(held.app, to: place, in: apps)
+        }
+        return AppLauncher.sections(in: apps, search: search, myApps: list, isEditing: isEditing)
     }
 
     /// One of the messages that take the list's place, in the middle of the list's room.
@@ -218,6 +285,7 @@ struct LauncherSheet: View {
 
     /// My Apps above All Apps, or the line that says no app matches the search. Every app is
     /// laid out, also the ones scrolled out of sight, so a Mac's whole list is there to find.
+    /// The list does not scroll while an app is held.
     private func list(_ sections: AppLauncher.Sections, width: CGFloat, keyboardCovers: CGFloat) -> some View {
         let shown = AppLauncher.Section.allCases.filter(sections.shows)
         return ScrollView(.vertical) {
@@ -232,21 +300,26 @@ struct LauncherSheet: View {
                         .padding(.top, 72)
                 }
                 ForEach(shown, id: \.self) { section in
-                    self.section(section, cells: sections.cells(of: section), width: width)
+                    self.section(section, in: sections, width: width)
                 }
                 // Room to scroll the last row clear of the iPhone keyboard.
                 Color.clear.frame(height: keyboardCovers)
             }
             .frame(width: width, alignment: .topLeading)
+            // An app leaving or joining My Apps, the others closing up, and the badges
+            // coming and going take 0.2 s. My Apps changes only in Edit mode, so nothing
+            // here moves outside it but the badges going as it ends.
+            .animation(change, value: myApps)
+            .animation(change, value: isEditing)
         }
         .scrollDismissesKeyboard(.immediately)
+        .scrollDisabled(held != nil)
     }
 
-    /// A section's title and under it its apps, seven to a row.
-    private func section(_ section: AppLauncher.Section, cells: [AppLauncher.Cell], width: CGFloat) -> some View {
-        let cellWidth = Layout.cellWidth(sheetWidth: width)
-        let rows = stride(from: 0, to: cells.count, by: Layout.columns).map { Array(cells[$0..<min($0 + Layout.columns, cells.count)]) }
-        return VStack(alignment: .leading, spacing: 0) {
+    /// A section's title and under it its apps, seven to a row; under My Apps' title, when it
+    /// shows no app, the line that says how to fill it.
+    private func section(_ section: AppLauncher.Section, in sections: AppLauncher.Sections, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             Text(section.title)
                 .font(.system(size: 20, weight: .semibold))
                 .lineLimit(1)
@@ -254,32 +327,393 @@ struct LauncherSheet: View {
                 .accessibilityIdentifier(section.titleIdentifier)
                 .frame(height: Layout.sectionTitleHeight, alignment: .leading)
                 .padding(.leading, Layout.sideInset)
-            ForEach(rows, id: \.first?.id) { row in
-                HStack(spacing: 0) {
-                    ForEach(row) { cell in
-                        let icon = icons[cell.app.id]
-                        Button(action: { onOpen(cell.app) }) { Text(cell.label) }
-                            .buttonStyle(AppCellStyle(name: cell.label, icon: icon, width: cellWidth, fades: !reduceMotion))
-                            .accessibilityLabel(cell.label)
-                            .iconReading(hasIcon: icon != nil)
-                            .accessibilityIdentifier(cell.identifier)
+            if section == .allApps {
+                allAppsRows(sections.allApps, width: width)
+            } else if let hint = sections.myAppsHint {
+                myAppsHint(hint, isEditing: sections.isEditing, width: width)
+            } else {
+                myAppsGrid(sections, width: width)
+            }
+        }
+    }
+
+    /// All Apps' cells in rows of seven. In Edit mode each has its badge over it: the badge
+    /// is no part of the cell, so it is found and touched by itself.
+    private func allAppsRows(_ cells: [AppLauncher.Cell], width: CGFloat) -> some View {
+        let cellWidth = Layout.cellWidth(sheetWidth: width)
+        let rows = stride(from: 0, to: cells.count, by: Layout.columns).map { Array(cells[$0..<min($0 + Layout.columns, cells.count)]) }
+        return ForEach(rows, id: \.first?.id) { row in
+            HStack(spacing: 0) {
+                ForEach(row) { cell in
+                    appCell(cell, width: cellWidth)
+                        .overlay(alignment: .topLeading) { badge(of: cell, cellWidth: cellWidth) }
+                }
+            }
+            .padding(.leading, Layout.sideInset)
+        }
+    }
+
+    /// My Apps' cells, each drawn at its place (`LauncherSheetLayout.cellFrame`), which is
+    /// where a row of seven would put it, so that an app can slide from one row to another.
+    /// They slide in Edit mode only; outside it they change place at once.
+    ///
+    /// While apps can be dragged, a surface over the cells and over their badges takes every
+    /// touch that begins on a cell, and `LauncherSheetLayout.myAppsTouch` says what it does: a
+    /// finger that moves picks the cell's app up, also when it began under a minus, and one
+    /// that lifts first tapped the minus it began on, or nothing. The minus buttons stay
+    /// under the surface: for VoiceOver, and for the strips of their touch squares that lie
+    /// off every cell, above the first row and left of the first column, where the surface
+    /// is not. While the search field holds text there is no surface, and each minus is a
+    /// plain button, as a plus is.
+    ///
+    /// The app a finger holds follows the finger, drawn over the other apps and their
+    /// badges, and a dashed square marks the place it would land at.
+    private func myAppsGrid(_ sections: AppLauncher.Sections, width: CGFloat) -> some View {
+        let cells = sections.myApps
+        let cellWidth = Layout.cellWidth(sheetWidth: width)
+        let height = CGFloat(Layout.rows(for: cells.count)) * Layout.cellHeight
+        let placed = Array(cells.enumerated())
+        let slide = sections.myAppsSlide ? change : nil
+        return ZStack(alignment: .topLeading) {
+            if let held, let index = cells.firstIndex(where: { $0.id == held.cellID }) {
+                let place = Layout.cellFrame(at: index, sheetWidth: width)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .frame(width: Layout.iconSide, height: Layout.iconSide)
+                    .offset(x: place.minX + (cellWidth - Layout.iconSide) / 2, y: place.minY + Layout.iconTop)
+                    .accessibilityHidden(true)
+            }
+            ForEach(placed, id: \.element.id) { index, cell in
+                let isHeld = held?.cellID == cell.id
+                let origin = origin(of: cell, at: index, width: width)
+                appCell(cell, width: cellWidth, isHeld: isHeld)
+                    .offset(x: origin.x, y: origin.y)
+                    .zIndex(isHeld ? 2 : 0)
+                    .animation(isHeld ? nil : slide, value: index)
+            }
+            ForEach(placed, id: \.element.id) { index, cell in
+                let isHeld = held?.cellID == cell.id
+                let origin = origin(of: cell, at: index, width: width)
+                badge(of: cell, cellWidth: cellWidth)
+                    .offset(x: origin.x, y: origin.y)
+                    .zIndex(isHeld ? 3 : 1)
+                    .animation(isHeld ? nil : slide, value: index)
+            }
+            if sections.reorderIsOn {
+                // Over everything in the grid, the held app too: it is clear, and its place
+                // among the grid's parts never changes while a finger is on it.
+                ReorderSurface(count: cells.count, sheetWidth: width,
+                               onRemove: { index in
+                                   guard cells.indices.contains(index) else { return }
+                                   UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                   onRemove(cells[index].app)
+                               },
+                               onPickUp: { index, start, location in
+                                   guard cells.indices.contains(index) else { return }
+                                   UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                   held = Held(cellID: cells[index].id, app: cells[index].app,
+                                               frame: Layout.cellFrame(at: index, sheetWidth: width), start: start, location: location)
+                               },
+                               onDrag: { held?.location = $0 },
+                               onDrop: { drop(at: $0, count: cells.count, width: width) })
+                    .frame(width: width, height: height)
+                    .accessibilityHidden(true)
+                    .zIndex(4)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+    }
+
+    /// Where a cell of My Apps is drawn, counted from the grid's top-left corner: at its
+    /// place, or, while a finger holds it, as far from where it was picked up as the finger
+    /// has moved.
+    private func origin(of cell: AppLauncher.Cell, at index: Int, width: CGFloat) -> CGPoint {
+        if let held, held.cellID == cell.id {
+            return CGPoint(x: held.frame.minX + held.location.x - held.start.x, y: held.frame.minY + held.location.y - held.start.y)
+        }
+        return Layout.cellFrame(at: index, sheetWidth: width).origin
+    }
+
+    /// The finger that held an app lifted at `point`, or, with no point, the touch was taken
+    /// away. Over a place of My Apps the app moves there; anywhere else it returns to where
+    /// it was.
+    private func drop(at point: CGPoint?, count: Int, width: CGFloat) {
+        guard let held else { return }
+        let place = point.flatMap { Layout.myAppsPlace(at: $0, count: count, sheetWidth: width) }
+        withAnimation(change) {
+            self.held = nil
+            if let place { onMove(held.app, place) }
+        }
+    }
+
+    /// One app: its icon over its name, the whole cell one button. Outside Edit mode a tap
+    /// asks the Mac to open the app; in Edit mode it does nothing (`AppLauncher.tapOpensApp`).
+    private func appCell(_ cell: AppLauncher.Cell, width: CGFloat, isHeld: Bool = false) -> some View {
+        let icon = icons[cell.app.id]
+        let opens = AppLauncher.tapOpensApp(isEditing: isEditing)
+        return Button(action: { if opens { onOpen(cell.app) } }) { Text(cell.label) }
+            .buttonStyle(AppCellStyle(name: cell.label, icon: icon, width: width, fades: !reduceMotion,
+                                      reacts: opens, isHeld: isHeld))
+            .accessibilityLabel(cell.label)
+            .iconReading(hasIcon: icon != nil)
+            .accessibilityIdentifier(cell.identifier)
+    }
+
+    /// A cell's badge in Edit mode, placed from the cell's top-left corner; nothing outside it.
+    @ViewBuilder
+    private func badge(of cell: AppLauncher.Cell, cellWidth: CGFloat) -> some View {
+        if let badge = cell.badge {
+            LauncherBadge(badge: badge, cellWidth: cellWidth) {
+                switch badge.kind {
+                case .remove: onRemove(cell.app)
+                case .add: onAdd(cell.app)
+                case .added: break
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    /// The line under My Apps' title when it shows no app: plain text outside Edit mode, in a
+    /// dashed area in Edit mode.
+    private func myAppsHint(_ hint: String, isEditing: Bool, width: CGFloat) -> some View {
+        let frame = Layout.emptyFrame(sheetWidth: width, isEditing: isEditing)
+        return Text(hint)
+            .font(.system(size: 15))
+            .foregroundStyle(Self.secondaryText)
+            .lineLimit(1)
+            .accessibilityIdentifier(AppLauncher.Identifier.myAppsEmpty)
+            .frame(width: frame.width, height: frame.height, alignment: isEditing ? .center : .leading)
+            .background {
+                if isEditing {
+                    RoundedRectangle(cornerRadius: Layout.emptyAreaCorner, style: .continuous)
+                        .strokeBorder(.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.leading, frame.minX)
+            .padding(.top, frame.minY)
+            .padding(.bottom, Layout.emptyBottom)
+    }
+}
+
+/// The mark on an app's icon in Edit mode: a red minus, a green plus or a grey tick in a
+/// 22-pt circle on the icon's top-left corner. The minus and the plus are buttons that take
+/// touches 44 × 44 around the circle, with a light vibration; the tick is no button and takes
+/// no touch. It is placed from the top-left corner of its app's cell. While apps can be
+/// dragged, the touches on a minus that begin on a cell of My Apps go to the surface that
+/// lies over it (`ReorderSurface`), which taps the minus for them.
+private struct LauncherBadge: View {
+    let badge: AppLauncher.Badge
+    let cellWidth: CGFloat
+    let action: () -> Void
+
+    private typealias Layout = LauncherSheetLayout
+
+    private static let red = Color(red: 0xFF / 255, green: 0x45 / 255, blue: 0x3A / 255)
+    private static let green = Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255)
+    private static let grey = Color(red: 0x63 / 255, green: 0x63 / 255, blue: 0x66 / 255)
+
+    var body: some View {
+        if badge.isButton {
+            let touch = Layout.badgeTouchFrame(cellWidth: cellWidth)
+            Button(action: {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                action()
+            }) {
+                mark
+                    .frame(width: touch.width, height: touch.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(badge.label)
+            .accessibilityIdentifier(badge.identifier)
+            .offset(x: touch.minX, y: touch.minY)
+        } else {
+            let circle = Layout.badgeFrame(cellWidth: cellWidth)
+            mark
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(badge.label)
+                .accessibilityIdentifier(badge.identifier)
+                .allowsHitTesting(false)
+                .offset(x: circle.minX, y: circle.minY)
+        }
+    }
+
+    private var mark: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: Layout.badgeSide, height: Layout.badgeSide)
+            .background(colour, in: Circle())
+            .shadow(color: .black.opacity(0.5), radius: 1.5, y: 1)
+    }
+
+    private var symbol: String {
+        switch badge.kind {
+        case .remove: "minus"
+        case .add: "plus"
+        case .added: "checkmark"
+        }
+    }
+
+    private var colour: Color {
+        switch badge.kind {
+        case .remove: Self.red
+        case .add: Self.green
+        case .added: Self.grey
+        }
+    }
+}
+
+/// Lies over My Apps' cells and their minus badges while apps can be dragged and takes every
+/// touch that begins on a cell. What such a touch does is `LauncherSheetLayout.myAppsTouch`'s
+/// to say, and this view only carries it out: a finger that moves
+/// `LauncherSheetLayout.pickUpDistance` picks the cell's app up, whether or not it paused
+/// first and also when it began under a minus; one that lifts before that tapped the minus
+/// whose touch square it began in, or nothing. A touch that begins off every cell is not
+/// taken: in the part of a minus' square that is off the cells it goes to that minus' button
+/// underneath, and anywhere else it scrolls the list.
+///
+/// It is a UIKit view with a UIKit recognizer because that recognizer has the touch from its
+/// first moment, and the list's own scrolling is made to wait for it. Points are counted from
+/// the grid's top-left corner, as `LauncherSheetLayout.cellFrame` counts them.
+private struct ReorderSurface: UIViewRepresentable {
+    /// How many apps My Apps shows.
+    let count: Int
+    let sheetWidth: CGFloat
+    /// The minus of the app in this cell was tapped.
+    let onRemove: (Int) -> Void
+    /// An app was picked up: which cell, where the touch began and where the finger is now.
+    let onPickUp: (Int, CGPoint, CGPoint) -> Void
+    /// The finger moved with the app.
+    let onDrag: (CGPoint) -> Void
+    /// The finger lifted there; nil when the touch was taken away.
+    let onDrop: (CGPoint?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> ReorderSurfaceView {
+        let view = ReorderSurfaceView()
+        // A press of no length: recognized as the touch begins.
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pressed(_:)))
+        press.minimumPressDuration = 0
+        press.delegate = context.coordinator
+        view.addGestureRecognizer(press)
+        return view
+    }
+
+    func updateUIView(_ view: ReorderSurfaceView, context: Context) {
+        context.coordinator.parent = self
+        view.count = count
+        view.sheetWidth = sheetWidth
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: ReorderSurface
+        /// Where the touch in progress began; nil with none.
+        private var start: CGPoint?
+        /// Whether that touch has picked its app up.
+        private var isHolding = false
+
+        init(_ parent: ReorderSurface) {
+            self.parent = parent
+        }
+
+        /// The list's own scrolling waits for this press to fail, which it never does: a
+        /// touch that begins on an app of My Apps is the app's, not the list's.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer
+        }
+
+        /// What the touch that began at `start` does now, with the finger at `point`.
+        private func touch(from start: CGPoint, to point: CGPoint, lifted: Bool, in view: ReorderSurfaceView) -> LauncherSheetLayout.MyAppsTouch {
+            LauncherSheetLayout.myAppsTouch(began: start, moved: hypot(point.x - start.x, point.y - start.y), lifted: lifted,
+                                            count: view.count, sheetWidth: view.sheetWidth)
+        }
+
+        @objc func pressed(_ press: UILongPressGestureRecognizer) {
+            guard let view = press.view as? ReorderSurfaceView else { return }
+            let point = press.location(in: view)
+            switch press.state {
+            case .began:
+                start = point
+                isHolding = false
+            case .changed:
+                guard let start else { return }
+                if isHolding {
+                    parent.onDrag(point)
+                } else if case .pickUp(let index) = touch(from: start, to: point, lifted: false, in: view) {
+                    isHolding = true
+                    parent.onPickUp(index, start, point)
+                }
+            case .ended:
+                if isHolding {
+                    parent.onDrop(point)
+                } else if let start {
+                    switch touch(from: start, to: point, lifted: true, in: view) {
+                    case .remove(let index):
+                        parent.onRemove(index)
+                    case .pickUp(let index):
+                        // Moved far enough and lifted in one go: picked up and let go there.
+                        // Let go a moment later, once the sheet knows of the app it holds.
+                        parent.onPickUp(index, start, point)
+                        DispatchQueue.main.async { [weak self] in self?.parent.onDrop(point) }
+                    case .nothing, .undecided, .notTaken:
+                        break
                     }
                 }
-                .padding(.leading, Layout.sideInset)
+                start = nil
+                isHolding = false
+            case .cancelled, .failed:
+                if isHolding { parent.onDrop(nil) }
+                start = nil
+                isHolding = false
+            default:
+                break
             }
         }
     }
 }
 
+/// The surface's view: clear, and there for a touch only where the rule takes one, which is
+/// on a cell of My Apps.
+private final class ReorderSurfaceView: UIView {
+    var count = 0
+    var sheetWidth: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        LauncherSheetLayout.myAppsTouch(began: point, moved: 0, lifted: false, count: count, sheetWidth: sheetWidth) != .notTaken
+    }
+}
+
 /// How an app's cell looks: its icon, or a grey square until the icon has arrived, over its
 /// name. While a finger is on the cell the icon darkens to 60%, with a light vibration as the
-/// touch begins. The whole cell takes the touch.
+/// touch begins; not in Edit mode, where a touch on the cell opens nothing. The whole cell
+/// takes the touch. An app a finger holds to drag it is drawn a tenth larger, over a shadow.
 private struct AppCellStyle: ButtonStyle {
     let name: String
     let icon: UIImage?
     let width: CGFloat
-    /// Whether an arriving icon fades in; not with Reduce Motion.
+    /// Whether an arriving icon fades in, and a held app grows; not with Reduce Motion.
     let fades: Bool
+    /// Whether a touch darkens the icon and vibrates: while a tap opens the app, which is
+    /// outside Edit mode.
+    let reacts: Bool
+    /// Whether a finger holds this app to drag it.
+    let isHeld: Bool
 
     private typealias Layout = LauncherSheetLayout
 
@@ -299,8 +733,11 @@ private struct AppCellStyle: ButtonStyle {
                 }
             }
             .frame(width: Layout.iconSide, height: Layout.iconSide)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+            .opacity(configuration.isPressed && reacts ? 0.6 : 1)
             .animation(fades ? .easeInOut(duration: 0.15) : nil, value: icon != nil)
+            .scaleEffect(isHeld ? 1.1 : 1)
+            .shadow(color: .black.opacity(isHeld ? 0.6 : 0), radius: isHeld ? 11 : 0, y: isHeld ? 10 : 0)
+            .animation(fades ? .easeInOut(duration: 0.2) : nil, value: isHeld)
             .accessibilityHidden(true)
 
             Text(name)
@@ -315,7 +752,7 @@ private struct AppCellStyle: ButtonStyle {
         .frame(width: width, height: Layout.cellHeight, alignment: .top)
         .contentShape(Rectangle())
         .onChange(of: configuration.isPressed) { _, pressed in
-            if pressed { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            if pressed, reacts { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         }
     }
 }

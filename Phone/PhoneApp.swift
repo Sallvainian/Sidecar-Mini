@@ -42,6 +42,10 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var macName: String?
     /// The name of the app in the "Couldn't open …" note; nil while there is no note.
     @Published private(set) var couldntOpenName: String?
+    /// My Apps, the launcher sheet's top section: one list for every Mac, which the sheet's
+    /// Edit mode changes. It is no part of a session: it is read from the phone's settings
+    /// when the app starts and saved by each edit.
+    @Published private(set) var myApps = MyApps.starting
     @Published var showsControls = false
     /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
     /// runs, through the deck going away and coming back, and starts false at each launch.
@@ -85,6 +89,9 @@ final class PhoneModel: ObservableObject {
     private var openAsked: [String: String] = [:]
     private var note = AppLauncherNote()
     private var noteTimer: Task<Void, Never>?
+    /// My Apps and the settings it is kept in. Read on first use, which `init` makes after
+    /// the simulator check's reset.
+    private lazy var savedMyApps = MyAppsSetting(store: UserDefaults.standard)
     private let backgroundAudio = BackgroundAudio()
     /// Plays the Mac's sound for the session on screen, while the Mac sends any.
     let macSound = MacSoundPlayer()
@@ -117,11 +124,14 @@ final class PhoneModel: ObservableObject {
         // The same check starts each test from a fresh install's settings; the test that
         // restarts the app leaves this out, so what was saved is read back.
         if ProcessInfo.processInfo.environment["SIDECAR_TEST_RESET"] != nil {
-            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey] {
+            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey, MyAppsSetting.key] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
         #endif
+        // After the reset, so a test that asked for a fresh install's settings gets the
+        // starting apps.
+        myApps = savedMyApps.list
         refreshKeys()
         startUSBListener()
         startWiFiListener()
@@ -469,6 +479,25 @@ final class PhoneModel: ObservableObject {
         session.send(AppOpenRequest(id: app.id))
     }
 
+    /// A minus badge in the sheet's Edit mode was tapped: the app leaves My Apps. Saved at once.
+    func removeFromMyApps(_ app: MacApp) {
+        savedMyApps.remove(app, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
+    /// A plus badge was tapped: the app joins the end of My Apps. Saved at once.
+    func addToMyApps(_ app: MacApp) {
+        savedMyApps.add(app, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
+    /// An app dragged in My Apps was let go over `place`, counted from 0 among the apps My
+    /// Apps shows for this Mac. Saved at once.
+    func moveInMyApps(_ app: MacApp, to place: Int) {
+        savedMyApps.move(app, to: place, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
     /// The "Couldn't open" note was tapped: it goes at once.
     func hideCouldntOpen() {
         note.hide()
@@ -781,13 +810,16 @@ private struct StreamScreen: View {
                     // top is the fold line, or 60 pt from the screen's top while the search
                     // field has the keyboard.
                     LauncherSheet(macName: model.macName, area: model.launcherArea, apps: model.launcherApps ?? [],
-                                  icons: model.appIcons, isSearching: $launcherSearching,
+                                  icons: model.appIcons, myApps: model.myApps, isSearching: $launcherSearching,
                                   onOpen: { app in
                                       model.open(app)
                                       showsLauncher = false
                                   },
                                   onTryAgain: { model.askForAppsAgain() },
-                                  onClose: { showsLauncher = false })
+                                  onClose: { showsLauncher = false },
+                                  onRemove: { model.removeFromMyApps($0) },
+                                  onAdd: { model.addToMyApps($0) },
+                                  onMove: { model.moveInMyApps($0, to: $1) })
                         .padding(.leading, deck.leading)
                         .padding(.trailing, deck.trailing)
                         .padding(.bottom, deck.bottom)

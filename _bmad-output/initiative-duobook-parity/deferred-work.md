@@ -245,3 +245,19 @@ source_spec: `tickets/epic-app-launcher/tickets/story-open-a-mac-app-from-the-ph
 severity: medium
 reason: They run only in GitHub's simulator check against the stand-in Mac; no simulator may run on this Mac and this run pushes nothing. `build-for-testing` compiles them. Reading the result of GitHub's SimulatorCheck run on this change settles it. (declared severity: medium (unverified))
 status: open
+
+### DW-32: Edit mode's touches in the running phone app are checked only by four simulator tests that are compiled and have never run.
+origin: spec-deferred 1bef04b12ea6
+location: PhoneSimTests/SimulatorCheckUITests.swift:3857
+source_spec: `tickets/epic-app-launcher/tickets/story-keep-favourites-in-my-apps-plan.md`
+severity: high
+reason: Maybe-false: reading the code cannot settle three things. (1) A tap on a minus badge reaches it through the clear view that lies over My Apps (ReorderSurface in Phone/LauncherSheet.swift). (2) The list stays still under a drag that begins on an app of My Apps, which rests on the list's scrolling waiting for that view's recognizer. (3) The test runner can tap myapp-remove-<name> while that view covers it. What settles it: a GitHub run of the SimulatorCheck scheme that passes testLauncherEditShowsABadgeOnEveryAppAndATapOnAnAppOpensNothing, testLauncherEditRemovesAddsAndDragsAppsInMyApps, testLauncherDoneAndEditEndEditModeAndAnEmptyMyAppsSaysHowToFillIt and testLauncherMyAppsIsKeptOverARestartAndHidesAnAppTheMacDoesNotList; on the iPhone, device-checklist.md step 65. (declared severity: high (unverified))
+status: open
+
+### DW-33: While an app is dragged in My Apps, every movement of the finger works out the whole list again, All Apps included.
+origin: spec-deferred decb7154a23b
+location: Phone/LauncherSheet.swift:269
+source_spec: `tickets/epic-app-launcher/tickets/story-keep-favourites-in-my-apps-plan.md`
+severity: medium
+reason: Maybe-false: each movement sets held.location in Phone/LauncherSheet.swift, which runs sections(width:) again: the saved list is matched against the Mac's list, All Apps is sorted and every All Apps cell is made again, because the list lays out every app and not only those on screen. Whether that shows as the held app lagging behind the finger on a Mac with about 150 apps cannot be told without the iPhone. What settles it: device-checklist.md step 65 on the iPhone against the real Mac's list ("if the app stutters or lags behind the finger, write down which"). (declared severity: medium (unverified))
+status: open
