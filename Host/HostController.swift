@@ -94,6 +94,12 @@ final class HostController: ObservableObject {
     /// Looks where the Mac's pointer is, 60 times a second, while a phone's display is
     /// streaming; nil between sessions.
     private var pointerTimer: Timer?
+    /// The launcher: which apps this phone was last sent, and which icons have gone to it this
+    /// session and which still wait. Each new client gets a new rule: no list sent, so nothing
+    /// may be opened until it asks for one.
+    private var appRule = AppListSendRule()
+    /// Sends the launcher's waiting icons one at a time; nil while none waits.
+    private var iconTask: Task<Void, Never>?
     /// The Share sound switch: whether the Mac's sound goes to the phone. On until the user
     /// turns it off, and kept between launches. The Mac's own speakers play either way.
     @Published private(set) var shareSound = ShareSoundSetting(store: UserDefaults.standard).isOn
@@ -521,6 +527,8 @@ final class HostController: ObservableObject {
         layoutSent = nil
         // The new client has been sent no pointer position.
         pointerRule = PointerPositionSendRule()
+        // Nor any app list or icon.
+        resetLauncher()
         // Presses the old client asked for are not the new one's.
         dropDesktopPresses()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
@@ -592,6 +600,10 @@ final class HostController: ObservableObject {
             pickDisplayChoice(request.choice, fromPhone: true)
         case .message(.displayPicturesRequest(let request)):
             setDisplayPictures(on: request.on)
+        case .message(.appListRequest):
+            sendAppList()
+        case .message(.appOpenRequest(let request)):
+            openApp(request)
         case .message:
             break
         case .closed(let error):
@@ -743,6 +755,126 @@ final class HostController: ObservableObject {
         }
     }
 
+    // MARK: - Launcher
+
+    /// A new phone, or none: no app list has been sent, no icon has gone, and none waits.
+    private func resetLauncher() {
+        appRule = AppListSendRule()
+        iconTask?.cancel()
+        iconTask = nil
+    }
+
+    /// The phone's launcher sheet asked for this Mac's apps. The folders are looked through
+    /// off the main thread; `AppLauncherMacRules.listed` says which of the entries found are
+    /// listed. Every name goes in one message, with this Mac's name, and then the icons follow
+    /// one at a time (`sendAppIcons`). The list needs no display, so it is sent also while the
+    /// phone's display is being set up or rebuilt: the phone, which may still show its picture
+    /// then, would otherwise wait 5 s and say this Mac sent no apps.
+    /// UNVERIFIED on a real Mac; see `MacAppLauncher`.
+    private func sendAppList() {
+        guard let client else { return }
+        let name = hostName
+        Task { @MainActor in
+            let found = await MacAppLauncher.findApps()
+            // Another phone took over, or this one left: the answer was for the old one.
+            guard client === self.client else { return }
+            let apps = AppLauncherMacRules.listed(found)
+            self.appRule.listSent(apps)
+            client.send(.appList(AppList(hostName: name, apps: apps)))
+            log.notice("launcher: sent \(apps.count) apps, \(self.appRule.waiting.count) icons to follow")
+            self.sendAppIcons()
+        }
+    }
+
+    /// Sends the icons that wait, one at a time, each drawn just before it goes. They are
+    /// drawn here on the main thread, where AppKit's drawing belongs, and the task gives way
+    /// after each one so touches and everything else on this thread are served between two.
+    /// `AppListSendRule` says which is next, and holds them back while too much is waiting to
+    /// be sent to the phone already, so the picture keeps moving. An icon that could not be
+    /// drawn is left out, and the phone keeps its grey square.
+    /// UNVERIFIED on a real Mac; see `MacAppLauncher`.
+    private func sendAppIcons() {
+        guard iconTask == nil, let client else { return }
+        iconTask = Task { @MainActor in
+            while !Task.isCancelled, client === self.client {
+                switch self.appRule.next(unsentBytes: client.pendingBytes) {
+                case .done:
+                    self.iconTask = nil
+                    return
+                case .wait:
+                    try? await Task.sleep(for: .milliseconds(50))
+                case .send(let id):
+                    if let png = MacAppLauncher.iconPNG(forAppAt: id) {
+                        client.send(.appIcon(AppIcon(id: id, png: png)))
+                    }
+                    // Give way before the next one. Cancelled after that means another phone
+                    // has this Mac now: the loop's own check ends it, and nothing more goes.
+                    await Task.yield()
+                }
+            }
+        }
+    }
+
+    /// The phone asked for an app (it was tapped in the launcher sheet). Only an app in the
+    /// list this phone was last sent is opened; any other id is answered "could not open" and
+    /// nothing is opened. macOS opens the app, or brings it forward when it is open already,
+    /// and then its front window is put on the screen the phone shows:
+    /// `AppLauncherMacRules.targetScreen` says which screen, `targetArea` which part of it and
+    /// `placement` where the window goes. The phone is always answered: "opened" whenever the
+    /// app opened, also when its window could not be moved, which needs the Accessibility
+    /// permission. Only public calls are made. UNVERIFIED on a real Mac; see `MacAppLauncher`.
+    private func openApp(_ request: AppOpenRequest) {
+        guard let client else { return }
+        let id = request.id
+        func answer(_ outcome: AppLauncherMacRules.Outcome) {
+            // Only the phone that asked is answered.
+            guard client === self.client else { return }
+            client.send(.appOpenResult(AppLauncherMacRules.result(for: id, outcome: outcome)))
+        }
+        guard appRule.mayOpen(id) else {
+            log.notice("launcher: \(id, privacy: .public) is not in the list sent to this phone; nothing opened")
+            answer(.notInList)
+            return
+        }
+        // Between two displays there is no screen of the phone's to open the app on.
+        guard isStreaming, let pipeline, pipeline.client === client else {
+            answer(.openFailed)
+            return
+        }
+        // Read now, on the main thread: where the pointer is and which screens there are.
+        let phoneDisplay = pipeline.displayID
+        let screens = pipeline.allDisplaysLayout?.screens.map { (id: $0.id, frame: $0.frame) }
+        let screen = AppLauncherMacRules.targetScreen(phoneDisplay: phoneDisplay, mainDisplay: CGMainDisplayID(),
+                                                      isMirror: CGDisplayMirrorsDisplay(phoneDisplay) != kCGNullDirectDisplay,
+                                                      allDisplays: screens, pointer: CGEvent(source: nil)?.location)
+        let target = launcherTargetArea(of: screen)
+        let mayMoveWindows = InputInjector.isTrusted(prompt: false)
+        Task { @MainActor in
+            guard let pid = await MacAppLauncher.open(appAt: id) else {
+                log.notice("launcher: could not open \(id, privacy: .public)")
+                answer(.openFailed)
+                return
+            }
+            // Without the Accessibility permission another app's window cannot be moved.
+            let moved = mayMoveWindows ? await MacAppLauncher.bringFrontWindow(of: pid, onto: target) : false
+            log.notice("launcher: opened \(id, privacy: .public) for display \(screen), window on it: \(moved)")
+            answer(.opened(windowMoved: moved))
+        }
+    }
+
+    /// The part of a display an opened app's window goes to, counted from the main screen's
+    /// top-left corner: the area macOS keeps free of the menu bar and the Dock when it gives
+    /// one for that display, else the whole display (`AppLauncherMacRules.targetArea`).
+    /// UNVERIFIED on a real Mac: the arithmetic is tested, asking macOS for the area is not.
+    private func launcherTargetArea(of display: CGDirectDisplayID) -> CGRect {
+        let number = NSDeviceDescriptionKey("NSScreenNumber")
+        let screen = NSScreen.screens.first { ($0.deviceDescription[number] as? NSNumber)?.uint32Value == display }
+        // macOS counts its screens up from the bottom edge of the first one, the one with the menu bar.
+        let mainHeight = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        return AppLauncherMacRules.targetArea(usable: screen?.visibleFrame, mainScreenHeight: mainHeight,
+                                              bounds: CGDisplayBounds(display))
+    }
+
     /// This Mac turned out unable to capture its sound while streaming: the status line says
     /// so, and the picture goes on.
     private func soundCaptureFailed(in pipeline: Pipeline) {
@@ -827,6 +959,8 @@ final class HostController: ObservableObject {
         // And so is the phone that was sent the pointer's position.
         pointerTimer?.invalidate()
         pointerTimer = nil
+        // And the phone that was sent an app list.
+        resetLauncher()
         detail = nil
         arranger.movableID = nil
         // The phone can no longer send a release for a button it was holding.

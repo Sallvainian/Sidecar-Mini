@@ -56,6 +56,14 @@ public final class ClientSession {
     /// Called on the main queue with each picture the host sends for the Displays sheet. The
     /// host sends them only after `send(DisplayPicturesRequest(on: true))`.
     public var onDisplayPicture: ((DisplayPicture) -> Void)?
+    /// Called on the main queue with each list of the host's apps: the answer to
+    /// `sendAppListRequest()`. A host from before the launcher sends none.
+    public var onAppList: ((AppList) -> Void)?
+    /// Called on the main queue with each app icon the host sends after a list: each icon once
+    /// a session, in no promised order.
+    public var onAppIcon: ((AppIcon) -> Void)?
+    /// Called on the main queue with the host's answer to each `send(AppOpenRequest)`.
+    public var onAppOpenResult: ((AppOpenResult) -> Void)?
     /// Called on the session's own queue, not the main queue, with each stretch of the host's
     /// sound as it arrives. This class plays nothing: the iPhone app sets this to play the
     /// sound, and the Mac test viewer leaves it unset, because the Mac already plays it. Set it
@@ -159,6 +167,18 @@ public final class ClientSession {
         connection.send(.displayPicturesRequest(request))
     }
 
+    /// Asks the host for its apps, for the launcher sheet. The answer comes as `onAppList`,
+    /// then `onAppIcon` for each icon not yet sent this session.
+    public func sendAppListRequest() {
+        connection.send(.appListRequest)
+    }
+
+    /// Asks the host to open one app, or bring it forward. The host answers each request
+    /// (`onAppOpenResult`).
+    public func send(_ request: AppOpenRequest) {
+        connection.send(.appOpenRequest(request))
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:
@@ -196,6 +216,18 @@ public final class ClientSession {
             DispatchQueue.main.async {
                 self.pointerPosition = position
                 self.onPointerPosition?(position)
+            }
+        case .message(.appList(let list)):
+            DispatchQueue.main.async {
+                self.onAppList?(list)
+            }
+        case .message(.appIcon(let icon)):
+            DispatchQueue.main.async {
+                self.onAppIcon?(icon)
+            }
+        case .message(.appOpenResult(let result)):
+            DispatchQueue.main.async {
+                self.onAppOpenResult?(result)
             }
         case .message:
             break

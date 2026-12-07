@@ -82,7 +82,16 @@ jobs:
     # pointer in the part that shows after each, positions inside that part and off the
     # picture leaving it still, and each zoom step showing the pointer; all read from where
     # taps arrive and, for following, from the part the app itself says it shows, because
-    # the stand-in Mac sends no picture: nothing checks how the magnified picture looks),
+    # the stand-in Mac sends no picture: nothing checks how the magnified picture looks; and
+    # the launcher, with a stand-in Mac that answers its messages (codes 20 to 24) as each
+    # test sets it to, with twenty made-up apps and plain one-colour icons: the Apps button
+    # "off" until the first picture and then opening the sheet, the header and both sections
+    # in order, the design's sizes, Done, a swipe down and a tap by AXe on the picture closing it,
+    # "Apps on Mac" with no name known, the line for a Mac with no apps, "Loading apps…"
+    # only while the Mac has not answered, every name there before its icon, a tap asking
+    # the stand-in Mac once to open that app, the search, "sent no apps" after 5 seconds and
+    # Try Again, the sheet closing with the deck and with the connection, and "Couldn't
+    # open" for 4 seconds: nothing checks that a real Mac lists, draws or opens anything),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
     # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
@@ -99,6 +108,9 @@ jobs:
     # as they are now. The four zoom tests came after those, 44 tests in all, and have never
     # run; two of them move the hinge or touch with AXe. The two tests of the zoom following
     # the pointer came after those, 46 tests in all, and have never run; neither uses AXe.
+    # The ten launcher tests came after those, 56 tests in all, and have never run; two of
+    # them move the hinge with AXe, one of those also taps with it, and between them they
+    # wait on the clock for about a minute.
     # The sound tests wait on the clock for about 160 seconds between them, 85 of those in
     # the background test. They have never run:
     # if this runner's simulator has no sound output for the app's player to start on, or

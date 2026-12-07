@@ -34,6 +34,11 @@ public enum MessageType: UInt8 {
     case displayPicture = 17 // host → client: DisplayPicture, one small picture for the Displays sheet
     case displayLayout = 18  // host → client: DisplayLayoutReport (JSON), where each Mac screen is in the picture
     case pointerPosition = 19 // host → client: PointerPosition, where the Mac's pointer is in the picture
+    case appListRequest = 20 // client → host, empty: the phone's launcher sheet asks for the Mac's apps
+    case appList = 21        // host → client: AppList (JSON), the Mac's apps by name
+    case appIcon = 22        // host → client: AppIcon, one app's icon
+    case appOpenRequest = 23 // client → host: AppOpenRequest (JSON), the app the phone asks the Mac to open
+    case appOpenResult = 24  // host → client: AppOpenResult (JSON), whether that app was opened
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -287,6 +292,97 @@ public struct PointerPosition: Equatable, Sendable {
     }
 }
 
+/// One app on the Mac, as the phone's launcher sheet lists it.
+///
+/// `id` is the app's real place on the Mac, such as "/Applications/Safari.app", with every
+/// link followed to the app it points to. So two apps with one name stay apart, and the Mac can
+/// check an id the phone sends back against the list it sent. `name` is what the sheet shows
+/// under the icon.
+public struct MacApp: Codable, Equatable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// The Mac's apps, as the Mac sends them each time the phone asks (code 20): every name in one
+/// message, before any icon, so the launcher sheet can list the apps at once.
+///
+/// On the wire: `{"hostName":"Sallvain's MacBook Pro","apps":[{"id":"/Applications/Safari.app",
+/// "name":"Safari"}]}`. `hostName` is the Mac's name for the sheet's title, "Apps on …"; it may
+/// be left out. The apps are in the order the Mac found them: the phone sorts them. An empty
+/// `apps` is an answer too: the Mac has none. A build that knows this message decodes it
+/// strictly, as it does a hello, so later versions may only add optional fields. A build that
+/// does not know code 21 skips it.
+public struct AppList: Codable, Equatable, Sendable {
+    public var hostName: String?
+    public var apps: [MacApp]
+
+    public init(hostName: String? = nil, apps: [MacApp]) {
+        self.hostName = hostName
+        self.apps = apps
+    }
+}
+
+/// One app's icon, as the Mac sends it after the names (code 21): each icon once a session, one
+/// message an icon, and only while little is waiting to be sent, so the picture keeps moving.
+///
+/// The format is fixed and is not sent: a PNG, at most 180 pixels a side. On the wire:
+/// `[u16 id length][id, UTF-8][PNG bytes]`, where id is the app's `MacApp.id`. An id that is
+/// not UTF-8 is a bad value. An id may be empty. One longer than 65,535 bytes does not fit the
+/// length and is cut after the last whole letter that does; no place on a Mac is that long
+/// (macOS stops at 1,024). A build that does not know code 22 skips it. An icon in another
+/// format takes a new code.
+public struct AppIcon: Equatable, Sendable {
+    /// The most pixels an icon has on each side.
+    public static let longestSide = 180
+
+    public var id: String
+    public var png: Data
+
+    public init(id: String, png: Data) {
+        self.id = id
+        self.png = png
+    }
+}
+
+/// The phone asks the Mac to open one app, or to bring it forward when it is open already: sent
+/// when an app in the launcher sheet is tapped.
+///
+/// On the wire: `{"id":"/Applications/Safari.app"}`. The id is the app's `MacApp.id` from the
+/// list the Mac sent. The Mac opens only an app whose id is in the list it last sent this
+/// phone, and always answers with an `AppOpenResult`. A build that knows this message decodes
+/// it strictly, so later versions may only add optional fields. A build that does not know
+/// code 23 skips it.
+public struct AppOpenRequest: Codable, Equatable, Sendable {
+    public var id: String
+
+    public init(id: String) {
+        self.id = id
+    }
+}
+
+/// The Mac's answer to each `AppOpenRequest`: whether the app was opened.
+///
+/// On the wire: `{"id":"/Applications/Safari.app","opened":false}`. `id` is the id the phone
+/// asked for. `opened` is true when the app opened or came forward, also when its window could
+/// not be moved to the phone's screen; false when it could not be opened, or when its id is not
+/// in the list the Mac last sent this phone. The phone shows "Couldn't open …" only for false.
+/// A build that knows this message decodes it strictly, so later versions may only add optional
+/// fields. A build that does not know code 24 skips it.
+public struct AppOpenResult: Codable, Equatable, Sendable {
+    public var id: String
+    public var opened: Bool
+
+    public init(id: String, opened: Bool) {
+        self.id = id
+        self.opened = opened
+    }
+}
+
 public enum PointerPhase: UInt8 {
     case hover = 0, down = 1, drag = 2, up = 3
 }
@@ -459,6 +555,11 @@ public enum Message: Equatable {
     case displayPicture(DisplayPicture)
     case displayLayout(DisplayLayoutReport)
     case pointerPosition(PointerPosition)
+    case appListRequest
+    case appList(AppList)
+    case appIcon(AppIcon)
+    case appOpenRequest(AppOpenRequest)
+    case appOpenResult(AppOpenResult)
 }
 
 public enum WireError: Error, Equatable {
@@ -519,6 +620,22 @@ extension Message {
         case .pointerPosition(let p):
             w.f32(p.x); w.f32(p.y)
             return (.pointerPosition, w.data)
+        case .appListRequest:
+            return (.appListRequest, Data())
+        case .appList(let list):
+            return (.appList, (try? JSONEncoder().encode(list)) ?? Data())
+        case .appIcon(let icon):
+            // Cut between letters, never inside one: half a letter is not UTF-8, and the
+            // reader refuses that.
+            var text = icon.id
+            while text.utf8.count > Int(UInt16.max) { text.removeLast() }
+            let id = Data(text.utf8)
+            w.u16(UInt16(id.count)); w.bytes(id); w.bytes(icon.png)
+            return (.appIcon, w.data)
+        case .appOpenRequest(let request):
+            return (.appOpenRequest, (try? JSONEncoder().encode(request)) ?? Data())
+        case .appOpenResult(let result):
+            return (.appOpenResult, (try? JSONEncoder().encode(result)) ?? Data())
         }
     }
 
@@ -581,6 +698,19 @@ extension Message {
             return .displayLayout(try JSONDecoder().decode(DisplayLayoutReport.self, from: payload))
         case .pointerPosition:
             return .pointerPosition(PointerPosition(x: try r.finiteF32(), y: try r.finiteF32()))
+        case .appListRequest:
+            // Empty today. Bytes a later version puts in it are not read.
+            return .appListRequest
+        case .appList:
+            return .appList(try JSONDecoder().decode(AppList.self, from: payload))
+        case .appIcon:
+            let idBytes = try r.bytes(Int(r.u16()))
+            guard let id = String(data: idBytes, encoding: .utf8) else { throw WireError.badValue }
+            return .appIcon(AppIcon(id: id, png: r.rest()))
+        case .appOpenRequest:
+            return .appOpenRequest(try JSONDecoder().decode(AppOpenRequest.self, from: payload))
+        case .appOpenResult:
+            return .appOpenResult(try JSONDecoder().decode(AppOpenResult.self, from: payload))
         }
     }
 

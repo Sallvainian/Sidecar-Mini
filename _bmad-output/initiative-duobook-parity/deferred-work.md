@@ -237,3 +237,11 @@ source_spec: `tickets/epic-picture-zoom/tickets/story-the-zoomed-picture-follows
 severity: low
 reason: Same root cause as the item story 1 deferred, and older than this change: StreamUIView keeps the session it was made with (`private let session`), and nothing gives the stream view a new identity when PhoneModel puts another session in the same screen. This change set `session.onPointerPosition` in the view's init, so following shares that fault; the deck's zoom buttons do read the new session's position. In that state the picture itself is already the old session's. What settles it: fixing the root cause (a new stream view for a new session), then connecting from the Mac menu during a live session.
 status: open
+
+### DW-31: The ten launcher simulator tests (testLauncher…) have never run, so the acceptance criteria tied to them are compiled, not passed.
+origin: spec-deferred 5f14e17b9bf2
+location: PhoneSimTests/SimulatorCheckUITests.swift
+source_spec: `tickets/epic-app-launcher/tickets/story-open-a-mac-app-from-the-phone-plan.md`
+severity: medium
+reason: They run only in GitHub's simulator check against the stand-in Mac; no simulator may run on this Mac and this run pushes nothing. `build-for-testing` compiles them. Reading the result of GitHub's SimulatorCheck run on this change settles it. (declared severity: medium (unverified))
+status: open
