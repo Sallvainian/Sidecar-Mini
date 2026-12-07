@@ -19,10 +19,10 @@ final class PhoneModel: ObservableObject {
     /// The desktops of the screen this phone shows, as the Mac of the session on screen last
     /// reported them; nil until it has, and again when the session ends.
     @Published private(set) var desktops: DesktopList?
-    /// What this phone's screen shows on the Mac (a copy of its main display, or an extra
-    /// screen), as the Mac of the session on screen last reported it; nil until it has, and
-    /// again when the session ends. The Displays sheet marks this choice and no other: a tap
-    /// in the sheet only asks the Mac.
+    /// What this phone's screen shows on the Mac (a copy of its main display, an extra screen,
+    /// or every screen at once), as the Mac of the session on screen last reported it; nil
+    /// until it has, and again when the session ends. The Displays sheet marks this choice
+    /// and no other: a tap in the sheet only asks the Mac.
     @Published private(set) var displayChoice: DisplayChoice?
     /// The Displays sheet's pictures, as the Mac of the session on screen last sent them, by
     /// the choice each belongs under; empty until it has, and again when the session ends.
