@@ -65,9 +65,9 @@ public enum DeckButton: String, CaseIterable, Sendable {
         switch self {
         case .escape: .key(MacKey.escape)
         case .tab: .key(MacKey.tab)
-        case .keyboard, .zoom, .extraKeys, .more: .actsOnLift
+        case .keyboard, .displays, .zoom, .extraKeys, .more: .actsOnLift
         case .emoji: Self.emojiIsWired ? .actsOnLift : .off
-        case .apps, .microphone, .displays: .off
+        case .apps, .microphone: .off
         }
     }
 

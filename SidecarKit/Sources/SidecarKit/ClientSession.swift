@@ -33,6 +33,14 @@ public final class ClientSession {
     public private(set) var desktops: DesktopList?
     /// Called on the main queue with each desktop list the host sends, after `desktops` is set.
     public var onDesktops: ((DesktopList) -> Void)?
+    /// What this device's screen shows on the host (a copy of its main display, or an extra
+    /// screen), as the host last reported it; nil until it has. Set and read on the main queue.
+    public private(set) var displayChoice: DisplayChoice?
+    /// Called on the main queue with each choice the host reports, after `displayChoice` is set.
+    public var onDisplayChoice: ((DisplayChoice) -> Void)?
+    /// Called on the main queue with each picture the host sends for the Displays sheet. The
+    /// host sends them only after `send(DisplayPicturesRequest(on: true))`.
+    public var onDisplayPicture: ((DisplayPicture) -> Void)?
     /// Called on the session's own queue, not the main queue, with each stretch of the host's
     /// sound as it arrives. This class plays nothing: the iPhone app sets this to play the
     /// sound, and the Mac test viewer leaves it unset, because the Mac already plays it. Set it
@@ -125,6 +133,17 @@ public final class ClientSession {
         connection.send(.desktopRequest(request))
     }
 
+    /// Asks the host for one choice of what this device's screen shows. Nothing changes here
+    /// until the host reports the choice it has (`onDisplayChoice`).
+    public func send(_ request: DisplayChoiceRequest) {
+        connection.send(.displayChoiceRequest(request))
+    }
+
+    /// Asks the host to start or stop sending the Displays sheet's pictures (`onDisplayPicture`).
+    public func send(_ request: DisplayPicturesRequest) {
+        connection.send(.displayPicturesRequest(request))
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:
@@ -144,6 +163,15 @@ public final class ClientSession {
             DispatchQueue.main.async {
                 self.desktops = list
                 self.onDesktops?(list)
+            }
+        case .message(.displayChoice(let report)):
+            DispatchQueue.main.async {
+                self.displayChoice = report.choice
+                self.onDisplayChoice?(report.choice)
+            }
+        case .message(.displayPicture(let picture)):
+            DispatchQueue.main.async {
+                self.onDisplayPicture?(picture)
             }
         case .message:
             break

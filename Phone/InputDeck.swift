@@ -41,6 +41,9 @@ struct InputDeck: View {
     let desktops: DesktopList?
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
     @Binding var showsMore: Bool
+    /// Whether the Displays sheet is open; the Displays button opens it and shows blue while
+    /// it is.
+    @Binding var showsDisplays: Bool
     /// Whether the six extra keys show. Kept by the app's model, so it outlives the deck going
     /// away and ends with the app.
     @Binding var extraKeysOpen: Bool
@@ -135,10 +138,11 @@ struct InputDeck: View {
         if zoomPairOpen { on.insert(.zoom) }
         if extraKeys { on.insert(.extraKeys) }
         if showsMore { on.insert(.more) }
+        if showsDisplays { on.insert(.displays) }
         return on
     }
 
-    /// A finger lifted from Keyboard, Emoji, Zoom, Extra keys or More.
+    /// A finger lifted from Keyboard, Emoji, Displays, Zoom, Extra keys or More.
     private func act(_ button: DeckButton) {
         switch button {
         case .keyboard:
@@ -153,6 +157,8 @@ struct InputDeck: View {
             let shortcut: KeyModifiers = [.control, .command]
             session.send(KeyEvent(keyCode: MacKey.space, isDown: true, modifiers: shortcut))
             session.send(KeyEvent(keyCode: MacKey.space, isDown: false, modifiers: shortcut))
+        case .displays:
+            showsDisplays.toggle()
         case .more:
             showsMore.toggle()
         default:

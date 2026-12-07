@@ -124,18 +124,20 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertEqual(DeckButton.more.label(isOn: true), "More")
     }
 
-    /// E01-REQ-12, -15, -16: esc and tab are keys; Keyboard, Zoom, Extra keys and More act on
-    /// lift; the rest are off.
+    /// E01-REQ-12, -15, -16, E04-REQ-01: esc and tab are keys; Keyboard, Displays, Zoom, Extra
+    /// keys and More act on lift; the rest, Apps and Microphone, are off.
     func testBehaviours() {
         XCTAssertEqual(DeckButton.escape.behaviour, .key(MacKey.escape))
         XCTAssertEqual(DeckButton.tab.behaviour, .key(MacKey.tab))
-        for button in [DeckButton.keyboard, .zoom, .extraKeys, .more] {
+        for button in [DeckButton.keyboard, .displays, .zoom, .extraKeys, .more] {
             XCTAssertEqual(button.behaviour, .actsOnLift, "\(button)")
         }
         XCTAssertEqual(DeckButton.emoji.behaviour, DeckButton.emojiIsWired ? .actsOnLift : .off)
-        for button in [DeckButton.apps, .microphone, .displays] {
+        for button in [DeckButton.apps, .microphone] {
             XCTAssertEqual(button.behaviour, .off, "\(button)")
         }
+        XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, [.apps, .microphone])
+        XCTAssertTrue(DeckButton.displays.hasOnState, "Displays shows on while its sheet is open")
         XCTAssertEqual(DeckButton.allCases.filter { !$0.hasOnState }, [.escape, .tab, .emoji])
         XCTAssertFalse(ZoomButton.isWired, "zoom out and zoom in stay off until epic-picture-zoom")
     }

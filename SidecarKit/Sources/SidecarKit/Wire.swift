@@ -28,6 +28,10 @@ public enum MessageType: UInt8 {
     case desktops = 11       // host → client: DesktopList (JSON), the desktops of the phone's screen
     case desktopRequest = 12 // client → host: DesktopRequest (JSON), the desktop the phone asks for
     case sound = 13          // host → client: SoundFrame, a stretch of the host's sound
+    case displayChoice = 14  // host → client: DisplayChoiceReport (JSON), what the phone's screen shows now
+    case displayChoiceRequest = 15   // client → host: DisplayChoiceRequest (JSON), the choice the phone picks
+    case displayPicturesRequest = 16 // client → host: DisplayPicturesRequest (JSON), sheet pictures on or off
+    case displayPicture = 17 // host → client: DisplayPicture, one small picture for the Displays sheet
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -115,6 +119,97 @@ public struct DesktopRequest: Codable, Equatable, Sendable {
 
     public init(id: UInt64) {
         self.id = id
+    }
+}
+
+/// What the phone's screen shows, as the phone's Displays sheet and the Mac menu's "Use As"
+/// name it. On the wire each is its raw value.
+public enum DisplayChoice: String, Codable, CaseIterable, Sendable {
+    /// Every Mac screen in one picture.
+    case all
+    /// A copy of the Mac's main display: the Mac menu's "Mirror of Main Display".
+    case builtIn
+    /// A separate extra screen: the Mac menu's "Extended Display".
+    case external
+
+    /// The number that names the choice in a `DisplayPicture`.
+    public var pictureCode: UInt8 {
+        switch self {
+        case .all: 0
+        case .builtIn: 1
+        case .external: 2
+        }
+    }
+
+    public init?(pictureCode: UInt8) {
+        guard let choice = Self.allCases.first(where: { $0.pictureCode == pictureCode }) else { return nil }
+        self = choice
+    }
+}
+
+/// The choice the Mac applies to the phone's screen now, as the Mac sends it: once the phone's
+/// display is ready, then again each time the choice changes, whoever changed it, and after
+/// each pick the phone sends, applied or not.
+///
+/// On the wire: `{"choice":"builtIn"}`. It is what macOS says of the phone's display, never
+/// what was asked for, so the phone marks a choice only from this message. A build that knows
+/// this message decodes it strictly, as it does a hello: a choice it has no name for ends the
+/// session, so later versions may only add optional fields. A build that does not know code 14
+/// skips it, and its sheet marks no choice.
+public struct DisplayChoiceReport: Codable, Equatable, Sendable {
+    public var choice: DisplayChoice
+
+    public init(choice: DisplayChoice) {
+        self.choice = choice
+    }
+}
+
+/// The phone asks the Mac for one choice: sent when a choice of the Displays sheet is tapped.
+///
+/// On the wire: `{"choice":"external"}`. The Mac answers with a `DisplayChoiceReport` of the
+/// choice it has afterwards, so a pick the Mac could not apply leaves the sheet marking the
+/// truth. A build that knows this message decodes it strictly, so later versions may only add
+/// optional fields. A build that does not know code 15 skips it.
+public struct DisplayChoiceRequest: Codable, Equatable, Sendable {
+    public var choice: DisplayChoice
+
+    public init(choice: DisplayChoice) {
+        self.choice = choice
+    }
+}
+
+/// The phone asks the Mac to start or stop sending the Displays sheet's pictures: on when the
+/// sheet opens, off when it closes.
+///
+/// On the wire: `{"on":true}`. The Mac sends no pictures until it is asked to, and a new
+/// session starts with them off. A build that knows this message decodes it strictly, so later
+/// versions may only add optional fields. A build that does not know code 16 skips it, and
+/// the sheet's pictures stay empty.
+public struct DisplayPicturesRequest: Codable, Equatable, Sendable {
+    public var on: Bool
+
+    public init(on: Bool) {
+        self.on = on
+    }
+}
+
+/// One small picture for the Displays sheet, as the Mac sends it about once a second while the
+/// phone asked for pictures: `which` is the choice it belongs under.
+///
+/// The format is fixed and is not sent: a JPEG, at most 480 pixels on its longer side. On the
+/// wire: `[u8 which][JPEG bytes]`, where which is 0 for All Displays, 1 for Built-in Display
+/// and 2 for External Display. A number that names no choice is a bad value. A build that does
+/// not know code 17 skips it. A picture in another format takes a new code.
+public struct DisplayPicture: Equatable, Sendable {
+    /// The longest a picture's longer side is, in pixels.
+    public static let longestSide = 480
+
+    public var which: DisplayChoice
+    public var jpeg: Data
+
+    public init(which: DisplayChoice, jpeg: Data) {
+        self.which = which
+        self.jpeg = jpeg
     }
 }
 
@@ -284,6 +379,10 @@ public enum Message: Equatable {
     case desktops(DesktopList)
     case desktopRequest(DesktopRequest)
     case sound(SoundFrame)
+    case displayChoice(DisplayChoiceReport)
+    case displayChoiceRequest(DisplayChoiceRequest)
+    case displayPicturesRequest(DisplayPicturesRequest)
+    case displayPicture(DisplayPicture)
 }
 
 public enum WireError: Error, Equatable {
@@ -330,6 +429,15 @@ extension Message {
         case .sound(let f):
             w.u64(f.captureTime); w.bytes(f.pcm)
             return (.sound, w.data)
+        case .displayChoice(let report):
+            return (.displayChoice, (try? JSONEncoder().encode(report)) ?? Data())
+        case .displayChoiceRequest(let request):
+            return (.displayChoiceRequest, (try? JSONEncoder().encode(request)) ?? Data())
+        case .displayPicturesRequest(let request):
+            return (.displayPicturesRequest, (try? JSONEncoder().encode(request)) ?? Data())
+        case .displayPicture(let picture):
+            w.u8(picture.which.pictureCode); w.bytes(picture.jpeg)
+            return (.displayPicture, w.data)
         }
     }
 
@@ -379,6 +487,15 @@ extension Message {
         case .sound:
             let time = try r.u64()
             return .sound(SoundFrame(captureTime: time, pcm: r.rest()))
+        case .displayChoice:
+            return .displayChoice(try JSONDecoder().decode(DisplayChoiceReport.self, from: payload))
+        case .displayChoiceRequest:
+            return .displayChoiceRequest(try JSONDecoder().decode(DisplayChoiceRequest.self, from: payload))
+        case .displayPicturesRequest:
+            return .displayPicturesRequest(try JSONDecoder().decode(DisplayPicturesRequest.self, from: payload))
+        case .displayPicture:
+            guard let which = DisplayChoice(pictureCode: try r.u8()) else { throw WireError.badValue }
+            return .displayPicture(DisplayPicture(which: which, jpeg: r.rest()))
         }
     }
 

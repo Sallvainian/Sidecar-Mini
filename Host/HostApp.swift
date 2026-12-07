@@ -31,9 +31,15 @@ private struct HostMenu: View {
         Divider()
         PhoneList(host: host, browser: host.phones)
         if host.isStreaming {
-            Picker("Use As", selection: Binding(get: { host.isMirroring }, set: { host.setMirroring($0) })) {
-                Text("Extended Display").tag(false)
-                Text("Mirror of Main Display").tag(true)
+            // The same choice as the phone's Displays sheet: the item shown is the one that
+            // goes with the Mac's current choice, and picking an item picks its choice.
+            Picker("Use As", selection: Binding(get: { DisplayChoiceRule.menuItem(for: host.displayChoice) },
+                                                set: { item in
+                                                    if let item { host.pickDisplayChoice(DisplayChoiceRule.choice(for: item)) }
+                                                })) {
+                ForEach(DisplayChoiceRule.MenuItem.allCases, id: \.self) { item in
+                    Text(item.title).tag(Optional(item))
+                }
             }
             .pickerStyle(.inline)
         }
