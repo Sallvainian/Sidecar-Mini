@@ -1,7 +1,8 @@
 import Foundation
 import Network
 
-/// Folds, turns, taps and swipes the iPhone Duo simulator from a test, through AXe.
+/// Folds, turns, taps and swipes the iPhone Duo simulator from a test, through AXe, and reads
+/// and sets the simulator's clipboard, through simctl.
 ///
 /// AXe runs on the Mac and a test runs inside the simulator, so the test cannot start it. The two
 /// take turns through `PhoneSimTests/fold-helper.py`, which must be running on the Mac: the test
@@ -81,6 +82,25 @@ enum FoldHelper {
     static func twoFingerTap(_ first: CGPoint, _ second: CGPoint) throws {
         try ask(String(format: "two-finger-tap %.2f %.2f %.2f %.2f", locale: Locale(identifier: "en_US_POSIX"),
                        Double(first.x), Double(first.y), Double(second.x), Double(second.y)))
+    }
+
+    /// Puts `text` on the simulator's clipboard, in place of what it held. The helper hands it
+    /// to `xcrun simctl pbcopy`, which runs on the Mac; the Mac's own clipboard is not touched.
+    /// The text travels as base64, so it may hold line breaks and emoji; with the helper's 1000
+    /// bytes to a line, it may be about 700 bytes long.
+    static func setClipboard(_ text: String) throws {
+        try ask("pbcopy " + Data(text.utf8).base64EncodedString())
+    }
+
+    /// The text on the simulator's clipboard, "" when it holds none, read by the helper with
+    /// `xcrun simctl pbpaste`. A test that read the clipboard itself would have iOS ask "Allow
+    /// Paste" over the test; this read raises no question.
+    static func clipboard() throws -> String {
+        let reply = try ask("pbpaste")
+        guard let data = Data(base64Encoded: reply.trimmingCharacters(in: .whitespaces)) else {
+            throw Failure(description: "the fold helper's answer to pbpaste is not base64: \(reply.prefix(200))")
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// How the screen in use is turned, as `axe displays` names it ("rot0", "rot90", ...).

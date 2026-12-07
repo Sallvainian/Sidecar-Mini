@@ -13,13 +13,15 @@ import XCTest
 ///
 /// The fold tests and the tests that touch exact points need `PhoneSimTests/fold-helper.py`
 /// running on the Mac: it moves the simulator's hinge, taps and swipes its screen and takes its
-/// picture with AXe (see `FoldHelper`). Without it those tests fail.
+/// picture with AXe (see `FoldHelper`). Without it those tests fail. It also sets and reads the
+/// simulator's clipboard for the More menu's Copy and Paste tests, which fail without it too.
 final class SimulatorCheckUITests: XCTestCase {
     private let app = XCUIApplication()
     private var mac: StandInMac!
 
-    /// The floating … button on the picture. It shows only while no deck does.
-    private var showControls: XCUIElement { app.buttons["Show controls"] }
+    /// The floating … button on the picture, which opens the More panel. It shows only while
+    /// no deck does.
+    private var showControls: XCUIElement { element(MoreMenu.Identifier.floatingButton) }
     /// The deck's More button, which replaces the floating … while the deck shows.
     private var deckMore: XCUIElement { element("deck-more") }
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
@@ -475,6 +477,8 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E01-REQ-26, -27, -30, -31. More raises the panel over the deck with the picture still in
     /// view: three pictures, A marked, all three selectable. Done, a swipe down and a tap on the
     /// picture close it, and that tap sends no click. "Connection and screen" opens today's controls.
+    /// The switch and that row are below the deck's bottom edge when the panel opens, so they
+    /// are looked at, and the row tapped, with the panel scrolled to its end.
     func testTheMorePanel() throws {
         try FoldHelper.ask("ping")
         // Upright on the open screen, the posture this test measures; later tests start open flat.
@@ -502,21 +506,24 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertLessThan(pictures[0].maxX, pictures[1].minX + 1)
         XCTAssertLessThan(pictures[1].maxX, pictures[2].minX + 1)
 
-        // E01-REQ-32: the three-finger swipe's switch, off on fresh settings, below the pictures
-        // and above "Connection and screen", with the whole panel inside the deck.
-        let swipe = app.switches["swipe-setting"].firstMatch
-        XCTAssertTrue(swipe.exists, "no swipe switch in the More panel")
-        XCTAssertEqual(swipe.label, "Three-finger swipe for Undo and Redo")
-        XCTAssertEqual(swipe.value as? String, "0", "the swipe switch is not off on fresh settings")
-        let lastRow = app.buttons["Connection and screen"].frame
-        XCTAssertGreaterThanOrEqual(swipe.frame.minY, (pictures.map(\.maxY).max() ?? 0) - 1, "the swipe switch is not below the pictures")
-        XCTAssertLessThanOrEqual(swipe.frame.maxY, lastRow.minY + 1, "the swipe switch is not above Connection and screen")
-        XCTAssertLessThanOrEqual(lastRow.maxY, element("trackpad-pad").frame.maxY + 1, "the panel's last row is cut off below the deck")
-
         // C is selectable: its picture is not drawn off. What a tap on it does is
         // `testLayoutCIsChosenInTheMorePanelAndSurvivesARestart`.
         XCTAssertTrue(app.buttons["layout-c"].isEnabled, "the C picture is drawn off")
         XCTAssertFalse(app.buttons["layout-c"].isSelected, "the C picture is marked on fresh settings")
+
+        // E01-REQ-32: the three-finger swipe's switch, off on fresh settings, below the pictures
+        // and above "Connection and screen", the panel's last row. The panel scrolls, so both
+        // are looked at with the panel scrolled to its end, where the last row is inside the deck.
+        let deckBottom = element("trackpad-pad").frame.maxY
+        let lastRow = scrollTheMorePanelToItsEnd().frame
+        let swipe = app.switches["swipe-setting"].firstMatch
+        XCTAssertTrue(swipe.exists, "no swipe switch in the More panel")
+        XCTAssertEqual(swipe.label, "Three-finger swipe for Undo and Redo")
+        XCTAssertEqual(swipe.value as? String, "0", "the swipe switch is not off on fresh settings")
+        let picturesNow = DeckLayoutChoice.allCases.map { app.buttons[$0.identifier].frame }
+        XCTAssertGreaterThanOrEqual(swipe.frame.minY, (picturesNow.map(\.maxY).max() ?? 0) - 1, "the swipe switch is not below the pictures")
+        XCTAssertLessThanOrEqual(swipe.frame.maxY, lastRow.minY + 1, "the swipe switch is not above Connection and screen")
+        XCTAssertLessThanOrEqual(lastRow.maxY, deckBottom + 1, "the panel's last row is cut off below the deck with the panel scrolled to its end")
 
         // A tap on the picture closes the panel and the Mac gets no click.
         mac.clear()
@@ -529,7 +536,11 @@ final class SimulatorCheckUITests: XCTestCase {
 
         deckMore.tap()
         XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel a second time")
-        app.buttons["Done"].tap()
+        // Opened again, the panel is at its top: the first tile is directly under the header.
+        XCTAssertEqual(element(MoreItem.apps.identifier).frame.minY,
+                       element(MoreMenu.Identifier.panel).frame.minY + MorePanelLayout.headerHeight, accuracy: 1,
+                       "the panel did not open at its top the second time")
+        element(MoreMenu.Identifier.done).tap()
         XCTAssertTrue(waitUntilGone(panelTitle, 5), "Done did not close the panel")
 
         deckMore.tap()
@@ -547,7 +558,9 @@ final class SimulatorCheckUITests: XCTestCase {
 
         deckMore.tap()
         XCTAssertTrue(panelTitle.waitForExistence(timeout: 5))
-        app.buttons["Connection and screen"].tap()
+        let row = scrollTheMorePanelToItsEnd()
+        XCTAssertEqual(row.label, MoreMenu.connectionTitle)
+        row.tap()
         XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "Connection and screen did not open the controls")
         XCTAssertFalse(panelTitle.exists, "the More panel stayed open behind the controls")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Auto"].exists, "the controls have no Laptop layout choice")
@@ -4964,6 +4977,1018 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
+    // MARK: - More menu
+
+    // The More menu's tests (E08-REQ-23). The stand-in Mac plays the real Mac: it answers a
+    // Copy request with whatever the test wrote, presses no key and has no clipboard, and only
+    // records the text that Paste and Type send, typing it nowhere. The simulator's clipboard
+    // is set and read on the Mac by `PhoneSimTests/fold-helper.py` with `xcrun simctl pbcopy`
+    // and `pbpaste`, so the tests that name the clipboard fail without the helper, as the
+    // tests that fold or turn the phone do. Autocorrect is not tested. A text over 1 MB is not
+    // tried here, for Paste or for Type: those two cases rest on SidecarKit's tests of
+    // `PasteRule` and `TypeBoxRule` (`TextTransferTests`). All of these tests are compiled
+    // and have never run.
+
+    /// The ten tiles' identifiers in the requirement's order (E08-REQ-01).
+    private static let moreTilesInOrder = ["more-apps", "more-dictate", "more-type", "more-copy", "more-paste",
+                                           "more-history", "more-send", "more-display", "more-quality", "more-siri"]
+    /// The seven items this build does not wire: their tiles are "off".
+    private static let moreItemsNotBuilt: [MoreItem] = [.apps, .dictate, .history, .display, .send, .quality, .siri]
+    /// The three items this build wires.
+    private static let moreItemsBuilt: [MoreItem] = [.type, .copy, .paste]
+
+    /// E08-REQ-01, -02. With Laptop layout "On", a tap on `deck-more` raises `more-panel` over
+    /// the deck: the header "More" with Done, then the ten tiles `more-apps` to `more-siri`,
+    /// five to a row in two rows in the requirement's order (read from their frames), each a
+    /// button labelled with its name. The panel opens at its top: all ten tiles lie wholly
+    /// inside it with no scrolling, and the three that are built report hittable. Scrolled to
+    /// its end it shows `layout-a`, then the swipe switch, then `more-connection`, the last
+    /// row, with the header where it was. The floating … does not show beside the deck.
+    ///
+    /// What "off" tiles report as hittable has not been seen on the simulator, so for those
+    /// seven only the frames are compared. The phone is turned by AXe through `FoldHelper`;
+    /// with no helper running this test fails. Compiled, never run.
+    func testMorePanelShowsTheHeaderAndTheTenTilesInOrderAndScrollsToItsLastRow() throws {
+        try showTheDeckUprightForTheStrip()
+        let panel = morePanel, done = element(MoreMenu.Identifier.done)
+        XCTAssertFalse(panel.exists, "the More panel is open before More was tapped")
+        XCTAssertFalse(showControls.exists, "the floating … button shows beside the deck")
+        XCTAssertEqual(MoreItem.allCases.map(\.identifier), Self.moreTilesInOrder, "the ten items' identifiers or their order")
+
+        deckMore.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "More did not open the panel")
+        // Let the panel's 0.25 s rise finish before it is measured.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try keepScreenshot("more-panel")
+        XCTAssertTrue(deckMore.isSelected, "the More button does not report on")
+        XCTAssertTrue(element("stream").exists, "the picture is gone while the panel is open")
+        XCTAssertLessThanOrEqual(element("stream").frame.maxY, panel.frame.minY + 1, "the panel covers the picture")
+
+        // The header.
+        let title = morePanelTitle
+        XCTAssertTrue(title.exists, "the panel's header does not read More")
+        XCTAssertTrue(done.exists, "no Done in the panel's header")
+        XCTAssertEqual(done.label, "Done")
+        XCTAssertFalse(element(MoreMenu.Identifier.offline).exists, "the panel says it is not connected while the picture shows")
+        let headerEnd = panel.frame.minY + MorePanelLayout.headerHeight
+        XCTAssertLessThanOrEqual(title.frame.maxY, headerEnd + 1, "More is not in the header")
+        XCTAssertLessThanOrEqual(done.frame.maxY, headerEnd + 1, "Done is not in the header")
+        let titleAtTheTop = title.frame, doneAtTheTop = done.frame
+
+        // The ten tiles: two rows of five, in order, each inside the panel.
+        XCTAssertEqual(moreTileRows(), [Array(Self.moreTilesInOrder.prefix(5)), Array(Self.moreTilesInOrder.suffix(5))],
+                       "the tiles as they lie on the screen, row by row from the left")
+        let room = CGRect(x: panel.frame.minX, y: headerEnd, width: panel.frame.width,
+                          height: min(panel.frame.maxY, app.windows.firstMatch.frame.maxY) - headerEnd)
+        for item in MoreItem.allCases {
+            let tile = moreTile(item)
+            XCTAssertEqual(tile.elementType, .button, "\(item.identifier) is no button")
+            XCTAssertEqual(tile.label, item.title, "\(item.identifier)'s label")
+            XCTAssertTrue(room.insetBy(dx: -1, dy: -1).contains(tile.frame),
+                          "\(item.identifier) at \(tile.frame) is not wholly inside the panel's room \(room) with no scrolling")
+        }
+        for item in Self.moreItemsBuilt {
+            XCTAssertTrue(moreTile(item).isEnabled, "\(item.identifier) is drawn off while the picture shows")
+            XCTAssertTrue(moreTile(item).isHittable, "\(item.identifier) cannot be tapped with no scrolling")
+        }
+        // "Layout" and the top of the pictures show under the tiles.
+        XCTAssertTrue(panelTitle.exists, "no Layout title under the tiles")
+        XCTAssertGreaterThanOrEqual(panelTitle.frame.minY, moreTile(.siri).frame.maxY - 1, "Layout is not below the tiles")
+
+        // Scrolled to its end: the layout pictures, the swipe switch, and Connection and
+        // screen last. The header has not moved.
+        let row = scrollTheMorePanelToItsEnd()
+        let layoutA = app.buttons["layout-a"], swipe = app.switches["swipe-setting"].firstMatch
+        XCTAssertTrue(layoutA.exists, "no layout-a in the deck's More panel")
+        XCTAssertTrue(swipe.exists, "no swipe switch in the deck's More panel")
+        XCTAssertEqual(swipe.label, "Three-finger swipe for Undo and Redo")
+        XCTAssertEqual(row.label, "Connection and screen")
+        XCTAssertGreaterThanOrEqual(layoutA.frame.minY, moreTile(.siri).frame.maxY - 1, "layout-a is not below the tiles")
+        XCTAssertLessThanOrEqual(layoutA.frame.maxY, swipe.frame.minY + 1, "the swipe switch is not below the layout pictures")
+        XCTAssertLessThanOrEqual(swipe.frame.maxY, row.frame.minY + 1, "Connection and screen is not below the swipe switch")
+        XCTAssertTrue(row.isHittable, "Connection and screen cannot be tapped with the panel scrolled to its end")
+        assertFrame(title.frame, titleAtTheTop, "More, which should stay where it was while the panel scrolls")
+        assertFrame(done.frame, doneAtTheTop, "Done, which should stay where it was while the panel scrolls")
+        try keepScreenshot("more-panel-end")
+
+        done.tap()
+        XCTAssertTrue(waitUntilGone(panel, 5), "Done did not close the scrolled panel")
+        XCTAssertFalse(deckMore.isSelected, "the More button still reports on")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "opening and scrolling the panel asked the Mac to copy")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-01, sizes. On the unfolded phone held upright the panel is exactly over the
+    /// deck, 637 pt wide, and its parts have the sizes of EXPERIENCE.md, "Layout of the
+    /// panel", within 1 pt: the 48-pt header with Done's 44-pt touch height 20 pt from the
+    /// right edge; the tiles 113 × 70 with 8-pt gaps, 20 pt in from the sides, 148 pt in all;
+    /// 16 pt; "Layout", 26 pt; the pictures, 182 pt wide in thirds, 283 pt; 12 pt; the swipe
+    /// switch's row, 58 pt; 8 pt; Connection and screen, 597 × 44; and 16 pt under it. The
+    /// tiles, "Layout" and the pictures' top are measured with the panel at its top; the
+    /// switch, the last row and the space under it with the panel scrolled to its end, where
+    /// they show, each from the pictures' top. How far the panel scrolled gives the height of
+    /// all of it, 659 pt.
+    ///
+    /// The phone may keep more than 16 pt free at the bottom for the home bar (the simulator
+    /// keeps 34): then the panel is shorter by the difference and scrolls that much further.
+    /// The phone is turned by AXe through `FoldHelper`; with no helper running this test
+    /// fails. Compiled, never run.
+    func testMorePanelHasTheDesignSizes() throws {
+        try showTheDeckUprightForTheStrip()
+        let deck = deckOnScreen()
+        openTheMorePanel()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try keepScreenshot("more-panel-sizes")
+
+        let window = app.windows.firstMatch.frame
+        assertFrame(window, CGRect(x: 0, y: 0, width: 669, height: 951), "the screen")
+        let frame = morePanel.frame
+        let kept = window.height - frame.maxY
+        print("SIMCHECK the phone keeps \(kept) pt free under the More panel; the design assumes 16")
+        XCTAssertGreaterThanOrEqual(kept, 15, "the More panel comes closer than 16 pt to the bottom")
+        XCTAssertLessThanOrEqual(kept, 35, "more room under the More panel than a home bar needs")
+        let shorter = max(0, kept - 16)
+        assertFrame(frame, CGRect(x: 16, y: 475.5, width: 637, height: 459.5 - shorter), "the More panel on the iPhone Duo")
+        assertFrame(frame, CGRect(origin: deck.origin, size: deck.size), "the More panel, which should be exactly over the deck")
+        func inPanel(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: frame.minX, dy: frame.minY) }
+
+        // The header, 48 pt: More 20 pt in from the left, Done 44 pt high in its middle and
+        // 20 pt in from the right.
+        let title = morePanelTitle.frame, done = element(MoreMenu.Identifier.done).frame
+        XCTAssertEqual(title.minX, frame.minX + 20, accuracy: 1, "More is not 20 pt in from the panel's left edge")
+        XCTAssertGreaterThanOrEqual(title.minY, frame.minY - 1, "More starts above the panel")
+        XCTAssertLessThanOrEqual(title.maxY, frame.minY + 49, "More ends below the 48-pt header")
+        XCTAssertEqual(done.maxX, frame.maxX - 20, accuracy: 1, "Done is not 20 pt in from the panel's right edge")
+        XCTAssertEqual(done.height, 44, accuracy: 1, "Done's touch height")
+        XCTAssertEqual(done.midY, frame.minY + 24, accuracy: 1, "Done is not in the middle of the 48-pt header")
+
+        // The tiles, from 48 down: 113 × 70, 8 pt apart, 20 pt in; two rows, 148 pt.
+        for (index, item) in MoreItem.allCases.enumerated() {
+            let place = CGRect(x: 20 + CGFloat(index % 5) * 121, y: 48 + CGFloat(index / 5) * 78, width: 113, height: 70)
+            assertFrame(moreTile(item).frame, inPanel(place), "\(item.identifier), tile \(index + 1)")
+            assertFrame(MorePanelLayout.tileFrame(item, panelWidth: 637), place.offsetBy(dx: 0, dy: -48),
+                        "MorePanelLayout's place for \(item.identifier)", within: 0.01)
+        }
+        XCTAssertEqual(MorePanelLayout.gridHeight(panelWidth: 637), 148, accuracy: 0.01, "the tiles' height in all")
+
+        // 16 pt; "Layout", 26 pt; the three pictures, 182 pt wide, each in the middle of a
+        // third of the 597 pt between the side insets.
+        let layout = panelTitle.frame
+        XCTAssertEqual(layout.minX, frame.minX + 20, accuracy: 1, "Layout is not 20 pt in from the panel's left edge")
+        XCTAssertGreaterThanOrEqual(layout.minY, frame.minY + 48 + 148 + 16 - 1, "Layout starts less than 16 pt under the tiles")
+        let picturesTop = frame.minY + 48 + 148 + 16 + 26
+        XCTAssertLessThanOrEqual(layout.maxY, picturesTop + 1, "Layout is not inside its 26-pt line: it runs into the pictures")
+        for (index, choice) in DeckLayoutChoice.allCases.enumerated() {
+            let picture = app.buttons[choice.identifier].frame
+            XCTAssertEqual(picture.minY, picturesTop, accuracy: 1, "\(choice.identifier) does not start 26 pt under Layout's top")
+            // The picture is 182 pt wide; its button may report the third it stands in, 199 pt.
+            XCTAssertGreaterThanOrEqual(picture.width, 181, "\(choice.identifier) is narrower than its 182-pt picture")
+            XCTAssertLessThanOrEqual(picture.width, 200, "\(choice.identifier) is wider than its third of the panel")
+            XCTAssertEqual(picture.midX, frame.minX + 20 + 199 * (CGFloat(index) + 0.5), accuracy: 1, "\(choice.identifier) is not in the middle of its third")
+            XCTAssertGreaterThanOrEqual(picture.height, 259, "\(choice.identifier) is shorter than its 259-pt picture")
+            XCTAssertLessThanOrEqual(picture.height, 284, "\(choice.identifier) with its name is taller than the 283 pt it has")
+        }
+
+        // Scrolled to its end: from the pictures' top, 283 pt of pictures, 12 pt, the 58-pt
+        // row with the switch in its middle, 8 pt, the 44-pt last row, and 16 pt under it.
+        let row = scrollTheMorePanelToItsEnd().frame
+        let swipe = app.switches["swipe-setting"].firstMatch.frame
+        let picturesAtTheEnd = app.buttons["layout-a"].frame.minY
+        XCTAssertEqual(swipe.midY, picturesAtTheEnd + 283 + 12 + 29, accuracy: 1, "the swipe switch is not in the middle of a 58-pt row 12 pt under the pictures")
+        XCTAssertGreaterThanOrEqual(swipe.minX, frame.minX + 20 - 1, "the swipe switch starts outside the row's 20-pt inset")
+        XCTAssertLessThanOrEqual(swipe.maxX, frame.maxX - 20 + 1, "the swipe switch ends outside the row's 20-pt inset")
+        assertFrame(row, CGRect(x: frame.minX + 20, y: picturesAtTheEnd + 283 + 12 + 58 + 8, width: 597, height: 44),
+                    "Connection and screen, 8 pt under the 58-pt switch row")
+        XCTAssertEqual(frame.maxY - row.maxY, 16, accuracy: 1, "the space under Connection and screen with the panel scrolled to its end")
+        // All of it is 659 pt: the panel scrolled by what does not fit.
+        XCTAssertEqual(picturesTop - picturesAtTheEnd, 659 - frame.height, accuracy: 1,
+                       "the panel scrolled \(picturesTop - picturesAtTheEnd) pt to its end; 659 pt of panel in \(frame.height) pt scroll by \(659 - frame.height)")
+        XCTAssertEqual(MorePanelLayout.headerHeight + MorePanelLayout.deckContentHeight(panelWidth: 637), 659, accuracy: 0.01)
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-01, the swipe down. With the panel at its top, a finger pulled 120 pt down
+    /// from the tiles closes it, and one pulled 20 pt does not. With the panel scrolled to
+    /// its end, the same 120 pt below the header scroll it and leave it open; a swipe down
+    /// that starts on the header then closes it.
+    ///
+    /// Each finger starts in the 20 pt the panel keeps free at its left edge, or on the
+    /// header beside "More", so it lifts on no control. The phone is turned by AXe through
+    /// `FoldHelper`; with no helper running this test fails. Compiled, never run.
+    func testMorePanelClosesOnASwipeDownOnlyAtItsTopOrFromItsHeader() throws {
+        try showTheDeckUprightForTheStrip()
+        let panel = morePanel, layoutA = app.buttons["layout-a"]
+
+        openTheMorePanel()
+        let frame = panel.frame
+        let start = CGPoint(x: frame.minX + MorePanelLayout.sideInset / 2, y: frame.minY + MorePanelLayout.headerHeight + 40)
+        let picturesAtTheTop = layoutA.frame.minY
+
+        // At its top, 20 pt down: too short, the panel stays.
+        drag(from: start, to: CGPoint(x: start.x, y: start.y + 20), pressFor: 0.1)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(panel.exists, "a swipe of 20 pt closed the panel; it takes 40")
+        XCTAssertEqual(layoutA.frame.minY, picturesAtTheTop, accuracy: 1, "the panel did not come back to its top after a short pull")
+
+        // At its top, 120 pt down: closed.
+        drag(from: start, to: CGPoint(x: start.x, y: start.y + 120), pressFor: 0.1)
+        XCTAssertTrue(waitUntil(5) { !panel.exists }, "a swipe down with the panel at its top did not close it")
+        XCTAssertFalse(deckMore.isSelected, "the More button still reports on")
+
+        // Scrolled to its end, the same swipe scrolls and closes nothing.
+        openTheMorePanel()
+        XCTAssertEqual(layoutA.frame.minY, picturesAtTheTop, accuracy: 1, "the panel did not open at its top the second time")
+        scrollTheMorePanelToItsEnd()
+        let picturesAtTheEnd = layoutA.frame.minY
+        drag(from: start, to: CGPoint(x: start.x, y: start.y + 120), pressFor: 0.1)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(panel.exists, "a swipe down below the header closed the scrolled panel; it should scroll it")
+        XCTAssertGreaterThan(layoutA.frame.minY, picturesAtTheEnd + 60, "a swipe down of 120 pt below the header did not scroll the panel")
+        XCTAssertLessThan(layoutA.frame.minY, picturesAtTheTop - 20,
+                          "the panel is back at its top, so the swipe on the header that follows would prove nothing")
+
+        // Still scrolled: a swipe down that starts on the header closes it.
+        let title = morePanelTitle.frame
+        let onHeader = CGPoint(x: title.maxX + 60, y: frame.minY + MorePanelLayout.headerHeight / 2)
+        drag(from: onHeader, to: CGPoint(x: onHeader.x, y: onHeader.y + 120), pressFor: 0.1)
+        XCTAssertTrue(waitUntil(5) { !panel.exists }, "a swipe down that starts on the header did not close the scrolled panel")
+        XCTAssertTrue(element("key-h").exists, "the deck did not come back")
+        XCTAssertTrue(inputMessages.isEmpty, "the swipes on the More panel reached the Mac: \(inputMessages)")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "the swipes on the More panel asked the Mac to copy")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-07. The seven items this build does not wire, `more-apps`, `more-dictate`,
+    /// `more-history`, `more-display`, `more-send`, `more-quality` and `more-siri`, each
+    /// report not enabled while the picture shows, and a tap on each does nothing: the panel
+    /// stays, no sheet, page, bubble or Type box appears, and the stand-in Mac records no
+    /// message at all. Type, Copy and Paste report enabled.
+    ///
+    /// Laptop layout "On" shows the deck whichever way up the simulator is. It needs no AXe.
+    /// Compiled, never run.
+    func testMoreTilesThatAreNotBuiltAreOffAndSendNothing() {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        openTheMorePanel()
+        for item in Self.moreItemsBuilt {
+            XCTAssertTrue(waitUntil(5) { self.moreTile(item).isEnabled }, "\(item.identifier) is drawn off while the picture shows")
+        }
+
+        mac.clear()
+        for item in Self.moreItemsNotBuilt {
+            let tile = moreTile(item)
+            XCTAssertTrue(tile.exists, "no tile \(item.identifier)")
+            XCTAssertFalse(tile.isEnabled, "\(item.identifier) reports enabled, though this build does not wire it")
+            screenPoint(centre(tile.frame)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            XCTAssertTrue(morePanel.exists, "a tap on \(item.identifier), which is off, closed the panel")
+            XCTAssertFalse(launcherSheet.exists, "a tap on \(item.identifier) opened the launcher sheet")
+            XCTAssertFalse(displaysTitle.exists, "a tap on \(item.identifier) opened the Displays sheet")
+            XCTAssertFalse(historySheet.exists, "a tap on \(item.identifier) opened the dictation history")
+            XCTAssertFalse(dictationBubble.exists, "a tap on \(item.identifier) started dictation")
+            XCTAssertFalse(element("send-page").exists, "a tap on \(item.identifier) opened a Send page")
+            XCTAssertFalse(element("quality-page").exists, "a tap on \(item.identifier) opened a Quality page")
+            XCTAssertFalse(typeBox.exists, "a tap on \(item.identifier) opened the Type box")
+            XCTAssertFalse(moreStatus.exists, "a tap on \(item.identifier) showed a status bubble")
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(mac.messages.isEmpty, "the taps on the seven off tiles sent the Mac \(mac.messages)")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "a tap on an off tile asked the Mac to copy")
+
+        element(MoreMenu.Identifier.done).tap()
+        XCTAssertTrue(waitUntilGone(morePanel, 5), "Done did not close the panel")
+        XCTAssertFalse(microphone.isSelected, "Microphone reports listening after the taps on the off tiles")
+        XCTAssertFalse(element(DeckButton.apps.identifier).isSelected, "Apps reports on after the taps on the off tiles")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-07, offline. With the deck's panel open, the stand-in Mac drops the
+    /// connection. The phone returns to its list of Macs and the panel is still there,
+    /// floating over the list: `more-offline` reads "Not connected to the Mac", all ten tiles
+    /// report not enabled, and a tap on Copy does nothing. Done closes it. Connected again
+    /// from the list, the panel has no such line and Type, Copy and Paste are enabled.
+    ///
+    /// It needs no AXe. Compiled, never run.
+    func testMorePanelStaysOpenWithEveryTileOffWhenTheMacGoes() {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        let panel = morePanel, offline = element(MoreMenu.Identifier.offline)
+        openTheMorePanel()
+        XCTAssertFalse(offline.exists, "the panel says it is not connected while the picture shows")
+        for item in Self.moreItemsBuilt {
+            XCTAssertTrue(waitUntil(5) { self.moreTile(item).isEnabled }, "\(item.identifier) is drawn off while the picture shows")
+        }
+
+        XCTAssertFalse(mac.sessionClosed, "the session ended before the stand-in Mac dropped it")
+        mac.dropConnection()
+        XCTAssertTrue(macList.waitForExistence(timeout: 10), "the phone did not return to its list of Macs when the Mac went")
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "the More panel closed when the connection ended")
+        XCTAssertTrue(offline.waitForExistence(timeout: 5), "no line that says the phone is not connected")
+        XCTAssertEqual(offline.label, "Not connected to the Mac")
+        attachScreenshot("More panel with the Mac gone")
+        for item in MoreItem.allCases {
+            XCTAssertTrue(moreTile(item).exists, "no tile \(item.identifier) with the Mac gone")
+            XCTAssertFalse(moreTile(item).isEnabled, "\(item.identifier) reports enabled with the Mac gone")
+        }
+        XCTAssertFalse(app.buttons["layout-a"].exists, "the panel over the list of Macs shows the layout pictures")
+        XCTAssertTrue(waitUntil(15) { self.mac.sessionClosed }, "the stand-in Mac did not see the session end")
+        mac.clear()
+        moreTile(.copy).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(panel.exists, "a tap on Copy, which is off, closed the panel")
+        XCTAssertFalse(moreStatus.exists, "a tap on Copy showed a bubble with the Mac gone")
+
+        element(MoreMenu.Identifier.done).tap()
+        XCTAssertTrue(waitUntilGone(panel, 5), "Done did not close the panel over the list of Macs")
+
+        // Connected again: the deck's panel, with its tiles on.
+        connect()
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck after connecting again")
+        XCTAssertFalse(panel.exists, "the More panel came back with the new session")
+        openTheMorePanel()
+        XCTAssertFalse(offline.exists, "the panel still says it is not connected with the picture showing again")
+        for item in Self.moreItemsBuilt {
+            XCTAssertTrue(waitUntil(5) { self.moreTile(item).isEnabled }, "\(item.identifier) stayed off with the picture showing again")
+        }
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "the tap on Copy with the Mac gone was sent once connected again")
+        XCTAssertFalse(mac.sessionClosed, "the second session ended")
+    }
+
+    /// E08-REQ-26. Open flat with Laptop layout "Auto" no deck shows, and the floating …,
+    /// `picture-more`, is labelled "More". A tap on it opens `more-panel` floating over the
+    /// picture, 16 pt from the screen's sides and bottom: the ten tiles, five to a row, and
+    /// `more-connection`, with no `layout-a` and no swipe switch. A finger that slides off a
+    /// tile before lifting does nothing, and a tap on the picture beside the panel closes it
+    /// with no click for the Mac. Folded shut, on the cover screen held upright, the same
+    /// button opens the panel with four tiles to a row in three rows, each 80 pt high, and
+    /// `more-connection` opens today's controls.
+    ///
+    /// The hinge is moved and the phone turned by AXe through `FoldHelper`; with no helper
+    /// running this test fails. Compiled, never run.
+    func testMoreFloatingButtonOpensThePanelOpenFlatAndOnTheCoverScreen() throws {
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        try FoldHelper.setHinge(180)
+        try requireAppAngle(180)
+        let panel = morePanel, row = element(MoreMenu.Identifier.connection), stream = element("stream")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button with the phone open flat")
+        XCTAssertFalse(deckMore.exists, "a deck with the phone open flat")
+        XCTAssertEqual(showControls.label, "More", "the floating … button's label")
+        XCTAssertEqual(showControls.elementType, .button)
+
+        // Open flat: 637 pt wide, five tiles to a row.
+        showControls.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "the floating … button did not open the More panel")
+        XCTAssertFalse(app.buttons["Disconnect"].exists, "the floating … button opened the controls")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try keepScreenshot("more-panel-flat")
+        var window = app.windows.firstMatch.frame
+        assertFrame(window, CGRect(x: 0, y: 0, width: 669, height: 951), "the screen, open flat")
+        var frame = panel.frame
+        assertFrame(frame, CGRect(x: 16, y: 951 - 16 - 272, width: 637, height: 272), "the More panel floating on the inner screen")
+        XCTAssertEqual(moreTileRows(), [Array(Self.moreTilesInOrder.prefix(5)), Array(Self.moreTilesInOrder.suffix(5))],
+                       "the tiles of the floating panel on the inner screen")
+        for item in MoreItem.allCases {
+            let place = MorePanelLayout.tileFrame(item, panelWidth: 637).offsetBy(dx: frame.minX, dy: frame.minY + 48)
+            assertFrame(moreTile(item).frame, place, "\(item.identifier) in the floating panel")
+            XCTAssertEqual(moreTile(item).label, item.title)
+        }
+        XCTAssertTrue(morePanelTitle.exists, "the floating panel's header does not read More")
+        XCTAssertTrue(row.exists, "no Connection and screen in the floating panel")
+        assertFrame(row.frame, CGRect(x: frame.minX + 20, y: frame.minY + 48 + 148 + 16, width: 597, height: 44),
+                    "Connection and screen, 16 pt under the tiles")
+        XCTAssertFalse(app.buttons["layout-a"].exists, "the floating panel shows the layout pictures")
+        XCTAssertFalse(panelTitle.exists, "the floating panel shows the Layout title")
+        XCTAssertFalse(app.switches["swipe-setting"].firstMatch.exists, "the floating panel shows the swipe switch")
+        XCTAssertFalse(element(MoreMenu.Identifier.offline).exists, "the panel says it is not connected while the picture shows")
+
+        // A finger that slides off Copy and lifts on the picture: nothing.
+        mac.clear()
+        moreTile(.copy).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: stream.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "a finger that slid off Copy asked the Mac to copy")
+        XCTAssertFalse(moreStatus.exists, "a finger that slid off Copy showed a bubble")
+        XCTAssertTrue(panel.exists, "a finger that slid off Copy closed the panel")
+        XCTAssertTrue(inputMessages.isEmpty, "the slide that started on Copy sent \(inputMessages)")
+
+        // A tap on the picture beside the panel closes it, and the Mac gets no click.
+        stream.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(waitUntil(5) { !panel.exists }, "a tap on the picture did not close the floating panel")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "the tap that closed the floating panel reached the Mac: \(inputMessages)")
+        XCTAssertTrue(showControls.exists, "the floating … button went with the panel")
+
+        // Folded shut: the cover screen, held upright.
+        try foldShutWithTheCoverScreenUpright()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 10), "no floating … button with the phone folded shut")
+        XCTAssertFalse(panel.exists, "the More panel is open on the cover screen before the button was tapped")
+        XCTAssertEqual(showControls.label, "More", "the floating … button's label on the cover screen")
+        showControls.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "the floating … button did not open the More panel on the cover screen")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try keepScreenshot("more-panel-cover")
+        window = app.windows.firstMatch.frame
+        frame = panel.frame
+        print("SIMCHECK the cover screen is \(window.width) x \(window.height) pt; the design says 466 wide")
+        let width = window.width - 32
+        XCTAssertLessThan(width, MorePanelLayout.fiveColumnsFromWidth, "the cover screen is wide enough for five tiles to a row: this is not the cover screen held upright")
+        assertFrame(frame, CGRect(x: 16, y: window.height - 16 - MorePanelLayout.floatingHeight(panelWidth: width),
+                                  width: width, height: MorePanelLayout.floatingHeight(panelWidth: width)),
+                    "the More panel floating on the cover screen")
+        XCTAssertEqual(moreTileRows(), [Array(Self.moreTilesInOrder[0..<4]), Array(Self.moreTilesInOrder[4..<8]), Array(Self.moreTilesInOrder[8..<10])],
+                       "the tiles on the cover screen: four to a row in three rows")
+        for item in MoreItem.allCases {
+            let place = MorePanelLayout.tileFrame(item, panelWidth: width).offsetBy(dx: frame.minX, dy: frame.minY + 48)
+            assertFrame(moreTile(item).frame, place, "\(item.identifier) on the cover screen")
+            XCTAssertEqual(moreTile(item).frame.height, 80, accuracy: 1, "\(item.identifier)'s height on the cover screen")
+        }
+        XCTAssertFalse(app.buttons["layout-a"].exists, "the panel on the cover screen shows the layout pictures")
+        XCTAssertFalse(app.switches["swipe-setting"].firstMatch.exists, "the panel on the cover screen shows the swipe switch")
+        XCTAssertTrue(row.exists, "no Connection and screen on the cover screen")
+        XCTAssertGreaterThanOrEqual(row.frame.minY, moreTile(.siri).frame.maxY - 1, "Connection and screen is not below the tiles")
+
+        // Connection and screen opens today's controls.
+        row.tap()
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "Connection and screen did not open the controls")
+        XCTAssertFalse(panel.exists, "the More panel stayed open behind the controls")
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Auto"].exists, "the controls have no Laptop layout choice")
+        app.buttons["Hide"].tap()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after Hide")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-26, the fold and three fingers. Bent like a laptop with Laptop layout "Auto",
+    /// the deck's More panel is open; opened flat, the panel is gone with the deck, and a
+    /// three-finger tap on the picture shows today's controls, not the panel. Open flat, the
+    /// floating panel is open; bent again, it is gone and the deck's More button reports off.
+    /// Bent, the deck's panel is opened once more; folded shut, it is gone on the cover
+    /// screen too.
+    ///
+    /// The hinge is moved by AXe through `FoldHelper`; with no helper running this test
+    /// fails. Compiled, never run.
+    func testMoreDeckPanelClosesOnAFoldAndThreeFingersOpenTheControls() throws {
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        let panel = morePanel, keyboard = element("key-h"), stream = element("stream")
+
+        // Bent like a laptop: the deck's panel. Opened flat: gone.
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 10), "no deck at 90 degrees")
+        // Let the deck's 0.25 s slide finish.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        openTheMorePanel()
+        XCTAssertTrue(panelTitle.exists, "the panel over the deck has no Layout section")
+        try FoldHelper.setHinge(180)
+        try requireAppAngle(180)
+        XCTAssertTrue(waitUntil(10) { !panel.exists }, "the More panel stayed after the phone was opened flat")
+        XCTAssertTrue(waitUntilGone(keyboard, 10), "still split after opening flat")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after opening flat")
+
+        // Three fingers on the picture: today's controls, and no More panel.
+        mac.clear()
+        stream.tap(withNumberOfTaps: 1, numberOfTouches: 3)
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "a three-finger tap on the picture did not show the controls")
+        XCTAssertFalse(panel.exists, "a three-finger tap on the picture opened the More panel")
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Auto"].exists, "the controls have no Laptop layout choice")
+        app.buttons["Hide"].tap()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after Hide")
+
+        // Open flat, the floating panel; bent again, it goes as the deck comes.
+        showControls.tap()
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "the floating … button did not open the More panel")
+        XCTAssertFalse(panelTitle.exists, "the floating panel shows the Layout section")
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no split at 90 degrees the second time")
+        XCTAssertTrue(waitUntil(10) { !panel.exists }, "the floating More panel stayed when the deck came")
+        XCTAssertFalse(deckMore.isSelected, "the More button reports on with its panel closed")
+
+        // Bent, the deck's panel again; folded shut, it is gone on the cover screen.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        openTheMorePanel()
+        // Nil when the stand-in Mac's record was cleared after the last size it was told.
+        let inner = mac.screens.last
+        try FoldHelper.setHinge("closed")
+        XCTAssertTrue(waitUntil(15) { self.mac.screens.last != inner }, "folding shut did not tell the Mac a new size")
+        if !showControls.waitForExistence(timeout: 10) {
+            attachScreenshot("folded shut")
+            XCTFail("no floating … button with the phone folded shut")
+        }
+        XCTAssertFalse(panel.exists, "the More panel stayed after the phone was folded shut")
+        XCTAssertFalse(deckMore.exists, "a deck with the phone folded shut")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "folding with the panel open asked the Mac to copy")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-09. The stand-in Mac answers a Copy request with "Bring the quarterly
+    /// numbers", one second after the request. A tap on `more-copy` closes the panel and
+    /// sends the Mac one Copy request; `more-status` reads "Copying…" and, once the Mac has
+    /// answered, "Copied “Bring the quarterly numbers”", and the simulator's clipboard holds
+    /// that text in place of what it held. The bubble is a 36-pt capsule in the middle of
+    /// the screen's width, its bottom 12 pt above the picture's lower edge, at most 420 pt
+    /// wide.
+    ///
+    /// "Copying…" counts only when the look at the bubble was over before the stand-in Mac
+    /// answered; a go in which the simulator was slower than that proves nothing and is made
+    /// again, up to three times. The clipboard is set and read by `fold-helper.py`; with no
+    /// helper running this test fails. Compiled, never run.
+    func testMoreCopyPutsTheMacsTextOnThePhonesClipboard() throws {
+        try FoldHelper.ask("ping")
+        let text = "Bring the quarterly numbers", copied = "Copied “Bring the quarterly numbers”"
+        connect()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button: this test starts with no deck")
+        XCTAssertFalse(moreStatus.exists, "a status bubble shows before Copy was tapped")
+        mac.copyAnswer = .text(text, after: 1)
+
+        var sawCopying = false
+        var goes = 0
+        while !sawCopying, goes < 3 {
+            goes += 1
+            try FoldHelper.setClipboard("before the copy")
+            mac.clear()
+            let request = tapCopy()
+            let copying = statusReads("Copying…")
+            let looked = Date()
+            XCTAssertTrue(waitUntil(5) { self.mac.copyReplyTimes.count == request + 1 }, "the stand-in Mac did not answer the Copy request")
+            let replied = mac.copyReplyTimes[request]
+            if looked < replied {
+                XCTAssertTrue(copying, "the bubble did not read Copying… \(looked.timeIntervalSince(mac.copyRequestTimes[request])) s after the request, before the Mac answered")
+                sawCopying = true
+            } else {
+                print("SIMCHECK the look at the bubble was over \(looked.timeIntervalSince(replied)) s after the Mac's answer, too late to see Copying…: again")
+            }
+            XCTAssertTrue(waitUntil(2.3) { self.statusReads(copied) },
+                          "\(Date().timeIntervalSince(replied)) s after the Mac's answer the bubble reads \(statusNow), not \(copied)")
+            if goes == 1 {
+                // Where it is: over the bottom of the picture.
+                let place = moreStatus.frame, window = app.windows.firstMatch.frame, picture = element("stream").frame
+                XCTAssertEqual(place.height, 36, accuracy: 1, "the bubble's height")
+                XCTAssertEqual(place.midX, window.midX, accuracy: 1, "the bubble is not in the middle of the screen's width")
+                XCTAssertEqual(picture.maxY - place.maxY, 12, accuracy: 1, "the bubble's bottom is not 12 pt above the picture's lower edge")
+                XCTAssertLessThanOrEqual(place.width, 421, "the bubble is wider than 420 pt")
+                attachScreenshot("Copied")
+            }
+            XCTAssertFalse(morePanel.exists, "the More panel stayed open after the tap on Copy")
+            try assertClipboard(text, "after the Mac's answer")
+            XCTAssertEqual(mac.copyRequestTimes.count, request + 1, "one tap on Copy sent more than one Copy request")
+            XCTAssertTrue(inputMessages.isEmpty, "the tap on Copy also sent \(inputMessages)")
+            XCTAssertTrue(dictatedTexts.isEmpty, "the tap on Copy sent the Mac text: \(dictatedTexts)")
+            // The bubble goes before the next go.
+            XCTAssertTrue(waitUntil(5) { !self.moreStatus.exists }, "the bubble is still there 5 s later")
+        }
+        XCTAssertTrue(sawCopying, "in three goes no look at the bubble was over before the stand-in Mac answered, 1 s after the request, so the test cannot say it read Copying…")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-10, -11. The simulator's clipboard holds "marker". The stand-in Mac answers
+    /// with no text and, in turn, "nothing selected", "secret" and "too large": the bubble
+    /// reads "Nothing copied: select text on the Mac first", "Nothing copied: passwords stay
+    /// on the Mac" and "Nothing copied: more than 1 MB of text", and the clipboard still
+    /// holds "marker" after each. Then the stand-in answers nothing: the bubble still reads
+    /// "Copying…" 2.5 s after the request and "Nothing copied: the Mac didn't answer" at 4 s,
+    /// the clipboard still holds "marker", and a text the stand-in sends after that is not
+    /// taken. With the deck showing, the bubble's bottom is 12 pt above the fold line.
+    ///
+    /// "Copying…" at 2.5 s counts only when that look was over within 2.9 s of the request;
+    /// a slower go proves nothing and is made again, up to three times. The clipboard is set
+    /// and read by `fold-helper.py`; with no helper running this test fails. Compiled, never
+    /// run.
+    func testMoreCopySaysWhyNothingWasCopiedAndKeepsThePhonesClipboard() throws {
+        try FoldHelper.ask("ping")
+        try FoldHelper.setClipboard("marker")
+        try assertClipboard("marker", "as the test set it")
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+
+        let answers: [(reason: ClipboardText.Reason, message: String)] = [
+            (.nothingSelected, "Nothing copied: select text on the Mac first"),
+            (.secret, "Nothing copied: passwords stay on the Mac"),
+            (.tooLarge, "Nothing copied: more than 1 MB of text"),
+        ]
+        for (index, answer) in answers.enumerated() {
+            mac.copyAnswer = .reason(answer.reason)
+            mac.clear()
+            let request = tapCopy()
+            XCTAssertTrue(waitUntil(5) { self.mac.copyReplyTimes.count == request + 1 }, "the stand-in Mac did not answer the Copy request")
+            let replied = mac.copyReplyTimes[request]
+            XCTAssertTrue(waitUntil(2.3) { self.statusReads(answer.message) },
+                          "\(Date().timeIntervalSince(replied)) s after the Mac answered \(answer.reason.rawValue) the bubble reads \(statusNow), not \(answer.message)")
+            if index == 0 {
+                // With the deck: over the bottom of the picture, above the fold line.
+                let place = moreStatus.frame, window = app.windows.firstMatch.frame
+                XCTAssertEqual(place.height, 36, accuracy: 1, "the bubble's height")
+                XCTAssertEqual(place.midX, window.midX, accuracy: 1, "the bubble is not in the middle of the screen's width")
+                XCTAssertEqual(window.midY - place.maxY, 12, accuracy: 1, "the bubble's bottom is not 12 pt above the fold line")
+                attachScreenshot("Nothing copied")
+            }
+            XCTAssertFalse(morePanel.exists, "the More panel stayed open after the tap on Copy")
+            try assertClipboard("marker", "after the Mac answered \(answer.reason.rawValue)")
+            XCTAssertTrue(inputMessages.isEmpty, "the tap on Copy also sent \(inputMessages)")
+            XCTAssertTrue(waitUntil(5) { !self.moreStatus.exists }, "the bubble is still there 5 s later")
+        }
+
+        // No answer: "Copying…" for 3 s, then the Mac didn't answer.
+        mac.copyAnswer = nil
+        let noAnswer = "Nothing copied: the Mac didn't answer"
+        var stillCopying = false
+        var goes = 0
+        while !stillCopying, goes < 3 {
+            goes += 1
+            let request = tapCopy()
+            let asked = mac.copyRequestTimes[request]
+            wait(until: asked.addingTimeInterval(2.5))
+            let copying = statusReads("Copying…")
+            let looked = Date().timeIntervalSince(asked)
+            if looked < 2.9 {
+                XCTAssertTrue(copying, "\(looked) s after the request, with no answer from the Mac, the bubble does not read Copying…")
+                stillCopying = true
+            } else {
+                print("SIMCHECK the look at the bubble 2.5 s after the request was over at \(looked) s, too late to tell Copying… from its end at 3 s: again")
+            }
+            wait(until: asked.addingTimeInterval(4))
+            XCTAssertTrue(statusReads(noAnswer),
+                          "\(Date().timeIntervalSince(asked)) s after the request, with no answer from the Mac, the bubble reads \(statusNow), not \(noAnswer)")
+            XCTAssertEqual(mac.copyReplyTimes.count, answers.count, "the stand-in Mac answered a Copy request it was set to leave unanswered")
+            try assertClipboard("marker", "after the Mac did not answer")
+
+            // An answer that comes now is too late: nothing waits for it.
+            mac.send(.clipboardText(ClipboardText(text: "too late")))
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            XCTAssertFalse(statusReads("Copied “too late”"), "the bubble took a text that came after the 3 s were over")
+            try assertClipboard("marker", "after a text that came too late")
+            XCTAssertTrue(waitUntil(5) { !self.moreStatus.exists }, "the bubble is still there 5 s later")
+        }
+        XCTAssertTrue(stillCopying, "in three goes no look at the bubble 2.5 s after the request was over within 2.9 s, so the test cannot tell Copying… from its end at 3 s")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-12. The simulator's clipboard holds "line one", a line break and "line two 🙂".
+    /// A tap on `more-paste` closes the panel; the stand-in Mac records one text message
+    /// (code 25) that is that text, letter for letter, and no key; `more-status` reads
+    /// "Pasted on the Mac".
+    ///
+    /// iOS may first ask "Allow Paste", because the text came from outside the app. While it
+    /// asks, the app stands still inside its read of the clipboard, so the test looks only at
+    /// the system's own screen and at what the stand-in Mac has recorded, and taps "Allow
+    /// Paste" when the question shows. Whether the simulator asks at all for text set with
+    /// `simctl pbcopy` has not been seen; the test prints which it was. The clipboard is set
+    /// by `fold-helper.py`; with no helper running this test fails. Compiled, never run.
+    func testMorePasteSendsThePhonesClipboardTextToTheMacOnce() throws {
+        try FoldHelper.ask("ping")
+        let text = "line one\nline two 🙂"
+        try FoldHelper.setClipboard(text)
+        try assertClipboard(text, "as the test set it")
+        connect()
+        openTheMorePanel()
+        mac.clear()
+        moreTile(.paste).tap()
+        let asked = answerThePasteQuestion(allow: true, within: 10) { !self.dictatedTexts.isEmpty }
+        print("SIMCHECK iOS \(asked ? "asked Allow Paste, and the test allowed it" : "did not ask Allow Paste")")
+        XCTAssertTrue(waitUntil(5) { !self.dictatedTexts.isEmpty }, "Paste sent the Mac no text; it got \(mac.messages)")
+        XCTAssertTrue(waitUntil(2.3) { self.statusReads("Pasted on the Mac") }, "after Paste the bubble reads \(statusNow), not Pasted on the Mac")
+        XCTAssertFalse(morePanel.exists, "the More panel stayed open after the tap on Paste")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        assertDictated([text], "after Paste")
+        XCTAssertTrue(inputMessages.isEmpty, "Paste also sent \(inputMessages)")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "Paste asked the Mac to copy")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-13, the empty clipboard. The test empties the simulator's clipboard itself. A
+    /// tap on `more-paste` sends the Mac nothing, iOS asks nothing, because the app asks
+    /// whether there is text before it reads any, and `more-status` reads "Nothing to paste:
+    /// the iPhone's clipboard is empty".
+    ///
+    /// Should iOS ask all the same, the test answers "Don't Allow", so the app goes on, and
+    /// fails. It needs no helper. A text over 1 MB is not tried: that case rests on
+    /// SidecarKit's test of `PasteRule`. Compiled, never run.
+    func testMorePasteWithAnEmptyClipboardSendsNothingAndAsksNothing() {
+        UIPasteboard.general.items = []
+        connect()
+        openTheMorePanel()
+        mac.clear()
+        moreTile(.paste).tap()
+        // A short look at the system's screen first: were iOS asking, the app would stand
+        // still and the look at its bubble would not come back.
+        let asked = answerThePasteQuestion(allow: false, within: 0.4) { false }
+        XCTAssertFalse(asked, "iOS asked Allow Paste with an empty clipboard: the app read the clipboard before asking whether it holds text")
+        let message = "Nothing to paste: the iPhone's clipboard is empty"
+        XCTAssertTrue(waitUntil(1.5) { self.statusReads(message) }, "after Paste with an empty clipboard the bubble reads \(statusNow), not \(message)")
+        XCTAssertFalse(morePanel.exists, "the More panel stayed open after the tap on Paste")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(answerThePasteQuestion(allow: false, within: 0.5) { false }, "iOS asked Allow Paste with an empty clipboard")
+        XCTAssertTrue(dictatedTexts.isEmpty, "Paste with an empty clipboard sent the Mac \(dictatedTexts)")
+        XCTAssertTrue(mac.messages.isEmpty, "Paste with an empty clipboard sent the Mac \(mac.messages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-13, refused. The simulator's clipboard holds text, and the test answers iOS's
+    /// "Allow Paste" question with "Don't Allow Paste": the stand-in Mac records no text and
+    /// `more-status` reads "Nothing pasted: paste wasn't allowed".
+    ///
+    /// This runs only if the simulator asks. Whether it does for text set with `simctl
+    /// pbcopy` has not been seen; if no question shows, the test is skipped, saying so, and
+    /// the refused case rests on SidecarKit's test of `PasteRule`. The clipboard is set by
+    /// `fold-helper.py`; with no helper running this test fails. Compiled, never run.
+    func testMorePasteRefusedOnIOSsQuestionSendsNothing() throws {
+        try FoldHelper.ask("ping")
+        try FoldHelper.setClipboard("text the test refuses to paste")
+        connect()
+        openTheMorePanel()
+        mac.clear()
+        moreTile(.paste).tap()
+        let asked = answerThePasteQuestion(allow: false, within: 8) { !self.dictatedTexts.isEmpty }
+        if !asked {
+            let what = dictatedTexts.isEmpty ? "and the app pasted nothing in 8 s" : "and the app pasted the text unasked"
+            throw XCTSkip("The simulator did not ask \"Allow Paste\" for text set with simctl pbcopy, \(what), so there was no question to refuse. The refused case rests on SidecarKit's test of PasteRule (TextTransferTests).")
+        }
+        let message = "Nothing pasted: paste wasn't allowed"
+        XCTAssertTrue(waitUntil(2.3) { self.statusReads(message) }, "after Don't Allow the bubble reads \(statusNow), not \(message)")
+        XCTAssertFalse(morePanel.exists, "the More panel stayed open after the tap on Paste")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(dictatedTexts.isEmpty, "the refused Paste sent the Mac \(dictatedTexts)")
+        XCTAssertTrue(inputMessages.isEmpty, "the refused Paste sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-08, -24. With the deck showing, a tap on `more-type` closes the panel and
+    /// opens `type-box`, 16 pt from the screen's sides, directly on top of the iPhone
+    /// keyboard, with Cancel, "Type for the Mac" and Done, and Done not enabled while the
+    /// field is empty. The test types "Hello Mac", Return and "second line 🙂" without
+    /// tapping the field first, which only works when the cursor is already in it. For 3 s
+    /// the stand-in Mac records no text and no key. A tap on `type-done` sends it one text
+    /// message (code 25) with the field's text, line break included, and closes the box, and
+    /// no bubble shows. Opened again, the field is empty.
+    ///
+    /// The text compared is what the field held when Done was tapped, since autocorrect is
+    /// not tested; if the simulator's keyboard left out the emoji, the test prints that. If
+    /// the simulator draws no keyboard of its own, as with a hardware keyboard connected,
+    /// the test notes it in an attachment and skips the box's place over the keyboard; the
+    /// typing still proves the field had the keyboard. A text over 1 MB is not tried: that
+    /// case rests on SidecarKit's test of `TypeBoxRule`. The phone is turned by AXe through
+    /// `FoldHelper`; with no helper running this test fails. Compiled, never run.
+    func testMoreTypeSendsNothingUntilDoneAndThenTheFieldsWholeTextOnce() throws {
+        try showTheDeckUprightForTheStrip()
+        let box = typeBox, field = typeField
+        let done = element(MoreMenu.Identifier.typeDone), cancel = element(MoreMenu.Identifier.typeCancel)
+
+        openTheMorePanel()
+        mac.clear()
+        moreTile(.type).tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "a tap on Type did not open the Type box")
+        XCTAssertTrue(waitUntil(5) { !self.morePanel.exists }, "the More panel stayed open after the tap on Type")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Type box has no text field")
+        // Let the box and the keyboard finish rising.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try keepScreenshot("type-box")
+        XCTAssertEqual(cancel.label, "Cancel")
+        XCTAssertEqual(done.label, "Done")
+        XCTAssertTrue(typeBoxTitle.exists, "the Type box's header does not read Type for the Mac")
+        XCTAssertFalse(done.isEnabled, "Done is on with the field empty")
+        XCTAssertFalse(typeBoxSays(TypeBoxRule.offlineReason), "the Type box says it is not connected while the picture shows")
+        XCTAssertFalse(typeBoxSays(TypeBoxRule.tooLargeReason), "the Type box says the text is too large with the field empty")
+
+        let window = app.windows.firstMatch.frame, place = box.frame
+        XCTAssertEqual(place.minX, 16, accuracy: 1, "the Type box is not 16 pt from the screen's left side")
+        XCTAssertEqual(window.width - place.maxX, 16, accuracy: 1, "the Type box is not 16 pt from the screen's right side")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.waitForExistence(timeout: 5) {
+            XCTAssertLessThanOrEqual(place.maxY, keyboard.frame.minY + 1, "the Type box is under the iPhone keyboard")
+            XCTAssertGreaterThanOrEqual(place.maxY, keyboard.frame.minY - 12, "the Type box is not directly on top of the iPhone keyboard")
+        } else {
+            let note = XCTAttachment(string: "The simulator drew no keyboard of its own, so where the Type box sits over it was not checked. That the field has the keyboard is shown by the typing that follows, which needs it.")
+            note.name = "no software keyboard"
+            note.lifetime = .keepAlways
+            add(note)
+            print("SIMCHECK the simulator drew no software keyboard for the Type box")
+        }
+
+        // Typed with no tap on the field first: the cursor is in it already.
+        field.typeText("Hello Mac\nsecond line 🙂")
+        let typed = field.value as? String ?? ""
+        print("SIMCHECK the Type box's field holds \(typed.debugDescription)")
+        XCTAssertTrue(typed.contains("Hello"), "the field does not hold what was typed: \(typed.debugDescription)")
+        XCTAssertTrue(typed.contains("\n"), "Return did not start a new line in the field: \(typed.debugDescription)")
+        if !typed.contains("🙂") { print("SIMCHECK the simulator's keyboard did not type the emoji; the text sent is compared with the field's all the same") }
+        XCTAssertTrue(waitUntil(3) { done.isEnabled }, "Done is off with text in the field and the picture showing")
+
+        // Nothing goes to the Mac while the text is in the box.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        XCTAssertTrue(dictatedTexts.isEmpty, "text reached the Mac before Done: \(dictatedTexts)")
+        XCTAssertTrue(inputMessages.isEmpty, "typing in the Type box sent the Mac \(inputMessages)")
+        XCTAssertTrue(mac.copyRequestTimes.isEmpty, "typing in the Type box asked the Mac to copy")
+        XCTAssertTrue(box.exists, "the Type box closed by itself")
+
+        // Done: the field's whole text, once.
+        let text = field.value as? String ?? ""
+        done.tap()
+        XCTAssertTrue(waitUntil(5) { !self.dictatedTexts.isEmpty }, "Done sent the Mac no text; it got \(mac.messages)")
+        XCTAssertTrue(waitUntil(5) { !box.exists }, "the Type box stayed open after Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        assertDictated([text], "after Done")
+        XCTAssertTrue(inputMessages.isEmpty, "Done also sent \(inputMessages)")
+        XCTAssertFalse(moreStatus.exists, "a status bubble shows after Done")
+        XCTAssertTrue(deckMore.exists, "the deck is gone after Done")
+
+        // The text was the box's until it was sent: opened again, the field is empty.
+        mac.clear()
+        openTheMorePanel()
+        moreTile(.type).tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "a second tap on Type did not open the Type box")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Type box has no text field the second time")
+        XCTAssertEqual(field.value as? String ?? "", "", "the field still holds the text that Done sent")
+        XCTAssertFalse(done.isEnabled, "Done is on with the field empty")
+        cancel.tap()
+        XCTAssertTrue(waitUntil(5) { !box.exists }, "Cancel did not close the Type box")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(dictatedTexts.isEmpty, "Cancel with an empty field sent the Mac \(dictatedTexts)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E08-REQ-24: Done "off", Cancel and a connection that ends. Open flat, the Type box
+    /// opens over the picture with Done not enabled and no line under the empty field. With
+    /// text in the field Done is enabled. The stand-in Mac drops the connection: the phone
+    /// shows its list of Macs with the box still open over it, the text still in the field,
+    /// Done not enabled, and the line "Not connected to the Mac. Your text stays here until
+    /// it reconnects." A tap on this Mac in the list, above the box, connects again: Done is
+    /// enabled and the line is gone. Cancel closes the box and sends nothing; opened again
+    /// it holds the text. A swipe down on its header closes it the same way. Opened a third
+    /// time, Done sends the Mac that text once.
+    ///
+    /// The phone is held upright, so that the list's entry for this Mac is clear of the box
+    /// and the keyboard; AXe turns it through `FoldHelper`, and with no helper running this
+    /// test fails. Compiled, never run.
+    func testMoreTypeBoxKeepsItsTextWhenTheMacGoesAndOnCancel() throws {
+        try FoldHelper.ask("ping")
+        try unfoldWithTheFoldAcross()
+        connect()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button: this test starts with no deck")
+        let box = typeBox, field = typeField
+        let done = element(MoreMenu.Identifier.typeDone), cancel = element(MoreMenu.Identifier.typeCancel)
+
+        openTheMorePanel()
+        mac.clear()
+        moreTile(.type).tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "a tap on Type did not open the Type box")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Type box has no text field")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(element("stream").exists, "the picture is gone while the Type box is open")
+        XCTAssertFalse(done.isEnabled, "Done is on with the field empty")
+        XCTAssertFalse(typeBoxSays(TypeBoxRule.offlineReason), "the Type box gives a reason with the field empty")
+        field.typeText("draft for the Mac")
+        let draft = field.value as? String ?? ""
+        XCTAssertFalse(draft.isEmpty, "the field holds nothing after typing")
+        XCTAssertTrue(waitUntil(3) { done.isEnabled }, "Done is off with text in the field and the picture showing")
+
+        // The Mac goes: the box and its text stay, Done is off and the line says why.
+        XCTAssertFalse(mac.sessionClosed, "the session ended before the stand-in Mac dropped it")
+        mac.dropConnection()
+        XCTAssertTrue(macList.waitForExistence(timeout: 10), "the phone did not return to its list of Macs when the Mac went")
+        XCTAssertTrue(box.exists, "the Type box closed when the connection ended")
+        XCTAssertEqual(field.value as? String ?? "", draft, "the field lost its text when the connection ended")
+        XCTAssertTrue(waitUntil(5) { !done.isEnabled }, "Done is on with the Mac gone")
+        XCTAssertTrue(waitUntil(5) { self.typeBoxSays("Not connected to the Mac. Your text stays here until it reconnects.") },
+                      "no line under the field that says the phone is not connected")
+        attachScreenshot("Type box with the Mac gone")
+        done.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(box.exists, "a tap on Done, which is off, closed the Type box")
+        XCTAssertTrue(dictatedTexts.isEmpty, "text reached the Mac with the Mac gone: \(dictatedTexts)")
+
+        // Connected again from the list, with the box open.
+        XCTAssertTrue(waitUntil(15) { self.mac.sessionClosed }, "the stand-in Mac did not see the session end")
+        mac.clear()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", mac.name)).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 20), "\(mac.name) is not in the phone's list")
+        XCTAssertLessThanOrEqual(entry.frame.maxY, box.frame.minY, "the Type box covers \(mac.name) in the list, so the test cannot tap it")
+        connect()
+        XCTAssertTrue(box.exists, "the Type box closed when the phone connected again")
+        XCTAssertEqual(field.value as? String ?? "", draft, "the field lost its text when the phone connected again")
+        XCTAssertTrue(waitUntil(10) { done.isEnabled }, "Done is still off with the Mac's picture showing again")
+        XCTAssertFalse(typeBoxSays(TypeBoxRule.offlineReason), "the Type box still says it is not connected")
+        XCTAssertTrue(dictatedTexts.isEmpty, "connecting again sent the Mac the text: \(dictatedTexts)")
+
+        // Cancel sends nothing and keeps the text.
+        cancel.tap()
+        XCTAssertTrue(waitUntil(5) { !box.exists }, "Cancel did not close the Type box")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(dictatedTexts.isEmpty, "Cancel sent the Mac \(dictatedTexts)")
+        openTheMorePanel()
+        moreTile(.type).tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "a tap on Type did not open the Type box after Cancel")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Type box has no text field after Cancel")
+        XCTAssertEqual(field.value as? String ?? "", draft, "the box opened after Cancel does not hold the text")
+        XCTAssertTrue(waitUntil(3) { done.isEnabled }, "Done is off with the kept text in the field")
+
+        // A swipe down on the header is Cancel.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let header = centre(typeBoxTitle.frame)
+        drag(from: header, to: CGPoint(x: header.x, y: header.y + 120), pressFor: 0.1)
+        XCTAssertTrue(waitUntil(5) { !box.exists }, "a swipe down on the Type box's header did not close it")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(dictatedTexts.isEmpty, "the swipe down sent the Mac \(dictatedTexts)")
+        XCTAssertTrue(inputMessages.isEmpty, "the swipe down on the Type box reached the Mac: \(inputMessages)")
+
+        // Opened a third time, Done sends the kept text once.
+        openTheMorePanel()
+        moreTile(.type).tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "a tap on Type did not open the Type box after the swipe")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the Type box has no text field after the swipe")
+        XCTAssertEqual(field.value as? String ?? "", draft, "the box opened after the swipe does not hold the text")
+        done.tap()
+        XCTAssertTrue(waitUntil(5) { !self.dictatedTexts.isEmpty }, "Done sent the Mac no text; it got \(mac.messages)")
+        XCTAssertTrue(waitUntil(5) { !box.exists }, "the Type box stayed open after Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        assertDictated([draft], "after Done")
+        XCTAssertFalse(mac.sessionClosed, "the second session ended")
+    }
+
+    /// E08-REQ-09, the bubble. Two taps on Copy, the second while the first one's "Copied"
+    /// still shows: the bubble then reads the second text only, is still there 2 s after
+    /// the second answer and gone 3.5 s after it. A third Copy, and a tap on the bubble:
+    /// it goes at once, and the Mac gets no click from that tap.
+    ///
+    /// The stand-in Mac answers each Copy at once with the text the test set. The first part
+    /// counts only when the second tap landed between 0.5 s and 2.3 s after the first answer,
+    /// so that the first message's 2.5 s would have ended before the look at 2 s, and when
+    /// that look was over within 2.4 s; the tap on the bubble counts only when it landed
+    /// within 1.6 s of the answer. A go in which the simulator was slower than that proves
+    /// nothing and is made again, up to three times. It needs no helper. Compiled, never run.
+    func testMoreStatusBubbleIsReplacedByANewMessageAndGoesAfterItsTimeOrOnATap() {
+        connect()
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button: this test starts with no deck")
+        let first = "Copied “first copy”", second = "Copied “second copy”", third = "Copied “third copy”"
+
+        var replaced = false
+        var goes = 0
+        while !replaced, goes < 3 {
+            goes += 1
+            mac.copyAnswer = .text("first copy")
+            let one = tapCopy()
+            XCTAssertTrue(waitUntil(5) { self.mac.copyReplyTimes.count == one + 1 }, "the stand-in Mac did not answer the first Copy request")
+            let firstReply = mac.copyReplyTimes[one]
+            XCTAssertTrue(waitUntil(2.3) { self.statusReads(first) }, "after the first answer the bubble reads \(statusNow), not \(first)")
+            mac.copyAnswer = .text("second copy")
+            let two = tapCopy()
+            XCTAssertTrue(waitUntil(5) { self.mac.copyReplyTimes.count == two + 1 }, "the stand-in Mac did not answer the second Copy request")
+            let secondReply = mac.copyReplyTimes[two]
+            let apart = secondReply.timeIntervalSince(firstReply)
+            XCTAssertTrue(waitUntil(1.5) { self.statusReads(second) }, "after the second answer the bubble reads \(statusNow), not \(second)")
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: MoreMenu.Identifier.status).count, 1, "more than one status bubble shows")
+            XCTAssertFalse(statusReads(first), "the first message still shows beside the second")
+            wait(until: secondReply.addingTimeInterval(2))
+            let there = statusReads(second)
+            let looked = Date().timeIntervalSince(secondReply)
+            wait(until: secondReply.addingTimeInterval(3.5))
+            XCTAssertFalse(moreStatus.exists, "the bubble is still there \(Date().timeIntervalSince(secondReply)) s after the second answer")
+            if apart >= 0.5, apart < 2.3, looked < 2.4 {
+                XCTAssertTrue(there, "the second message was gone \(looked) s after its answer, \(apart) s after the first: the first message's 2.5 s ended it")
+                replaced = true
+            } else {
+                print("SIMCHECK the second answer came \(apart) s after the first and the look 2 s after it was over at \(looked) s: this go cannot tell whose 2.5 s ran, again")
+            }
+        }
+        XCTAssertTrue(replaced, "in three goes the simulator was too slow to tell the second message's 2.5 s from the first's")
+
+        var hiddenByTheTap = false
+        goes = 0
+        while !hiddenByTheTap, goes < 3 {
+            goes += 1
+            mac.copyAnswer = .text("third copy")
+            mac.clear()
+            let request = tapCopy()
+            XCTAssertTrue(waitUntil(5) { self.mac.copyReplyTimes.count == request + 1 }, "the stand-in Mac did not answer the Copy request")
+            let replied = mac.copyReplyTimes[request]
+            XCTAssertTrue(waitUntil(2.3) { self.statusReads(third) }, "after the third answer the bubble reads \(statusNow), not \(third)")
+            screenPoint(centre(moreStatus.frame)).tap()
+            let tapped = Date().timeIntervalSince(replied)
+            if tapped < 1.6 {
+                let gone = waitUntil(max(0.1, 2.2 - tapped)) { !self.moreStatus.exists }
+                XCTAssertTrue(gone, "a tap on the bubble \(tapped) s after the Mac's answer did not hide it: it was still there \(Date().timeIntervalSince(replied)) s after the answer")
+                hiddenByTheTap = true
+            } else {
+                print("SIMCHECK the tap on the bubble landed \(tapped) s after the Mac's answer, too late to tell it from the 2.5 s: again")
+                wait(until: replied.addingTimeInterval(3.5))
+            }
+        }
+        XCTAssertTrue(hiddenByTheTap, "in three goes no tap on the bubble landed within 1.6 s of the Mac's answer, so the test cannot tell the tap from the 2.5 s running out")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on the bubble reached the Mac: \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
     // MARK: - Fold
 
     /// Checklist steps 5 and 6, the phone's half, and E01-REQ-01, -02, -05, -30. Unfolded with
@@ -5326,9 +6351,9 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(waitForSession(20), "no session after tapping \(mac.name)")
     }
 
-    /// A picture is streaming when the floating … button shows, or, with the deck up, when the
-    /// deck's More button shows and the controls panel (which covers a session that is not
-    /// streaming) does not.
+    /// A picture is streaming when the floating … button (`picture-more`) shows, or, with the
+    /// deck up, when the deck's More button shows and the controls panel (which covers a
+    /// session that is not streaming) does not.
     private var isStreaming: Bool {
         showControls.exists || (deckMore.exists && !app.buttons["Disconnect"].exists)
     }
@@ -5337,18 +6362,49 @@ final class SimulatorCheckUITests: XCTestCase {
         waitUntil(seconds) { self.isStreaming }
     }
 
-    /// Opens today's controls panel: with the floating … button, or, while the deck shows,
-    /// through More and "Connection and screen".
-    private func openControls() {
+    /// Opens today's controls panel through the More panel's last row, "Connection and
+    /// screen" (`more-connection`): the panel is opened with the deck's More button while the
+    /// deck shows, where the row is reached by scrolling, and with the floating … button
+    /// (`picture-more`) otherwise, where the panel floats over the picture and shows the row.
+    private func openControls(file: StaticString = #filePath, line: UInt = #line) {
         if deckMore.exists {
             deckMore.tap()
-            let row = app.buttons["Connection and screen"]
-            XCTAssertTrue(row.waitForExistence(timeout: 5), "More did not open its panel")
-            row.tap()
+            scrollTheMorePanelToItsEnd(file: file, line: line).tap()
         } else {
             showControls.tap()
+            let row = element(MoreMenu.Identifier.connection)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the floating … button did not open the More panel", file: file, line: line)
+            row.tap()
         }
-        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
+        XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open", file: file, line: line)
+    }
+
+    /// Scrolls the deck's More panel, which must be open, to its end, and returns its last
+    /// row, "Connection and screen", once the whole row shows. Every tap on that row or on
+    /// the three-finger swipe's switch goes through here: the panel opens at its top, where
+    /// both are below the deck's bottom edge.
+    ///
+    /// One finger is pushed up the panel's left edge, in the 20 pt the panel keeps free of
+    /// controls, slowly and held at the end so the list does not run on; at its end the list
+    /// goes no further. Up to three pushes.
+    @discardableResult
+    private func scrollTheMorePanelToItsEnd(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let panel = element(MoreMenu.Identifier.panel), row = element(MoreMenu.Identifier.connection)
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "the More panel is not open", file: file, line: line)
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the More panel has no Connection and screen row", file: file, line: line)
+        // Let the panel's 0.25 s rise finish before a finger lands on it.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        // The panel ends where the screen's own room does, whatever its element reports.
+        var bottom: CGFloat { min(panel.frame.maxY, app.windows.firstMatch.frame.maxY) }
+        var shows: Bool { row.frame.maxY <= bottom + 1 && row.frame.minY >= panel.frame.minY + MorePanelLayout.headerHeight - 1 }
+        for _ in 0..<3 where !shows {
+            let frame = panel.frame
+            let x = frame.minX + MorePanelLayout.sideInset / 2
+            drag(from: CGPoint(x: x, y: bottom - 24), to: CGPoint(x: x, y: frame.minY + MorePanelLayout.headerHeight + 12), pressFor: 0.1)
+            _ = waitUntil(2) { shows }
+        }
+        XCTAssertTrue(shows, "the More panel did not scroll to its end: Connection and screen is at \(row.frame), the panel at \(panel.frame)", file: file, line: line)
+        return row
     }
 
     /// Compares layout A's parts on screen with `DeckLayoutA.frames`, within 1 pt. The deck's
@@ -6789,6 +7845,151 @@ final class SimulatorCheckUITests: XCTestCase {
         while Date() < time {
             RunLoop.current.run(until: min(time, Date().addingTimeInterval(0.2)))
         }
+    }
+
+    // MARK: More menu
+
+    /// The More panel: there while it is open, over the deck or floating over the picture.
+    private var morePanel: XCUIElement { element(MoreMenu.Identifier.panel) }
+    /// The status bubble: there while a Copy or Paste message shows. Its label is the message.
+    private var moreStatus: XCUIElement { element(MoreMenu.Identifier.status) }
+    private var typeBox: XCUIElement { element(MoreMenu.Identifier.typeBox) }
+    /// The Type box's text field.
+    private var typeField: XCUIElement { element(MoreMenu.Identifier.typeField) }
+
+    /// One item's tile in the More panel.
+    private func moreTile(_ item: MoreItem) -> XCUIElement { element(item.identifier) }
+
+    /// "More" in the panel's header. The deck's More button and the floating … carry the
+    /// same label, so it is looked for inside the panel.
+    private var morePanelTitle: XCUIElement {
+        morePanel.descendants(matching: .any).matching(NSPredicate(format: "label == %@", MoreMenu.title)).firstMatch
+    }
+
+    /// "Type for the Mac" in the Type box's header. The field carries the same label for
+    /// VoiceOver, so the field is left out.
+    private var typeBoxTitle: XCUIElement {
+        typeBox.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ AND identifier != %@", MoreMenu.typeTitle, MoreMenu.Identifier.typeField)).firstMatch
+    }
+
+    /// Whether the Type box shows a line that reads `line`, as under its field.
+    private func typeBoxSays(_ line: String) -> Bool {
+        typeBox.descendants(matching: .any).matching(NSPredicate(format: "label == %@", line)).firstMatch.exists
+    }
+
+    /// Opens the More panel, with the deck's More button while the deck shows and with the
+    /// floating … otherwise, and lets its 0.25 s rise finish.
+    private func openTheMorePanel(file: StaticString = #filePath, line: UInt = #line) {
+        if deckMore.exists {
+            deckMore.tap()
+        } else {
+            XCTAssertTrue(showControls.waitForExistence(timeout: 5), "neither the deck's More button nor the floating … shows", file: file, line: line)
+            showControls.tap()
+        }
+        XCTAssertTrue(morePanel.waitForExistence(timeout: 5), "the More panel did not open", file: file, line: line)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+    }
+
+    /// The More panel's tiles as they lie on the screen, by identifier: the rows from the
+    /// top, each from the left. Two tiles are in one row when their tops are within 1 pt.
+    private func moreTileRows() -> [[String]] {
+        let shown = MoreItem.allCases.map { (identifier: $0.identifier, frame: moreTile($0).frame) }
+            .sorted { $0.frame.minY < $1.frame.minY }
+        var rows: [[(identifier: String, frame: CGRect)]] = []
+        for tile in shown {
+            if let last = rows.last?.last, abs(last.frame.minY - tile.frame.minY) <= 1 {
+                rows[rows.count - 1].append(tile)
+            } else {
+                rows.append([tile])
+            }
+        }
+        return rows.map { row in row.sorted { $0.frame.minX < $1.frame.minX }.map(\.identifier) }
+    }
+
+    /// Opens the More panel and taps Copy. Returns which of this test's Copy requests that
+    /// was, 0 for the first, once the stand-in Mac has it: its place in `copyRequestTimes`
+    /// and, when the stand-in answers every request, in `copyReplyTimes`.
+    private func tapCopy(file: StaticString = #filePath, line: UInt = #line) -> Int {
+        let before = mac.copyRequestTimes.count
+        openTheMorePanel(file: file, line: line)
+        moreTile(.copy).tap()
+        XCTAssertTrue(waitUntil(5) { self.mac.copyRequestTimes.count > before },
+                      "a tap on Copy sent the Mac no Copy request; it got \(mac.messages)", file: file, line: line)
+        XCTAssertEqual(mac.copyRequestTimes.count, before + 1, "one tap on Copy sent more than one Copy request", file: file, line: line)
+        return before
+    }
+
+    /// Whether the status bubble shows and reads exactly `text`. One question to the app, so
+    /// a bubble that goes between two looks fails nothing.
+    private func statusReads(_ text: String) -> Bool {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@ AND label == %@", MoreMenu.Identifier.status, text)).firstMatch.exists
+    }
+
+    /// What the status bubble reads now, for a failure's message.
+    private var statusNow: String {
+        let bubble = moreStatus
+        return bubble.exists ? "\"\(bubble.label)\"" : "nothing (no bubble)"
+    }
+
+    /// The simulator's clipboard holds `text`. The helper reads it with `xcrun simctl
+    /// pbpaste`, which runs on the Mac and raises no "Allow Paste" question on the phone. A
+    /// line break after the text is passed over: whether simctl ends what it prints with one
+    /// of its own has not been seen.
+    private func assertClipboard(_ text: String, _ when: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let found = try FoldHelper.clipboard()
+        XCTAssertTrue(found == text || found == text + "\n",
+                      "\(when): the simulator's clipboard holds \(found.debugDescription), not \(text.debugDescription)", file: file, line: line)
+    }
+
+    /// Answers iOS's "Allow Paste" question, if it shows within `seconds`, with "Allow
+    /// Paste" or with "Don't Allow Paste", and returns whether it showed. It stops looking,
+    /// and returns false, as soon as `over` says the paste is over without a question.
+    ///
+    /// The question is the system's, not the app's, and while it shows the app stands still
+    /// inside its read of the clipboard: so this looks only at the system's own screen
+    /// (SpringBoard) and never at the app. The two buttons are told apart by how their names
+    /// begin, since iOS writes "Don’t" with a curly apostrophe.
+    private func answerThePasteQuestion(allow: Bool, within seconds: TimeInterval, unless over: () -> Bool) -> Bool {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let wanted = allow ? NSPredicate(format: "label BEGINSWITH[c] 'Allow'")
+                           : NSPredicate(format: "label BEGINSWITH[c] 'Don' AND label CONTAINS[c] 'Allow'")
+        let button = system.buttons.matching(wanted).firstMatch
+        let deadline = Date().addingTimeInterval(seconds)
+        repeat {
+            if over() { return false }
+            if button.exists {
+                button.tap()
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < deadline
+        return false
+    }
+
+    /// Folds the phone shut and turns it until the cover screen is taller than wide, the way
+    /// up its 466 pt are its width. AXe folds and turns; the test waits for the phone app to
+    /// tell the Mac the cover screen's size first, which is how it knows the app has moved
+    /// there.
+    private func foldShutWithTheCoverScreenUpright() throws {
+        // Nil when the test has cleared the stand-in Mac's record since the last size.
+        let inner = mac.screens.last
+        try FoldHelper.setHinge("closed")
+        XCTAssertTrue(waitUntil(15) { self.mac.screens.last != inner }, "folding shut did not tell the Mac a new size")
+        app.activate()
+        var seen = [try FoldHelper.orientation()]
+        for _ in 0..<4 {
+            let window = app.windows.firstMatch.frame
+            if window.height > window.width { break }
+            try FoldHelper.rotate("left")
+            seen.append(try FoldHelper.orientation())
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            app.activate()
+        }
+        print("SIMCHECK orientations while turning the cover screen upright: \(seen)")
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.height, window.width, "the cover screen is not taller than wide in any orientation (\(seen))")
     }
 
     // MARK: Dictation

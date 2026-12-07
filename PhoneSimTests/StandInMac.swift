@@ -22,6 +22,12 @@ import UIKit
 /// that sets `launcher` gets a list for each request, at once, after a delay, or only when it
 /// says (`sendAppList`), icons when it says (`sendIcons`), and "opened" or "could not open"
 /// for each open request.
+///
+/// The More menu's Copy: with nothing set (`copyAnswer` nil) it answers a Copy request with
+/// nothing, as a Mac from before Copy does. A test that sets `copyAnswer` gets that answer for
+/// each request, text or a reason, at once or after a delay. It presses no key and has no
+/// clipboard: the answer is whatever the test wrote. The text Paste and Type send is recorded
+/// like every other message and typed nowhere.
 final class StandInMac {
     enum Event {
         case message(Message)
@@ -55,6 +61,22 @@ final class StandInMac {
         var opens: Bool? = nil
     }
 
+    /// How the stand-in answers a Copy request.
+    struct CopyAnswer {
+        /// What goes back: text, or no text and a reason.
+        var reply: ClipboardText
+        /// How long after the request it goes.
+        var delay: TimeInterval = 0
+
+        static func text(_ text: String, after delay: TimeInterval = 0) -> CopyAnswer {
+            CopyAnswer(reply: ClipboardText(text: text), delay: delay)
+        }
+
+        static func reason(_ reason: ClipboardText.Reason, after delay: TimeInterval = 0) -> CopyAnswer {
+            CopyAnswer(reply: ClipboardText(reason: reason), delay: delay)
+        }
+    }
+
     let name: String
     let key: HostKey
 
@@ -77,6 +99,9 @@ final class StandInMac {
     private var appListRequestsAt: [Date] = []
     private var openResultsAt: [Date] = []
     private var iconsSentCount = 0
+    private var copyAnswerNow: CopyAnswer?
+    private var copyRequestsAt: [Date] = []
+    private var copyRepliesAt: [Date] = []
 
     // The sound being sent; touched only on `queue`.
     private var soundTimer: DispatchSourceTimer?
@@ -267,6 +292,58 @@ final class StandInMac {
         queue.async { self.channel?.cancel() }
     }
 
+    // MARK: - Copy
+
+    /// How a Copy request is answered from now on; nil answers none, which is the silence of
+    /// a Mac from before Copy. May be changed while a phone is connected.
+    var copyAnswer: CopyAnswer? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return copyAnswerNow
+        }
+        set {
+            lock.lock()
+            copyAnswerNow = newValue
+            lock.unlock()
+        }
+    }
+
+    /// When each Copy request arrived, oldest first. `clear` does not empty it.
+    var copyRequestTimes: [Date] {
+        lock.lock()
+        defer { lock.unlock() }
+        return copyRequestsAt
+    }
+
+    /// When each answer to a Copy request was sent, oldest first. `clear` does not empty it.
+    var copyReplyTimes: [Date] {
+        lock.lock()
+        defer { lock.unlock() }
+        return copyRepliesAt
+    }
+
+    /// Answers a Copy request as `copyAnswer` says. Called on `queue`.
+    private func answerCopy(_ message: Message, on channel: FramedConnection) {
+        guard case .copyRequest = message else { return }
+        lock.lock()
+        copyRequestsAt.append(Date())
+        lock.unlock()
+        guard let answer = copyAnswer else { return }
+        let send = { [weak self] in
+            channel.send(.clipboardText(answer.reply))
+            guard let self else { return }
+            self.lock.lock()
+            self.copyRepliesAt.append(Date())
+            self.lock.unlock()
+        }
+        if answer.delay <= 0 {
+            send()
+        } else {
+            queue.asyncAfter(deadline: .now() + answer.delay, execute: send)
+        }
+    }
+
     /// Answers a launcher message as `launcher` says. Called on `queue`.
     private func answerLauncher(_ message: Message, on channel: FramedConnection) {
         switch message {
@@ -423,6 +500,7 @@ final class StandInMac {
                     }
                 }
                 self.answerLauncher(message, on: channel)
+                self.answerCopy(message, on: channel)
             case .closed:
                 self.record(.closed)
             }
