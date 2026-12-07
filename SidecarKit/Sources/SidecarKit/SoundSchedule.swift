@@ -55,8 +55,10 @@ public struct SoundSchedule {
     private var soundOffset: (offset: Double, setAt: Double)?
     /// When the sound waiting in the player ends; nil when none waits.
     private var queuedUntil: Double?
-    /// After waiting sound was taken out for being late, until a sound has room to spare again.
+    /// After waiting sound was taken out for being late, until play resumes (`resumes`).
     private var catchingUp = false
+    /// While catching up: how late the sound before this one would have been, played at once.
+    private var lateBefore: Double?
 
     /// How much capture time of pictures is kept, and at most how many.
     private static let history = 2.0
@@ -109,6 +111,7 @@ public struct SoundSchedule {
                 // The waiting sound has fallen behind the picture: take it out and catch up.
                 dropsQueued = true
                 catchingUp = true
+                lateBefore = nil
             } else if appended < -Self.earlyLimit {
                 // The waiting sound ends too soon for this one: leave a gap before it.
                 queuedUntil = aimed + duration
@@ -120,21 +123,51 @@ public struct SoundSchedule {
         }
         queuedUntil = nil
 
-        // Nothing waits. After falling behind, play resumes only with a sound that has room to
-        // spare, not with the first one that is just inside the limit.
-        let limit = catchingUp ? Self.resumeLimit(outputDelay: outputDelay) : Self.lateLimit
-        guard late(now) <= limit else { return .skip(dropsQueued: dropsQueued) }
+        // Nothing waits. After falling behind, play resumes only once the sound is caught up
+        // (`resumes`), not with the first sound that is just inside the limit.
+        let lateNow = late(now)
+        if catchingUp {
+            let before = lateBefore
+            lateBefore = lateNow
+            guard Self.resumes(late: lateNow, lateBefore: before, duration: duration, outputDelay: outputDelay) else {
+                return .skip(dropsQueued: dropsQueued)
+            }
+        } else {
+            guard lateNow <= Self.lateLimit else { return .skip(dropsQueued: dropsQueued) }
+        }
         catchingUp = false
+        lateBefore = nil
         let start = max(now, aimed)
         queuedUntil = start + duration
         return .play(at: start, dropsQueued: dropsQueued, followsQueue: false)
     }
 
-    /// After waiting sound was taken out, the latest a sound may be, played at once, for play
-    /// to resume with it: 40 ms more than the output's own delay, and never under the aim nor
-    /// over the limit.
+    /// After waiting sound was taken out, a sound this late or less, played at once, has room
+    /// to spare, and play resumes with it: 40 ms more than the output's own delay, and never
+    /// under the aim nor over the limit.
     public static func resumeLimit(outputDelay: Double) -> Double {
         min(lateLimit, max(aim, outputDelay + 0.040))
+    }
+
+    /// Whether play resumes, after waiting sound was taken out, with a sound that would be
+    /// `late` behind its picture if played at once. `lateBefore` is the same for the sound
+    /// before it, nil for the first sound after the drop.
+    ///
+    /// It never does over the limit, and always does with room to spare (`resumeLimit`). In
+    /// between it does once the sound has stopped gaining on the picture. Sound whose pictures
+    /// were shown on time and which itself arrives in a pile, as after a stall, gains on them:
+    /// each stretch is less late than the one before it by about its own length. Once sound
+    /// arrives as the Mac captures it, each is as late as the one before, and that is as
+    /// caught up as this Mac's sound gets. How late that is depends on the Mac: a sound is
+    /// already its own length and the player's head start behind when it can be played, plus
+    /// however much later than the picture the Mac hands it over, which nobody has measured.
+    /// Asking for room to spare alone would leave such a Mac's sound off after one stall for
+    /// as long as the picture keeps moving, though it played before.
+    private static func resumes(late: Double, lateBefore: Double?, duration: Double, outputDelay: Double) -> Bool {
+        guard late <= lateLimit else { return false }
+        if late <= resumeLimit(outputDelay: outputDelay) { return true }
+        guard let lateBefore else { return false }
+        return lateBefore - late < duration / 2
     }
 
     /// How much later than its capture time, on the phone's clock, the picture captured with a

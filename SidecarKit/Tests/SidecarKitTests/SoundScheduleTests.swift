@@ -39,8 +39,12 @@ final class SoundScheduleTests: XCTestCase {
             let ruleKnows = saysWhereItsQueueEnds || playsSlowerBy == 1
             func drop() {
                 drops += 1
-                // Sound that has not started is taken out; sound that started was heard.
+                // Sound that has not started is taken out, and the one playing is cut off: the
+                // real player stops at once (`MacSoundPlayer.flush`).
                 played.removeAll { $0.start > now }
+                if let last = played.indices.last, played[last].start + played[last].duration > now {
+                    played[last].duration = now - played[last].start
+                }
             }
             switch decision {
             case .skip(let dropsQueued):
@@ -97,8 +101,12 @@ final class SoundScheduleTests: XCTestCase {
     /// Runs the Mac for `seconds`: a picture every 20 ms and the 20 ms of sound captured from
     /// the same moment, over a link that takes 5 ms give or take 3 ms, keeps messages in order
     /// and, with `stallAt`, delivers nothing for 0.3 s and then everything at once.
+    ///
+    /// `handOver` is how long after a sound's last moment the Mac sends it, and `lead` how far
+    /// ahead of the clock the player asks the rule (`MacSoundPlayer.lead`, 10 ms, in the app).
     private func run(seconds: Double, outputDelay: Double, jitter: Double = 0.003, stallAt: Double? = nil,
-                     stall: Double = 0.3, playsSlowerBy: Double = 1, saysWhereItsQueueEnds: Bool = false) -> Run {
+                     stall: Double = 0.3, playsSlowerBy: Double = 1, saysWhereItsQueueEnds: Bool = false,
+                     handOver: Double = 0.001, lead: Double = 0) -> Run {
         struct Sent {
             var isPicture: Bool
             var captureTime: Double
@@ -112,7 +120,7 @@ final class SoundScheduleTests: XCTestCase {
             let phoneTime = capture - macAhead
             // The picture is sent once it is encoded; the sound once its last moment is captured.
             sent.append(Sent(isPicture: true, captureTime: capture, sentAt: phoneTime + 0.004))
-            sent.append(Sent(isPicture: false, captureTime: capture, sentAt: phoneTime + stretch + 0.001))
+            sent.append(Sent(isPicture: false, captureTime: capture, sentAt: phoneTime + stretch + handOver))
         }
         sent.sort { $0.sentAt < $1.sentAt }
 
@@ -133,7 +141,7 @@ final class SoundScheduleTests: XCTestCase {
                 result.player.schedule.picture(captureTime: message.captureTime, arrival: arrival)
             } else {
                 result.sounds += 1
-                _ = result.player.sound(captureTime: message.captureTime, duration: stretch, now: arrival, outputDelay: outputDelay)
+                _ = result.player.sound(captureTime: message.captureTime, duration: stretch, now: arrival + lead, outputDelay: outputDelay)
             }
         }
         return result
@@ -303,9 +311,9 @@ final class SoundScheduleTests: XCTestCase {
         }
     }
 
-    /// After a drop, play resumes only with a sound that has room to spare: one that, played at
-    /// once, is at most 40 ms more than the output's delay behind (and never asked to be under
-    /// the aim, nor allowed over the limit).
+    /// After a drop, a sound that still gains on its picture resumes play only with room to
+    /// spare: played at once, it is at most 40 ms more than the output's delay behind (and
+    /// never asked to be under the aim, nor allowed over the limit).
     func testAfterADropPlayResumesWithRoomToSpare() {
         XCTAssertEqual(SoundSchedule.resumeLimit(outputDelay: 0), 0.060, accuracy: 1e-12)
         XCTAssertEqual(SoundSchedule.resumeLimit(outputDelay: 0.010), 0.060, accuracy: 1e-12)
@@ -321,7 +329,8 @@ final class SoundScheduleTests: XCTestCase {
         // room to spare, so it is skipped.
         schedule.picture(captureTime: 5000.5, arrival: 100.1)
         XCTAssertEqual(schedule.sound(captureTime: 5000.5, duration: 0.02, now: 100.2, outputDelay: 0.010), .skip(dropsQueued: true))
-        // The same again for the next one, which has nothing left to drop.
+        // The next one is skipped too, with nothing left to drop: 90 ms late, it has no room
+        // to spare and still gains its whole length on the one before.
         schedule.picture(captureTime: 5000.52, arrival: 100.12)
         XCTAssertEqual(schedule.sound(captureTime: 5000.52, duration: 0.02, now: 100.2, outputDelay: 0.010), .skip(dropsQueued: false))
         // One that is 40 ms late, played at once, resumes play: at the aim.
@@ -332,6 +341,101 @@ final class SoundScheduleTests: XCTestCase {
         let decision = schedule.sound(captureTime: 5000.56, duration: 0.02, now: 100.21, outputDelay: 0.010)
         guard case .play(let at, false, true) = decision else { return XCTFail("\(decision)") }
         XCTAssertEqual(at, 100.24, accuracy: 1e-9)
+    }
+
+    /// E03-REQ-05 and E03-REQ-01: sound that played before a stall plays again after it,
+    /// however much later than the picture this Mac hands its sound over. The rule is asked as
+    /// the phone's player asks it, 10 ms ahead of the clock, and the Mac sends each sound 1, 15,
+    /// 40 or 80 ms after its last moment. With the sound's own 20 ms and the head start, and
+    /// the picture sent 4 ms after its capture, a sound is 27 to 106 ms behind its picture
+    /// before the output's delay is added. After 2 s, at eight moments 3 ms
+    /// apart, the link delivers nothing for 0.3 s, then everything at once. Every sound
+    /// captured from half a second after the stall on is played, and every sound played is in
+    /// step.
+    func testSoundThatPlayedBeforeAStallPlaysAgainAfterIt() throws {
+        let lead = 0.010
+        for outputDelay in [0, 0.020, 0.080] {
+            for handOver in [0.001, 0.015, 0.040, 0.080] {
+              for moment in 0..<8 {
+                let stallAt = 1002 + Double(moment) * 0.003
+                // How late a sound is, played at once, on a steady link: `run` sends the
+                // picture 4 ms after its capture. One that is over the limit there is left
+                // out, because the rule does not owe it that every sound plays: an output
+                // delay of 80 ms with a hand-over of 80 ms, 186 ms.
+                let steady = stretch + handOver + lead - 0.004 + outputDelay
+                guard steady <= SoundSchedule.lateLimit else { continue }
+                let name = "output delay \(outputDelay), handed over after \(handOver), stall at \(stallAt)"
+                let result = run(seconds: 5, outputDelay: outputDelay, stallAt: stallAt, handOver: handOver, lead: lead)
+                XCTAssertEqual(result.sounds, 250)
+                XCTAssertEqual(result.player.problems, [], name)
+                for played in result.player.played {
+                    let late = try XCTUnwrap(result.late(played), "a sound has no picture")
+                    XCTAssertGreaterThanOrEqual(late, -SoundSchedule.earlyLimit - 1e-9, "\(name), sound captured at \(played.captureTime)")
+                    XCTAssertLessThanOrEqual(late, SoundSchedule.lateLimit + 1e-9, "\(name), sound captured at \(played.captureTime)")
+                }
+                // The Mac's capture times in `run` begin at 1000 s on the phone's clock.
+                func playedBetween(_ from: Double, _ to: Double) -> Int {
+                    result.player.played.filter { $0.captureTime - macAhead >= from - 1e-9 && $0.captureTime - macAhead < to - 1e-9 }.count
+                }
+                XCTAssertEqual(playedBetween(1000, 1001.5), 75, "\(name): not every sound played before the stall")
+                XCTAssertEqual(playedBetween(1002.8, 1005), 110, "\(name): not every sound played after the stall")
+              }
+            }
+        }
+    }
+
+    /// After a drop, a sound with no room to spare resumes play all the same once it is as
+    /// late as the sound before it: the sound is then arriving as the Mac captures it, and
+    /// waiting longer would gain nothing.
+    func testAfterADropPlayResumesOnceTheSoundNoLongerGainsOnThePicture() {
+        var schedule = SoundSchedule()
+        schedule.picture(captureTime: 5000, arrival: 100)
+        assertPlays(schedule.sound(captureTime: 5000, duration: 0.5, now: 100.02, outputDelay: 0.010), at: 100.05, dropsQueued: false, followsQueue: false)
+        // The queue is dropped, and the sound that found it late is skipped: 110 ms late played
+        // at once, which is no room to spare, and there is no sound before it to compare with.
+        schedule.picture(captureTime: 5000.5, arrival: 100.1)
+        XCTAssertEqual(schedule.sound(captureTime: 5000.5, duration: 0.02, now: 100.2, outputDelay: 0.010), .skip(dropsQueued: true))
+        // The next one, 20 ms on, is 110 ms late as well: play resumes with it, at once.
+        schedule.picture(captureTime: 5000.52, arrival: 100.12)
+        assertPlays(schedule.sound(captureTime: 5000.52, duration: 0.02, now: 100.22, outputDelay: 0.010), at: 100.22, dropsQueued: false, followsQueue: false)
+        // And the one after follows it.
+        schedule.picture(captureTime: 5000.54, arrival: 100.14)
+        assertPlays(schedule.sound(captureTime: 5000.54, duration: 0.02, now: 100.23, outputDelay: 0.010), at: 100.24, dropsQueued: false, followsQueue: true)
+    }
+
+    /// What decides it, for the sound after the one that found the queue late and was skipped
+    /// 110 ms behind: play resumes when this one is less late by under half its own 20 ms, or
+    /// has room to spare, and never over the limit.
+    func testWhenPlayResumesAfterADrop() {
+        /// The rule's decisions for sounds that would be `lates` behind their pictures, played
+        /// at once, the first of which finds a queue that has fallen behind.
+        func decisions(_ lates: [Double]) -> [SoundSchedule.Decision] {
+            var schedule = SoundSchedule()
+            schedule.picture(captureTime: 5000, arrival: 100)
+            _ = schedule.sound(captureTime: 5000, duration: 0.5, now: 100.02, outputDelay: 0.010)
+            return lates.enumerated().map { index, late in
+                let capture = 5000.5 + Double(index) * 0.02
+                let now = 100.2 + Double(index) * 0.02
+                schedule.picture(captureTime: capture, arrival: now + 0.010 - late)
+                return schedule.sound(captureTime: capture, duration: 0.02, now: now, outputDelay: 0.010)
+            }
+        }
+        func plays(_ decision: SoundSchedule.Decision?) -> Bool {
+            if case .play = decision { return true }
+            return false
+        }
+        XCTAssertEqual(decisions([0.110]), [.skip(dropsQueued: true)], "no room to spare, and no sound before it to compare with")
+        XCTAssertTrue(plays(decisions([0.050]).last), "room to spare")
+        XCTAssertTrue(plays(decisions([0.110, 0.110]).last), "as late as the one before")
+        XCTAssertTrue(plays(decisions([0.110, 0.130]).last), "later than the one before")
+        XCTAssertTrue(plays(decisions([0.110, 0.105]).last), "gaining a quarter of its length")
+        XCTAssertFalse(plays(decisions([0.110, 0.095]).last), "still gaining three quarters of its length")
+        XCTAssertFalse(plays(decisions([0.110, 0.090]).last), "still gaining its whole length")
+        XCTAssertTrue(plays(decisions([0.110, 0.090, 0.090]).last), "no longer gaining")
+        XCTAssertTrue(plays(decisions([0.110, 0.050]).last), "room to spare, though still gaining")
+        XCTAssertTrue(plays(decisions([0.180, 0.180]).last), "inside the limit")
+        XCTAssertFalse(plays(decisions([0.190, 0.190]).last), "over the limit, though no longer gaining")
+        XCTAssertFalse(plays(decisions([0.190, 0.190, 0.190]).last), "over the limit")
     }
 
     // MARK: - Which picture a sound goes with
