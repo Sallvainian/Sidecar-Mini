@@ -71,6 +71,33 @@ public enum SoundCaptureRule {
         permissionRefused ? .fail : .pictureAlone
     }
 
+    public enum AfterStop: Equatable {
+        /// Start the picture again without sound: the session goes on.
+        case pictureAlone
+        /// The picture is lost: the session ends, as it did before the Mac shared its sound.
+        case endSession
+    }
+
+    /// The domain of ScreenCaptureKit's errors, `SCStreamErrorDomain`. SidecarKit does not
+    /// import ScreenCaptureKit, so it and the codes below are written out; a test compares
+    /// them with the framework's own.
+    public static let captureErrorDomain = "com.apple.ScreenCaptureKit.SCStreamErrorDomain"
+    /// ScreenCaptureKit's codes for a capture it stopped over the sound:
+    /// `failedToStartAudioCapture` and `failedToStopAudioCapture` (SCError.h).
+    public static let soundStopCodes = [-3818, -3819]
+
+    /// Screen capture that was running stopped by itself, with the error whose `domain` and
+    /// `code` these are. `capturedSound`: that capture was of the sound too.
+    ///
+    /// When macOS names the sound as the reason, the picture is started again alone: the Mac
+    /// cannot capture its sound, which is no reason to lose the picture. Capture is started with
+    /// sound whatever the Share sound switch says, so on such a Mac every session would end
+    /// otherwise. A capture that had no sound is not started again, whatever the error says:
+    /// there is nothing left to leave out. Any other stop ends the session.
+    public static func afterStop(domain: String, code: Int, capturedSound: Bool) -> AfterStop {
+        capturedSound && domain == captureErrorDomain && soundStopCodes.contains(code) ? .pictureAlone : .endSession
+    }
+
     public static let failureText = "this Mac can't capture its sound"
 
     /// The Mac's status line while it streams. `streaming` is the line without sound's part,

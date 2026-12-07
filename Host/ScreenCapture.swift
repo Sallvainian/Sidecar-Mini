@@ -15,25 +15,45 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Called on `queue` with each stretch of the Mac's sound, while `capturesSound`.
     var onSound: ((CMSampleBuffer) -> Void)?
     var onStop: ((Error) -> Void)?
+    /// Called when macOS stopped the running capture over its sound and the picture has been
+    /// started again alone. On a queue of no one's.
+    var onSoundLost: (() -> Void)?
 
     /// Frames are delivered here; anything else that feeds the encoder should run here too.
     let queue = DispatchQueue(label: "sidecarmini.capture", qos: .userInteractive)
 
-    /// Guards the four properties below: ScreenCaptureKit reports a stop on a queue of its own.
+    /// What the capture was last asked to show.
+    private struct Request: Equatable {
+        var displayID: CGDirectDisplayID
+        var pixelWidth: Int
+        var pixelHeight: Int
+        var fps: Int
+    }
+
+    /// Guards the six properties below: ScreenCaptureKit reports a stop on a queue of its own.
     private let lock = NSLock()
     private var stream: SCStream?
     private var soundCaptured = false
+    private var request: Request?
+    /// `stop()` was called: a picture being started again alone is not kept.
+    private var ended = false
     /// The stream being started, and a stop it reported before its start returned.
     private var starting: SCStream?
     private var stopWhileStarting: Error?
 
     /// Whether the running stream captures the Mac's sound with the picture. False when a start
-    /// with sound failed and the picture was started alone.
+    /// with sound failed, or macOS stopped the capture over its sound, and the picture was
+    /// started alone.
     var capturesSound: Bool { lock.withLock { soundCaptured } }
 
     /// Starts the picture with the Mac's sound. If that fails for a reason other than a refused
-    /// Screen Recording permission, it starts the picture alone (`SoundCaptureRule`).
+    /// Screen Recording permission, it starts the picture alone (`SoundCaptureRule`), and so it
+    /// does when macOS later stops the capture over its sound (`streamStopped`).
     func start(displayID: CGDirectDisplayID, pixelWidth: Int, pixelHeight: Int, fps: Int) async throws {
+        lock.withLock {
+            request = Request(displayID: displayID, pixelWidth: pixelWidth, pixelHeight: pixelHeight, fps: fps)
+            ended = false
+        }
         let display = try await Self.findDisplay(displayID)
         let filter = SCContentFilter(display: display, excludingWindows: [])
         do {
@@ -74,12 +94,62 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             soundCaptured = sound
             return stopWhileStarting
         }
-        if let stopped { onStop?(stopped) }
+        if let stopped { streamStopped(stopped, capturedSound: sound) }
+    }
+
+    /// The running stream stopped by itself. When macOS names the sound as the reason
+    /// (`SoundCaptureRule.afterStop`), the picture is started again alone and the session goes
+    /// on. Any other stop, and a picture that does not start again, is the session's to hear.
+    private func streamStopped(_ error: Error, capturedSound: Bool) {
+        let reason = error as NSError
+        guard SoundCaptureRule.afterStop(domain: reason.domain, code: reason.code, capturedSound: capturedSound) == .pictureAlone else {
+            onStop?(error)
+            return
+        }
+        log.error("capture stopped over its sound, starting the picture alone: \(error, privacy: .public)")
+        Task { [self] in
+            do {
+                try await startAgainWithoutSound()
+            } catch {
+                log.error("the picture didn't start again: \(error, privacy: .public)")
+                onStop?(error)
+            }
+        }
+    }
+
+    private func startAgainWithoutSound() async throws {
+        let request: Request? = lock.withLock {
+            stream = nil
+            soundCaptured = false
+            return ended ? nil : self.request
+        }
+        guard let request else { return }
+        let display = try await Self.findDisplay(request.displayID)
+        try await start(SCContentFilter(display: display, excludingWindows: []), request.pixelWidth, request.pixelHeight,
+                        request.fps, sound: false)
+        // `stop()` may have been called, or the display's mode changed, while it started.
+        let (unwanted, latest): (SCStream?, Request?) = lock.withLock {
+            guard ended else { return (nil, self.request) }
+            defer { stream = nil }
+            return (stream, nil)
+        }
+        if let unwanted {
+            try? await unwanted.stopCapture()
+            return
+        }
+        guard let latest else { return }
+        onSoundLost?()
+        if latest != request {
+            try? await update(displayID: latest.displayID, pixelWidth: latest.pixelWidth, pixelHeight: latest.pixelHeight, fps: latest.fps)
+        }
     }
 
     /// Follows a display mode change without restarting the stream.
     func update(displayID: CGDirectDisplayID, pixelWidth: Int, pixelHeight: Int, fps: Int) async throws {
-        let (stream, sound) = lock.withLock { (self.stream, soundCaptured) }
+        let (stream, sound) = lock.withLock {
+            request = Request(displayID: displayID, pixelWidth: pixelWidth, pixelHeight: pixelHeight, fps: fps)
+            return (self.stream, soundCaptured)
+        }
         guard let stream else { return }
         try await stream.updateConfiguration(Self.configuration(pixelWidth, pixelHeight, fps, sound: sound))
         let display = try await Self.findDisplay(displayID)
@@ -88,6 +158,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stop() async {
         let stream: SCStream? = lock.withLock {
+            ended = true
             defer { self.stream = nil }
             return self.stream
         }
@@ -110,15 +181,15 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        // Only the running stream's stop ends the session. One from a stream that is still
-        // starting is kept until its start returns; one from a stream that failed to start, or
-        // that `stop()` let go of, is nobody's.
-        let isRunning = lock.withLock {
-            if stream === self.stream { return true }
+        // Only the running stream's stop counts. One from a stream that is still starting is
+        // kept until its start returns; one from a stream that failed to start, or that
+        // `stop()` let go of, is nobody's.
+        let capturedSound: Bool? = lock.withLock {
+            if stream === self.stream { return soundCaptured }
             if stream === starting { stopWhileStarting = error }
-            return false
+            return nil
         }
-        if isRunning { onStop?(error) }
+        if let capturedSound { streamStopped(error, capturedSound: capturedSound) }
     }
 
     private static func configuration(_ pixelWidth: Int, _ pixelHeight: Int, _ fps: Int, sound: Bool) -> SCStreamConfiguration {

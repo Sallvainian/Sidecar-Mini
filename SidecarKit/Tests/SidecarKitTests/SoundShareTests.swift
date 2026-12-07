@@ -1,5 +1,8 @@
 import XCTest
 @testable import SidecarKit
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+#endif
 
 /// The Mac's decisions about its sound: the Share sound setting, whether a stretch of sound is
 /// sent, and what happens when the Mac cannot capture its sound. The Mac app's own code that
@@ -117,6 +120,39 @@ final class SoundShareTests: XCTestCase {
     func testARefusedPermissionIsNotTriedAgain() {
         XCTAssertEqual(SoundCaptureRule.afterFailedStart(permissionRefused: true), .fail)
     }
+
+    /// E03-REQ-10, a capture that was running: macOS may report that it cannot capture sound
+    /// by stopping the capture instead of refusing to start it. The picture goes on alone, and
+    /// the status line is the one a failed start gives.
+    func testAStopMacOSBlamesOnTheSoundGoesOnWithThePictureAlone() {
+        let domain = SoundCaptureRule.captureErrorDomain
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: domain, code: -3818, capturedSound: true), .pictureAlone)
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: domain, code: -3819, capturedSound: true), .pictureAlone)
+    }
+
+    /// Any other stop ends the session, as before the Mac shared its sound: other codes of
+    /// ScreenCaptureKit (the user stopped it, the display went away, the system stopped it, the
+    /// microphone's code, which this app never asks for), the same numbers from another
+    /// source, and a stop of a capture that had no sound, which cannot be started with less.
+    func testAnyOtherStopEndsTheSession() {
+        let domain = SoundCaptureRule.captureErrorDomain
+        for code in [-3801, -3802, -3805, -3811, -3815, -3817, -3820, -3821, 0, 3818] {
+            XCTAssertEqual(SoundCaptureRule.afterStop(domain: domain, code: code, capturedSound: true), .endSession, "code \(code)")
+        }
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: "NSCocoaErrorDomain", code: -3818, capturedSound: true), .endSession)
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: "", code: -3819, capturedSound: true), .endSession)
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: domain, code: -3818, capturedSound: false), .endSession)
+        XCTAssertEqual(SoundCaptureRule.afterStop(domain: domain, code: -3819, capturedSound: false), .endSession)
+    }
+
+    #if canImport(ScreenCaptureKit)
+    /// The domain and codes written out in SidecarKit are ScreenCaptureKit's own.
+    func testTheSoundStopCodesAreScreenCaptureKitsOwn() {
+        XCTAssertEqual(SoundCaptureRule.captureErrorDomain, SCStreamErrorDomain)
+        XCTAssertEqual(SoundCaptureRule.soundStopCodes, [SCStreamError.Code.failedToStartAudioCapture.rawValue,
+                                                         SCStreamError.Code.failedToStopAudioCapture.rawValue])
+    }
+    #endif
 
     // MARK: - Samples
 

@@ -72,6 +72,9 @@ final class Pipeline {
         capture.onSound = { [weak self] sampleBuffer in
             self?.send(sound: sampleBuffer)
         }
+        capture.onSoundLost = { [weak self] in
+            self?.soundCaptureDidFail()
+        }
         try await capture.start(displayID: displayID, pixelWidth: pixelWidth, pixelHeight: pixelHeight, fps: fps)
         if !capture.capturesSound { soundCaptureDidFail() }
     }
