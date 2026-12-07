@@ -2620,6 +2620,9 @@ final class SimulatorCheckUITests: XCTestCase {
     // The stand-in Mac sends no picture, so none of these looks at the magnified picture
     // itself. What they read is where a tap on the picture arrives at the Mac, which only
     // the zoom level and the part in view decide, and which of the two zoom buttons is "off".
+    // The two tests of following the pointer also read the part in view from the app itself,
+    // which publishes it, in simulator builds only, as the picture's accessibility value
+    // (`ZoomReading`).
 
     /// E05-REQ-01 to -08, -17, -18, with Laptop layout "On" (layout A). At 1x zoom out is off
     /// and zoom in is not. Four taps on zoom in and four on zoom out go through 1.5x, 2x, 3x
@@ -2908,6 +2911,145 @@ final class SimulatorCheckUITests: XCTestCase {
         checkACornerTap(lands: 0, at: PictureZoom(), "after connecting again")
         if deckIsBack { checkTheZoomButtons(at: PictureZoom(), "after connecting again") }
         XCTAssertFalse(mac.sessionClosed, "the new session ended")
+    }
+
+    /// E05-REQ-13, -15, -16, -18, with Laptop layout "On" (layout A). The stand-in Mac reports
+    /// where its pointer is in the picture (message code 19), as the Mac app does, and the
+    /// app's own reading says which part of the picture shows.
+    ///
+    /// Before any position the reading has no pointer, and three taps on zoom in show the
+    /// middle third, as before there was any following. Then each position the Mac reports is
+    /// in the reading within a second, and the part that shows is the one `PictureZoom.follow`
+    /// works out: it moves when the pointer is outside it and only then. Nine positions step
+    /// from the picture's top-left corner to its bottom-right; after each the pointer is in
+    /// the part that shows, which is inside the picture. Three positions inside that part
+    /// leave it still, and so do four that are off the picture. Last, a tap in the picture's
+    /// corner still arrives at the point under the finger.
+    ///
+    /// It needs no AXe: the taps are the test's own.
+    func testZoomFollowsThePointerTheMacReports() throws {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(element("deck-zoom").waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        // The deck took half the screen, so the phone tells the Mac the picture's new size.
+        // That is let through first: from here on every message is one of this test's.
+        _ = waitUntil(3) { self.mac.screens.count >= 2 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        mac.clear()
+
+        // Before the Mac reported any position: no pointer, the whole picture.
+        let atFirst = try zoomReading()
+        XCTAssertNil(atFirst.pointer, "the app reports a pointer position the Mac never sent: \(atFirst.line)")
+        checkTheView(atFirst, is: PictureZoom(), "at 1x, before any position")
+
+        // E05-REQ-14: with no position, three steps in keep the middle: 0.3333 to 0.6667.
+        var picture = stepIn(3)
+        let centred = try waitForTheView(of: picture, "at 3x, before any position")
+        XCTAssertNil(centred.pointer, "the app reports a pointer position the Mac never sent: \(centred.line)")
+        XCTAssertEqual(centred.view.minX, 0.3333, accuracy: 0.0001, "the view's left edge at 3x, before any position")
+        XCTAssertEqual(centred.view.maxX, 0.6667, accuracy: 0.0001, "the view's right edge at 3x, before any position")
+        XCTAssertEqual(centred.view.minY, 0.3333, accuracy: 0.0001, "the view's top edge at 3x, before any position")
+        XCTAssertEqual(centred.view.maxY, 0.6667, accuracy: 0.0001, "the view's bottom edge at 3x, before any position")
+        checkACornerTap(lands: 0.333, at: picture, "at 3x, before any position")
+
+        // E05-REQ-13, -15: a pointer left of and above the part that shows, then one right of
+        // and below it. Each is reported within a second, and the view moves after it.
+        try reportPointer(0.25, 0.25, following: &picture, "at 3x, the first position")
+        XCTAssertEqual(picture.visible.minX, 0.2083, accuracy: 0.0001, "the test's own view after a pointer at 0.25, 0.25")
+        try reportPointer(0.75, 0.75, following: &picture, "at 3x, the second position")
+        XCTAssertEqual(picture.visible.maxX, 0.7917, accuracy: 0.0001, "the test's own view after a pointer at 0.75, 0.75")
+
+        // E05-REQ-18: nine positions from the top-left corner to the bottom-right.
+        for index in 0...8 {
+            let share = Float(index) * 0.125
+            try reportPointer(share, share, following: &picture, "at 3x, on the way from corner to corner")
+        }
+        XCTAssertEqual(picture.visible.minX, 0.6667, accuracy: 0.0001, "the test's own view with the pointer in the bottom-right corner")
+
+        // E05-REQ-15: positions inside the part that shows leave it where it is.
+        let settled = picture
+        for (x, y): (Float, Float) in [(0.7, 0.7), (0.8, 0.95), (1, 1)] {
+            try reportPointer(x, y, following: &picture, "at 3x, a pointer inside the view")
+            XCTAssertEqual(picture, settled, "the test's own view moved for a pointer at \(x), \(y), inside it")
+        }
+
+        // E05-REQ-16: positions off the picture are reported, and the view stays where it is.
+        for (x, y): (Float, Float) in [(-0.1, 0.5), (1.1, 0.5), (0.5, -0.2), (0.5, 1.3)] {
+            try reportPointer(x, y, following: &picture, "at 3x, a pointer off the picture")
+            XCTAssertEqual(picture, settled, "the test's own view moved for a pointer at \(x), \(y), off the picture")
+        }
+
+        // E05-REQ-08: touches still land under the finger, in the view that followed.
+        checkACornerTap(lands: 0.667, at: picture, "at 3x, after following the pointer to the bottom-right corner")
+        // A position told the Mac nothing: it got the two taps on the picture and no more.
+        XCTAssertTrue(mac.screens.isEmpty, "the phone told the Mac a screen size while following: \(mac.screens)")
+        XCTAssertTrue(mac.messages.allSatisfy { if case .pointer = $0 { return true } else { return false } },
+                      "following the pointer sent the Mac more than the taps on the picture: \(mac.messages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E05-REQ-14, -16, -18, with Laptop layout "On" (layout A). With the stand-in Mac's
+    /// pointer reported at the picture's right edge, half-way down, three taps on zoom in and
+    /// three on zoom out each leave the pointer in the part that shows, which is the one
+    /// `PictureZoom.step` works out: 0.6667 to 1 across at 3x. Then, with the pointer reported
+    /// off the picture, a tap on zoom in keeps the middle: 0.1667 to 0.8333 both ways. The
+    /// Mac is sent nothing by any of it.
+    ///
+    /// It needs no AXe: the taps are the test's own.
+    func testZoomStepsKeepTheReportedPointerInView() throws {
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(element("deck-zoom").waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        _ = waitUntil(3) { self.mac.screens.count >= 2 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        mac.clear()
+
+        // At 1x the whole picture shows, wherever the pointer is.
+        var picture = PictureZoom()
+        let atTheEdge = PointerPosition(x: 1, y: 0.5)
+        try reportPointer(atTheEdge.x, atTheEdge.y, following: &picture, "at 1x")
+        XCTAssertEqual(picture, PictureZoom())
+
+        // E05-REQ-14: each step in shows the pointer.
+        let lefts: [CGFloat] = [0.3333, 0.5, 0.6667]
+        for left in lefts {
+            tapZoom(.zoomIn)
+            picture.step(.zoomIn, pointer: atTheEdge)
+            let reading = try waitForTheView(of: picture, "at \(picture.level)x on the way in, with the pointer at the right edge")
+            checkThePointer(of: reading, isAt: atTheEdge, "at \(picture.level)x on the way in")
+            XCTAssertEqual(reading.view.minX, left, accuracy: 0.0001, "the view's left edge at \(picture.level)x")
+            XCTAssertEqual(reading.view.maxX, 1, accuracy: 0.0001, "the view's right edge at \(picture.level)x")
+            XCTAssertEqual(reading.view.midY, 0.5, accuracy: 0.0001, "the view's middle, down, at \(picture.level)x")
+        }
+        XCTAssertEqual(picture.level, 3)
+
+        // And each step out, back to the whole picture.
+        for _ in 0..<3 {
+            tapZoom(.zoomOut)
+            picture.step(.zoomOut, pointer: atTheEdge)
+            let reading = try waitForTheView(of: picture, "at \(picture.level)x on the way out, with the pointer at the right edge")
+            checkThePointer(of: reading, isAt: atTheEdge, "at \(picture.level)x on the way out")
+        }
+        XCTAssertEqual(picture, PictureZoom())
+        checkTheZoomButtons(at: picture, "after three steps in and three out")
+
+        // E05-REQ-16: with the pointer off the picture, a step keeps the middle.
+        let away = PointerPosition(x: 1.2, y: 0.5)
+        try reportPointer(away.x, away.y, following: &picture, "at 1x, a pointer off the picture")
+        tapZoom(.zoomIn)
+        picture.step(.zoomIn, pointer: away)
+        let reading = try waitForTheView(of: picture, "at 1.5x, with the pointer off the picture")
+        for edge in [reading.view.minX, reading.view.minY] {
+            XCTAssertEqual(edge, 0.1667, accuracy: 0.0001, "the view's left or top edge at 1.5x, with the pointer off the picture")
+        }
+        for edge in [reading.view.maxX, reading.view.maxY] {
+            XCTAssertEqual(edge, 0.8333, accuracy: 0.0001, "the view's right or bottom edge at 1.5x, with the pointer off the picture")
+        }
+
+        // E05-REQ-06: the steps and the positions sent the Mac nothing.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(mac.messages.isEmpty, "zoom steps with a pointer reported sent the Mac \(mac.messages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
     // MARK: - Fold
@@ -4552,6 +4694,92 @@ final class SimulatorCheckUITests: XCTestCase {
                           "\(when) the corner tap arrived at \(event.x), \(event.y) of the picture, not at \(expected.x), \(expected.y)",
                           file: file, line: line)
         }
+    }
+
+    /// The line the picture publishes now, read without failing the test: nil while there is
+    /// no picture or its value is no reading.
+    private func zoomReadingNow() -> ZoomReading? {
+        let stream = element("stream")
+        guard stream.exists else { return nil }
+        return ZoomReading(line: stream.value as? String ?? "")
+    }
+
+    /// The phone app's own account of the zoom: the last pointer position the Mac reported and
+    /// the part of the picture that shows. Simulator builds publish it as the picture's
+    /// accessibility value (`StreamUIView` in Phone/StreamView.swift), so reading it takes no
+    /// tap. Fails when the picture publishes none.
+    private func zoomReading(file: StaticString = #filePath, line: UInt = #line) throws -> ZoomReading {
+        let stream = element("stream")
+        XCTAssertTrue(stream.waitForExistence(timeout: 5), "no picture to read the zoom from", file: file, line: line)
+        let text = stream.value as? String ?? ""
+        return try XCTUnwrap(ZoomReading(line: text), "the picture publishes no zoom reading the test can read: \(text.prefix(200))",
+                             file: file, line: line)
+    }
+
+    /// Checks that a reading's view is the one `picture` shows, within 0.0001, and lies
+    /// inside the picture.
+    private func checkTheView(_ reading: ZoomReading, is picture: PictureZoom, _ when: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let found = reading.view, expected = picture.visible
+        let apart = max(abs(found.minX - expected.minX), abs(found.minY - expected.minY),
+                        abs(found.maxX - expected.maxX), abs(found.maxY - expected.maxY))
+        XCTAssertLessThanOrEqual(apart, 0.0001, "\(when) the app shows \(reading.line), not the part \(ZoomReading(pointer: nil, view: expected).line)",
+                                 file: file, line: line)
+        XCTAssertTrue(found.minX >= -0.00001 && found.minY >= -0.00001 && found.maxX <= 1.00001 && found.maxY <= 1.00001,
+                      "\(when) the part that shows reaches outside the picture: \(reading.line)", file: file, line: line)
+    }
+
+    /// Checks that a reading's pointer is `position`, within 0.001, and, when that is in the
+    /// picture, that it is inside the reading's view, edges included.
+    private func checkThePointer(of reading: ZoomReading, isAt position: PointerPosition, _ when: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        guard let found = reading.pointer else {
+            return XCTFail("\(when) the app reports no pointer position: \(reading.line)", file: file, line: line)
+        }
+        XCTAssertEqual(found.x, position.x, accuracy: 0.001, "\(when) the pointer's place across: \(reading.line)", file: file, line: line)
+        XCTAssertEqual(found.y, position.y, accuracy: 0.001, "\(when) the pointer's place down: \(reading.line)", file: file, line: line)
+        guard let place = position.place else { return }
+        let view = reading.view.insetBy(dx: -0.0001, dy: -0.0001)
+        XCTAssertTrue(place.x >= view.minX && place.x <= view.maxX && place.y >= view.minY && place.y <= view.maxY,
+                      "\(when) the pointer at \(position.x), \(position.y) is outside the part that shows: \(reading.line)",
+                      file: file, line: line)
+    }
+
+    /// Waits up to 5 s for the app to show the part of the picture `picture` shows, as after a
+    /// tap on zoom out or zoom in, then checks it. Returns the reading.
+    private func waitForTheView(of picture: PictureZoom, _ when: String,
+                                file: StaticString = #filePath, line: UInt = #line) throws -> ZoomReading {
+        let expected = picture.visible
+        _ = waitUntil(5) {
+            guard let view = self.zoomReadingNow()?.view else { return false }
+            return max(abs(view.minX - expected.minX), abs(view.minY - expected.minY),
+                       abs(view.maxX - expected.maxX), abs(view.maxY - expected.maxY)) <= 0.0001
+        }
+        let reading = try zoomReading(file: file, line: line)
+        checkTheView(reading, is: picture, when, file: file, line: line)
+        return reading
+    }
+
+    /// The stand-in Mac reports its pointer at a place in the picture, as the Mac app does
+    /// (message code 19). The app must report that position, within 0.001, within a second.
+    /// `picture`, the test's own copy of the zoom, follows the same position by the same
+    /// `PictureZoom.follow` the app uses, and the part the app shows must then be that copy's:
+    /// moved when the pointer was outside it, and still otherwise. A pointer that is in the
+    /// picture must be inside the part that shows.
+    private func reportPointer(_ x: Float, _ y: Float, following picture: inout PictureZoom, _ when: String,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
+        let position = PointerPosition(x: x, y: y)
+        let said = "\(when), with the Mac's pointer reported at \(x), \(y),"
+        mac.send(.pointerPosition(position))
+        picture.follow(position)
+        let reported = waitUntil(1) {
+            guard let found = self.zoomReadingNow()?.pointer else { return false }
+            return abs(found.x - x) <= 0.001 && abs(found.y - y) <= 0.001
+        }
+        let reading = try zoomReading(file: file, line: line)
+        XCTAssertTrue(reported, "\(said) the app did not report that position within a second: \(reading.line)", file: file, line: line)
+        checkThePointer(of: reading, isAt: position, said, file: file, line: line)
+        checkTheView(reading, is: picture, said, file: file, line: line)
     }
 
     // MARK: Sound

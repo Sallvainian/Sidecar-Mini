@@ -48,8 +48,10 @@ struct InputDeck: View {
     /// away and ends with the app.
     @Binding var extraKeysOpen: Bool
     /// How far the picture above the deck is magnified. Zoom out and zoom in step it, and each
-    /// is "off" while it has no level left to go to. Kept by the screen that also shows the
-    /// picture, which returns it to 1x when the deck goes away.
+    /// is "off" while it has no level left to go to. A step is told where the Mac last said
+    /// its pointer is (`ClientSession.pointerPosition`), so the part that shows afterwards has
+    /// the pointer in it; with no position reported the step keeps the middle. Kept by the
+    /// screen that also shows the picture, which returns it to 1x when the deck goes away.
     @Binding var zoom: PictureZoom
     /// "trackpad" means the keys are hidden. Kept when the deck goes away and when the app restarts.
     @AppStorage("deckMode") private var mode = DeckMode.keyboard
@@ -73,7 +75,8 @@ struct InputDeck: View {
                                swipeEnabled: swipeEnabled,
                                onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysOpen),
                                extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen, zoomOff: zoomOff,
-                               desktops: desktops, act: act, stepZoom: { zoom.step($0) },
+                               desktops: desktops, act: act,
+                               stepZoom: { zoom.step($0, pointer: session.pointerPosition) },
                                closeZoomPair: { zoomPairOpen = false })
                     .id(layout)
                     .frame(width: geometry.size.width, height: geometry.size.height)
@@ -115,7 +118,7 @@ struct InputDeck: View {
                                            if button == .extraKeys, !extraKeysFit { return }
                                            act(button)
                                        },
-                                       stepZoom: { zoom.step($0) },
+                                       stepZoom: { zoom.step($0, pointer: session.pointerPosition) },
                                        closeZoomPair: { zoomPairOpen = false })
                 .frame(width: row.width, height: row.height)
                 .offset(x: row.minX, y: row.minY)

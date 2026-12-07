@@ -76,9 +76,13 @@ jobs:
     # and zoom in only at 4x, a step sending the stand-in Mac nothing, a tap, a drag and a
     # two-finger tap on the zoomed picture arriving at the point under the finger, the
     # trackpad as fast at 4x as at 1x, and the return to 1x when the deck goes away, on
-    # connecting again and when the stand-in Mac reports another display choice, all read
-    # from where taps arrive, because the stand-in Mac sends no picture: nothing checks how
-    # the magnified picture looks),
+    # connecting again and when the stand-in Mac reports another display choice, and the
+    # zoomed picture following the pointer the stand-in Mac reports (message code 19): each
+    # position reported back by the app, nine positions from corner to corner at 3x with the
+    # pointer in the part that shows after each, positions inside that part and off the
+    # picture leaving it still, and each zoom step showing the pointer; all read from where
+    # taps arrive and, for following, from the part the app itself says it shows, because
+    # the stand-in Mac sends no picture: nothing checks how the magnified picture looks),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
     # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
@@ -93,8 +97,10 @@ jobs:
     # all, and no run with them has been timed yet. The two Displays-sheet tests came after
     # those, and the All Displays test after them, 40 tests in all; these three have never run
     # as they are now. The four zoom tests came after those, 44 tests in all, and have never
-    # run; two of them move the hinge or touch with AXe. The sound tests wait on the clock for
-    # about 160 seconds between them, 85 of those in the background test. They have never run:
+    # run; two of them move the hinge or touch with AXe. The two tests of the zoom following
+    # the pointer came after those, 46 tests in all, and have never run; neither uses AXe.
+    # The sound tests wait on the clock for about 160 seconds between them, 85 of those in
+    # the background test. They have never run:
     # if this runner's simulator has no sound output for the app's player to start on, or
     # reports an output delay of about 150 ms or more, they fail and say so.
     # The limit is about twice that, because a fold the helper has to check or ask AXe for

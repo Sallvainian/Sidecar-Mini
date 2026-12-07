@@ -173,6 +173,19 @@ final class Pipeline {
     /// Whether every Mac screen is being drawn into the phone's picture.
     @MainActor var showsAllDisplays: Bool { allDisplaysLayout != nil }
 
+    /// The part of the Mac the phone's picture stands for, in global screen points: what the
+    /// Mac's pointer is placed in when its position is sent to the phone (code 19). While every
+    /// Mac screen is drawn into the picture it is the area that picture shows, the black
+    /// margins included. Otherwise it is the screen of the display the phone's display copies,
+    /// or the phone's display itself when it copies none: the same choice
+    /// `InputInjector.bringPointerToDisplay` makes. All of it is asked of macOS with public
+    /// calls. UNVERIFIED on a real Mac: no test has a second display or a copy of one.
+    @MainActor var pictureFrame: CGRect {
+        if let allDisplaysLayout { return allDisplaysLayout.shownArea }
+        let mirrored = CGDisplayMirrorsDisplay(displayID)
+        return CGDisplayBounds(mirrored == kCGNullDirectDisplay ? displayID : mirrored)
+    }
+
     /// Where every Mac screen sits in a picture of the phone's size, as macOS arranges the
     /// screens now.
     private func currentLayout() -> AllDisplaysLayout {

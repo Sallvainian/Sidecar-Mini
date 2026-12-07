@@ -474,9 +474,11 @@ private struct StreamScreen: View {
     /// The Displays sheet is open: the deck's Displays button opened it.
     @State private var showsDisplays = false
     /// How far the picture is magnified, and which part of it shows. The deck's zoom out and
-    /// zoom in step it; it goes back to 1x when the deck goes away, when another session takes
-    /// this one's place and when the Mac reports another display choice. A new connection from
-    /// the list of Macs makes a new screen, which starts at 1x.
+    /// zoom in step it, each step putting the Mac's pointer in the part that shows, and the
+    /// stream view moves that part after the pointer when the pointer leaves it. It goes back
+    /// to 1x when the deck goes away, when another session takes this one's place and when the
+    /// Mac reports another display choice. A new connection from the list of Macs makes a new
+    /// screen, which starts at 1x.
     @State private var zoom = PictureZoom()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -516,8 +518,9 @@ private struct StreamScreen: View {
                 VStack(spacing: 0) {
                     // The margin keeps the Mac's corners clear of the screen's rounded corners.
                     // The Mac display is sized to exactly this area, at every zoom level: the
-                    // picture is magnified inside it.
-                    StreamView(session: session, zoom: zoom,
+                    // picture is magnified inside it. The view writes the zoom too: it moves
+                    // the part that shows after the Mac's pointer.
+                    StreamView(session: session, zoom: $zoom,
                                onResize: { model.drawableChanged(points: $0, scale: $1) },
                                onThreeFingerTap: { withAnimation { model.showsControls.toggle() } })
                         .padding(.top, margin)
