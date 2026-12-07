@@ -277,3 +277,27 @@ source_spec: `tickets/epic-dictation/tickets/story-dictation-history-resend-dele
 severity: medium
 reason: Before this change it did not matter when the finger left Microphone. Now it must leave within 0.5 s (DeckButton.holdDuration). The layout A test presses for 0.2 s and then drags slowly; the layout C test swipes 100 pt with AXe, leaving the 44 pt icon about 0.22 s after touching. Not decidable here: the simulator check runs only on GitHub. One run of the SimulatorCheck scheme there settles it: testDictationMicrophoneIsOffUntilTheFirstPictureAndStopsWhenTheDeckGoes and the layout C test that slides off Microphone pass, or fail with the history sheet open. (declared severity: medium (unverified))
 status: open
+
+### DW-36: Paste and Type can hand the Mac up to 1 MB of text, which it types in one unpaced run of about 105,000 key events on its main thread.
+origin: spec-deferred 1d56f76bb8a5
+location: Host/InputInjector.swift:134
+source_spec: `tickets/epic-more-menu/tickets/story-copy-paste-and-type-between-phone-and-mac-plan.md`
+severity: medium
+reason: Host/InputInjector.swift `type` posts each piece of at most 20 UTF-16 units as a key-down and key-up in one loop with no pause; this change did not touch it, but Paste and Type now feed it text up to TextLimit.bytes (1,048,576). Unverified whether a real Mac drops characters or the Mac app stops answering for a while. What would settle it: paste about 1 MB of plain text from the real iPhone into a text editor on the real Mac and compare. (declared severity: medium (unverified))
+status: open
+
+### DW-37: The Mac answers a Copy on the first look that sees its clipboard changed, so a clipboard written in two steps could be read half-written, including a password whose "secret" marker is added in a
+origin: spec-deferred 9728fddecd1c
+location: SidecarKit/Sources/SidecarKit/TextTransfer.swift:74
+source_spec: `tickets/epic-more-menu/tickets/story-copy-paste-and-type-between-phone-and-mac-plan.md`
+severity: high
+reason: MacCopy.look in SidecarKit/Sources/SidecarKit/TextTransfer.swift answers at once when the change count differs, and HostController looks every 50 ms. NSPasteboard counts a change at clearContents, before any data is written, so a look that lands between an app's writes sees no marker (and may read the text) or no text ("nothing selected"). Unverified whether any real password manager writes the text before the marker, and the window is a few microseconds in every 50 ms. What would settle it: watch the general pasteboard's types on a real Mac while 1Password, Apple Passwords and Bitwarden copy a password. A fix that waits one more look changes the plan's matrix wording "nothingSelected at once" (E08-REQ-10), so it needs a plan change, not a patch. (declared severity: high (unverified))
+status: open
+
+### DW-38: The simulator test of the status bubble's replacement counts a go only inside narrow time windows and may fail on a slow GitHub machine with the app correct.
+origin: spec-deferred 3fe262c8948d
+location: PhoneSimTests/SimulatorCheckUITests.swift:5929
+source_spec: `tickets/epic-more-menu/tickets/story-copy-paste-and-type-between-phone-and-mac-plan.md`
+severity: medium
+reason: testMoreStatusBubbleIsReplacedByANewMessageAndGoesAfterItsTimeOrOnATap in PhoneSimTests/SimulatorCheckUITests.swift counts a go only when the second answer lands 0.5 to 2.3 s after the first and the look is over within 2.4 s, with three goes; each tapCopy is two taps and a wait. The test has never run. What would settle it: read this test's result and its SIMCHECK lines in the first GitHub simulator run of this change. (declared severity: medium (unverified))
+status: open

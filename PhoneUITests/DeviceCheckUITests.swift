@@ -17,8 +17,9 @@ final class DeviceCheckUITests: XCTestCase {
 
     /// The Mac's name as the phone's list shows it; `run.py` passes it in.
     private var macName: String { ProcessInfo.processInfo.environment["MAC_NAME"] ?? "" }
-    /// The floating … button on the picture. It shows only while no deck does.
-    private var showControls: XCUIElement { app.buttons["Show controls"] }
+    /// The floating … button on the picture, which opens the More panel. It shows only while
+    /// no deck does.
+    private var showControls: XCUIElement { element("picture-more") }
     /// The deck's More button, which replaces the floating … while the deck shows.
     private var deckMore: XCUIElement { element("deck-more") }
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
@@ -132,7 +133,7 @@ final class DeviceCheckUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Layout"].waitForExistence(timeout: 5), "More did not open its panel")
         XCTAssertTrue(app.buttons["layout-a"].isSelected, "layout A is not marked as the current layout")
         keepScreenshot("more-panel")
-        app.buttons["Connection and screen"].tap()
+        scrollTheMorePanelToItsEnd().tap()
         XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["On"].isSelected, "the controls do not show Laptop layout On")
         keepScreenshot("controls-from-more")
@@ -252,9 +253,9 @@ final class DeviceCheckUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// A picture is streaming when the floating … button shows, or, with the deck up, when the
-    /// deck's More button shows and the controls panel (which covers a session that is not
-    /// streaming) does not.
+    /// A picture is streaming when the floating … button (`picture-more`) shows, or, with the
+    /// deck up, when the deck's More button shows and the controls panel (which covers a
+    /// session that is not streaming) does not.
     private var isStreaming: Bool {
         showControls.exists || (deckMore.exists && !app.buttons["Disconnect"].exists)
     }
@@ -274,18 +275,47 @@ final class DeviceCheckUITests: XCTestCase {
         XCTAssertTrue(deckMore.exists, "the laptop deck is not showing (Laptop layout should be On from the typing phase)")
     }
 
-    /// Opens today's controls panel: with the floating … button, or, while the deck shows,
-    /// through More and "Connection and screen".
+    /// Opens today's controls panel through the More panel's last row, "Connection and
+    /// screen" (`more-connection`): the panel is opened with the deck's More button while the
+    /// deck shows, where the row is reached by scrolling, and with the floating … button
+    /// (`picture-more`) otherwise, where the panel floats over the picture and shows the row.
     private func openControls() {
         if deckMore.exists {
             deckMore.tap()
-            let row = app.buttons["Connection and screen"]
-            XCTAssertTrue(row.waitForExistence(timeout: 5), "More did not open its panel")
-            row.tap()
+            scrollTheMorePanelToItsEnd().tap()
         } else {
             showControls.tap()
+            let row = element("more-connection")
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the floating … button did not open the More panel")
+            row.tap()
         }
         XCTAssertTrue(app.buttons["Disconnect"].waitForExistence(timeout: 5), "the controls did not open")
+    }
+
+    /// Scrolls the deck's More panel, which must be open, to its end, and returns its last
+    /// row, "Connection and screen", once the whole row shows: the panel opens at its top,
+    /// where that row is below the deck's bottom edge. One finger is pushed up the panel's
+    /// left edge, in the 20 pt the panel keeps free of controls, slowly and held at the end
+    /// so the list does not run on. Up to three pushes.
+    private func scrollTheMorePanelToItsEnd() -> XCUIElement {
+        let panel = element("more-panel"), row = element("more-connection")
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "More did not open its panel")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the More panel has no Connection and screen row")
+        // Let the panel's 0.25 s rise finish before a finger lands on it.
+        usleep(500_000)
+        // The panel ends where the screen's own room does, whatever its element reports; its
+        // header is 48 pt high.
+        var bottom: CGFloat { min(panel.frame.maxY, app.windows.firstMatch.frame.maxY) }
+        var shows: Bool { row.frame.maxY <= bottom + 1 && row.frame.minY >= panel.frame.minY + 47 }
+        for _ in 0..<3 where !shows {
+            let corner = panel.coordinate(withNormalizedOffset: .zero)
+            let from = corner.withOffset(CGVector(dx: 10, dy: bottom - panel.frame.minY - 24))
+            from.press(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: 10, dy: 60)),
+                       withVelocity: .slow, thenHoldForDuration: 0.5)
+            usleep(500_000)
+        }
+        XCTAssertTrue(shows, "the More panel did not scroll to its end: Connection and screen is at \(row.frame), the panel at \(panel.frame)")
+        return row
     }
 
     private func disconnect() {

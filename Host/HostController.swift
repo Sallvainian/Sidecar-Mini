@@ -100,6 +100,9 @@ final class HostController: ObservableObject {
     private var appRule = AppListSendRule()
     /// Sends the launcher's waiting icons one at a time; nil while none waits.
     private var iconTask: Task<Void, Never>?
+    /// Watches the clipboard after the ⌘C pressed for the phone's Copy; nil while no Copy
+    /// waits for its answer.
+    private var copyTask: Task<Void, Never>?
     /// The Share sound switch: whether the Mac's sound goes to the phone. On until the user
     /// turns it off, and kept between launches. The Mac's own speakers play either way.
     @Published private(set) var shareSound = ShareSoundSetting(store: UserDefaults.standard).isOn
@@ -529,6 +532,8 @@ final class HostController: ObservableObject {
         pointerRule = PointerPositionSendRule()
         // Nor any app list or icon.
         resetLauncher()
+        // A Copy the old client waited for is not the new one's.
+        dropCopy()
         // Presses the old client asked for are not the new one's.
         dropDesktopPresses()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
@@ -607,6 +612,8 @@ final class HostController: ObservableObject {
         case .message(.dictatedText(let dictated)):
             // What the phone's dictation heard: typed where the text cursor is, as it is written.
             pipeline?.injector.type(dictated.text)
+        case .message(.copyRequest):
+            copySelectedText()
         case .message:
             break
         case .closed(let error):
@@ -755,6 +762,61 @@ final class HostController: ObservableObject {
               let pointer = CGEvent(source: nil)?.location else { return }
         if let position = pointerRule.check(PointerMath.position(of: pointer, in: pipeline.pictureFrame)) {
             client.send(.pointerPosition(position))
+        }
+    }
+
+    // MARK: - Copy
+
+    /// A new phone, or none, or a newer Copy: the clipboard is no longer watched for the old
+    /// one, which gets no answer.
+    private func dropCopy() {
+        copyTask?.cancel()
+        copyTask = nil
+    }
+
+    /// The phone's More menu asked for the text selected on this Mac. The Mac presses ⌘C
+    /// (`MacCopy.keys`) as the phone's keys are pressed, then looks at its clipboard every
+    /// 50 ms on the main thread until `MacCopy` gives the answer: the copied text, or no text
+    /// and the reason, which is "nothing selected" once 1.5 s pass with no change. The
+    /// clipboard's text is read only when `MacCopy` asks for it, which it never does for text
+    /// a password manager marked as a secret. Only the phone that asked is answered, once; a
+    /// newer request takes this one's place. With no display for the phone no key is pressed
+    /// and the answer is "nothing selected". Without the Accessibility permission the keys do
+    /// nothing, so the clipboard does not change and the answer is the same, after 1.5 s.
+    /// UNVERIFIED on a real Mac: `MacCopy` is tested on a stand-in clipboard, and nothing has
+    /// pressed ⌘C in a real app, read the real clipboard or met a real password manager.
+    private func copySelectedText() {
+        guard let client else { return }
+        dropCopy()
+        func answer(_ reply: ClipboardText) {
+            // Only the phone that asked is answered.
+            guard client === self.client else { return }
+            client.send(.clipboardText(reply))
+        }
+        guard let pipeline, pipeline.client === client else {
+            answer(MacCopy.noAnswerPossible)
+            return
+        }
+        let asked = MacCopy(changeCount: NSPasteboard.general.changeCount, at: ProcessInfo.processInfo.systemUptime)
+        MacCopy.keys.forEach { pipeline.injector.handle($0) }
+        copyTask = Task { @MainActor in
+            var copy = asked
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(Int(MacCopy.lookEvery * 1000)))
+                guard !Task.isCancelled else { return }
+                let board = NSPasteboard.general
+                let reply = copy.look(changeCount: board.changeCount,
+                                      types: { board.types?.map(\.rawValue) ?? [] },
+                                      text: { board.string(forType: .string) },
+                                      at: ProcessInfo.processInfo.systemUptime)
+                if let reply {
+                    // The text itself is never logged.
+                    let what = reply.text == nil ? reply.reason ?? "no text" : "text"
+                    log.notice("copy: answered with \(what, privacy: .public)")
+                    answer(reply)
+                    return
+                }
+            }
         }
     }
 
@@ -964,6 +1026,8 @@ final class HostController: ObservableObject {
         pointerTimer = nil
         // And the phone that was sent an app list.
         resetLauncher()
+        // And the phone that waited for a Copy.
+        dropCopy()
         detail = nil
         arranger.movableID = nil
         // The phone can no longer send a release for a button it was holding.

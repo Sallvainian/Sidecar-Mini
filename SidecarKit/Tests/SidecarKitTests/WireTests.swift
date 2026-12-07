@@ -193,7 +193,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the sound messages")
     }
 
-    /// INV-1 and INV-2: adding codes 11 to 25 left codes 1 to 10 as they were, each message
+    /// INV-1 and INV-2: adding codes 11 to 27 left codes 1 to 10 as they were, each message
     /// still encodes under its own code, the next code is still unknown, and the format
     /// version is still 1: both apps skip a code they do not know, so no version raise is
     /// needed.
@@ -204,7 +204,7 @@ final class WireTests: XCTestCase {
             (.desktopRequest, 12), (.sound, 13), (.displayChoice, 14), (.displayChoiceRequest, 15),
             (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18), (.pointerPosition, 19),
             (.appListRequest, 20), (.appList, 21), (.appIcon, 22), (.appOpenRequest, 23), (.appOpenResult, 24),
-            (.dictatedText, 25),
+            (.dictatedText, 25), (.copyRequest, 26), (.clipboardText, 27),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -230,12 +230,14 @@ final class WireTests: XCTestCase {
             (.appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app")), .appOpenRequest),
             (.appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: true)), .appOpenResult),
             (.dictatedText(DictatedText(text: "Hello there.")), .dictatedText),
+            (.copyRequest, .copyRequest),
+            (.clipboardText(ClipboardText(text: "Bring the quarterly numbers")), .clipboardText),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 26, payload: Data(#"{"id":1}"#.utf8)), "code 26 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 28, payload: Data(#"{"id":1}"#.utf8)), "code 28 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }
@@ -1054,6 +1056,165 @@ final class WireTests: XCTestCase {
         }
     }
 
+    // MARK: - The More menu's Copy, codes 26 and 27, and the text Paste and Type send in code 25
+
+    /// The text the More menu's tests send: two lines and an emoji.
+    private static let twoLines = "line one\nline two 🙂"
+
+    /// INV-1, E08-REQ-22: the Copy request is a new message, code 26, the next free number,
+    /// with nothing in it, and the Mac's answer is code 27 with the payload `{"text":"…"}`
+    /// when it has text and `{"reason":"…"}` when it has none, the reason being one of three
+    /// words. Each comes back through the framing as it went in, and so does the text message,
+    /// code 25, that Paste and Type send, with two lines and an emoji in it, letter for letter.
+    func testTheCopyRequestIsCode26AndItsAnswerCode27AndBothRoundTrip() throws {
+        XCTAssertEqual(MessageType.copyRequest.rawValue, 26)
+        XCTAssertEqual(MessageType.clipboardText.rawValue, 27)
+        XCTAssertEqual(Array(Message.copyRequest.framed()), [0, 0, 0, 1, 26], "the request is empty")
+        XCTAssertEqual(try Message.decode(type: 26, payload: Data()), .copyRequest)
+        // Bytes a later version puts in the request are not read.
+        XCTAssertEqual(try Message.decode(type: 26, payload: Data(#"{"format":"rich"}"#.utf8)), .copyRequest)
+        try roundTrip(.copyRequest)
+
+        XCTAssertEqual(ClipboardText.Reason.allCases.map(\.rawValue), ["nothingSelected", "secret", "tooLarge"])
+        let texts = ["Bring the quarterly numbers", Self.twoLines, "Ça va? Ünïcödé, 東京.", "one\r\ntwo\ttab",
+                     #"a "quoted" \ back / slash"#, "😀 👨‍👩‍👧‍👦 🇫🇷"]
+        for text in texts {
+            let message = Message.clipboardText(ClipboardText(text: text))
+            XCTAssertEqual(message.encoded().0, .clipboardText)
+            try roundTrip(message)
+            guard case .clipboardText(let read)? = try Message.decode(type: 27, payload: message.encoded().1) else {
+                return XCTFail("code 27 did not decode to clipboard text")
+            }
+            XCTAssertEqual(Array((read.text ?? "").utf8), Array(text.utf8), text)
+            XCTAssertNil(read.reason, text)
+            // The payload holds the text and nothing else.
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: message.encoded().1) as? [String: Any])
+            XCTAssertEqual(sent["text"] as? String, text)
+            XCTAssertEqual(sent.count, 1, text)
+        }
+        XCTAssertEqual(try Message.decode(type: 27, payload: Data(#"{"text":"Bring the quarterly numbers"}"#.utf8)),
+                       .clipboardText(ClipboardText(text: "Bring the quarterly numbers")))
+
+        for reason in ClipboardText.Reason.allCases {
+            let message = Message.clipboardText(ClipboardText(reason: reason))
+            try roundTrip(message)
+            // With one field the payload's bytes are fixed: {"reason":"secret"}.
+            let words = #"{"reason":""# + reason.rawValue + #""}"#
+            XCTAssertEqual(String(decoding: message.encoded().1, as: UTF8.self), words)
+            XCTAssertEqual(try Message.decode(type: 27, payload: Data(words.utf8)), message)
+            guard case .clipboardText(let read)? = try Message.decode(type: 27, payload: Data(words.utf8)) else {
+                return XCTFail("code 27 did not decode to clipboard text")
+            }
+            XCTAssertNil(read.text, words)
+            XCTAssertEqual(read.reason, reason.rawValue)
+        }
+
+        // What Paste and Type send: code 25, as dictation does, with the same letters back.
+        let typed = Message.dictatedText(DictatedText(text: Self.twoLines))
+        XCTAssertEqual(typed.encoded().0.rawValue, 25)
+        try roundTrip(typed)
+        guard case .dictatedText(let read)? = try Message.decode(type: 25, payload: typed.encoded().1) else {
+            return XCTFail("code 25 did not decode to text")
+        }
+        XCTAssertEqual(Array(read.text.utf8), Array(Self.twoLines.utf8))
+
+        XCTAssertNil(try Message.decode(type: 28, payload: Data()), "code 28 is not a message yet")
+        XCTAssertEqual(Wire.protocolVersion, 1)
+    }
+
+    /// INV-1: an answer that is not what code 27 promises throws, which ends the session as a
+    /// bad hello does; fields this build does not know are skipped, and a reason it does not
+    /// know is kept as it came, for `PhoneCopy` to read as nothing selected.
+    func testABadClipboardTextThrowsAndUnknownFieldsAreSkipped() throws {
+        for text in ["", "text", #"{"text":7}"#, #"{"text":["hi"]}"#, #"{"reason":7}"#, #"{"text":"cut"#, #"["hi"]"#, "7"] {
+            XCTAssertThrowsError(try Message.decode(type: 27, payload: Data(text.utf8)), text)
+        }
+        // Bytes that are not UTF-8.
+        XCTAssertThrowsError(try Message.decode(type: 27, payload: Data([0x7B, 0x22, 0x74, 0x65, 0x78, 0x74, 0x22, 0x3A, 0x22, 0xC3, 0x28, 0x22, 0x7D])))
+
+        XCTAssertEqual(try Message.decode(type: 27, payload: Data(#"{"text":"hi","format":"plain","count":2}"#.utf8)),
+                       .clipboardText(ClipboardText(text: "hi")))
+        XCTAssertEqual(try Message.decode(type: 27, payload: Data(#"{"reason":"secret","source":"1Password"}"#.utf8)),
+                       .clipboardText(ClipboardText(reason: .secret)))
+        XCTAssertEqual(try Message.decode(type: 27, payload: Data(#"{"reason":"picture"}"#.utf8)),
+                       .clipboardText(ClipboardText(text: nil, reason: "picture")))
+        // Neither field: an answer with no text and no reason.
+        XCTAssertEqual(try Message.decode(type: 27, payload: Data("{}".utf8)), .clipboardText(ClipboardText(text: nil, reason: nil)))
+    }
+
+    /// INV-1, INV-2: a build that knows the codes up to 25 reads a stream that holds Copy
+    /// requests and their answers among keys, a pointer move, dictated text and pictures. It
+    /// does not know codes 26 and 27, so `Message.decode` gives it nil for each and it goes on
+    /// with the next one: every other message comes out, in order, and nothing else does. So
+    /// an older Mac answers a Copy with nothing and nothing else breaks, with no version raise.
+    func testABuildWithoutCopyReadsPastCodes26And27() throws {
+        let copies: [Message] = [
+            .copyRequest,
+            .clipboardText(ClipboardText(text: "Bring the quarterly numbers")),
+            .clipboardText(ClipboardText(reason: .nothingSelected)),
+            .clipboardText(ClipboardText(reason: .secret)),
+            .clipboardText(ClipboardText(reason: .tooLarge)),
+            .clipboardText(ClipboardText(text: String(repeating: "long ", count: 1_000))),
+        ]
+        let others: [Message] = [
+            .key(KeyEvent(keyCode: MacKey.c, isDown: true, modifiers: .command)),
+            .key(KeyEvent(keyCode: MacKey.c, isDown: false, modifiers: .command)),
+            .relativePointer(RelativePointerEvent(kind: .move, dx: 3, dy: -2)),
+            .dictatedText(DictatedText(text: Self.twoLines)),
+            .videoFormat(VideoFormat(sps: Data([0x67, 1, 2, 3]), pps: Data([0x68, 9]))),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data([1, 2, 3]))),
+        ]
+        var stream = Data()
+        for (index, message) in others.enumerated() {
+            stream.append(copies[index].framed())
+            stream.append(message.framed())
+        }
+        // A request and an answer in a row at the end.
+        stream.append(copies[0].framed())
+        stream.append(copies[1].framed())
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 25.
+        var read: [Message] = []
+        var skipped: [UInt8] = []
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 25 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                skipped.append(type)
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, [26, 27, 27, 27, 27, 27, 26, 27])
+        XCTAssertEqual(Wire.protocolVersion, 1)
+    }
+
+    /// E08-REQ-22: the most text Copy, Paste and Type move, 1,048,576 bytes, fits one message
+    /// even when every byte of it is one the JSON writer spells out with six: the frame stays
+    /// under the size both apps refuse, in the text message (code 25) and in the Copy answer
+    /// (code 27), and the text comes back as it went in.
+    func testOneMegabyteOfTheWorstTextFitsOneMessage() throws {
+        // A control character is written as \u0001: six bytes for one.
+        let worst = String(repeating: "\u{01}", count: TextLimit.bytes)
+        XCTAssertEqual(worst.utf8.count, 1_048_576)
+        XCTAssertTrue(TextLimit.allows(worst))
+        for message in [Message.dictatedText(DictatedText(text: worst)), .clipboardText(ClipboardText(text: worst))] {
+            let framed = message.framed()
+            XCTAssertGreaterThan(framed.count, 6 * TextLimit.bytes, "the test's text is not the worst case")
+            XCTAssertLessThan(framed.count - 4, Wire.maxMessageSize, "\(message.encoded().0)")
+            let body = framed.dropFirst(4)
+            let decoded = try Message.decode(type: body[body.startIndex], payload: Data(body.dropFirst()))
+            XCTAssertTrue(decoded == message, "\(message.encoded().0) did not come back as it went in")
+        }
+    }
+
     func testTruncatedPayloadThrows() {
         XCTAssertThrowsError(try Message.decode(type: MessageType.pointer.rawValue, payload: Data([1, 0, 0])))
         XCTAssertThrowsError(try Message.decode(type: MessageType.videoFormat.rawValue, payload: Data([0, 9, 1])))
@@ -1239,6 +1400,63 @@ final class PairingTLSTests: XCTestCase {
         wait(for: [listeningSideClosed], timeout: 5)
         plain.cancel()
         XCTAssertEqual(queue.sync { becameReady }, [])
+    }
+
+    /// E08-REQ-22: the More menu's messages cross a real connection unchanged. Both ways of
+    /// reaching the Mac, Wi-Fi and the tunnel through the USB cable, carry one kind of
+    /// connection, `FramedConnection`; here two of them talk over localhost with the apps' own
+    /// encryption. The phone's side sends the Copy request and a text of two lines with an
+    /// emoji; the Mac's side answers with text and with each of the three reasons. Every
+    /// message arrives equal to what was sent, in order.
+    func testTheCopyAndTextMessagesCrossARealConnectionUnchanged() throws {
+        let key = HostKey(hostID: "mac", hostName: "Mac", secret: Trust.makeSecret())
+        let toMac: [Message] = [.copyRequest, .dictatedText(DictatedText(text: "line one\nline two 🙂")), .copyRequest]
+        let toPhone: [Message] = [.clipboardText(ClipboardText(text: "Bring the quarterly numbers"))]
+            + ClipboardText.Reason.allCases.map { .clipboardText(ClipboardText(reason: $0)) }
+            + [.clipboardText(ClipboardText(text: "line one\nline two 🙂"))]
+
+        var macGot: [Message] = []    // touched only on `queue`
+        var phoneGot: [Message] = []  // touched only on `queue`
+        let macHasAll = expectation(description: "the Mac's side received every message")
+        let phoneHasAll = expectation(description: "the phone's side received every message")
+
+        listener = try NWListener(using: Trust.serverParameters([key]), on: .any)
+        listener.newConnectionHandler = { [unowned self] nw in
+            let connection = FramedConnection(connection: nw, queue: queue)
+            connection.onEvent = { [unowned connection] event in
+                guard case .message(let message) = event else { return }
+                macGot.append(message)
+                guard macGot.count == toMac.count else { return }
+                toPhone.forEach { connection.send($0) }
+                macHasAll.fulfill()
+            }
+            hostSide.append(connection)
+            connection.start()
+        }
+        let listening = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { listening.fulfill() } }
+        listener.start(queue: queue)
+        wait(for: [listening], timeout: 5)
+
+        let phone = FramedConnection(endpoint: .hostPort(host: "127.0.0.1", port: listener.port!),
+                                     parameters: Trust.clientParameters(key), queue: queue)
+        phone.onEvent = { [unowned phone] event in
+            switch event {
+            case .ready:
+                toMac.forEach { phone.send($0) }
+            case .message(let message):
+                phoneGot.append(message)
+                if phoneGot.count == toPhone.count { phoneHasAll.fulfill() }
+            case .closed:
+                break
+            }
+        }
+        phone.start()
+        wait(for: [macHasAll, phoneHasAll], timeout: 10)
+        phone.cancel()
+
+        XCTAssertEqual(queue.sync { macGot }, toMac)
+        XCTAssertEqual(queue.sync { phoneGot }, toPhone)
     }
 
     func testHostWithNoPairingsRefusesEveryone() throws {

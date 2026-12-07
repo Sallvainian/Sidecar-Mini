@@ -64,6 +64,9 @@ public final class ClientSession {
     public var onAppIcon: ((AppIcon) -> Void)?
     /// Called on the main queue with the host's answer to each `send(AppOpenRequest)`.
     public var onAppOpenResult: ((AppOpenResult) -> Void)?
+    /// Called on the main queue with the host's answer to `sendCopyRequest()`: the text the
+    /// Mac copied, or why there is none. A host from before the More menu's Copy sends none.
+    public var onClipboardText: ((ClipboardText) -> Void)?
     /// Called on the session's own queue, not the main queue, with each stretch of the host's
     /// sound as it arrives. This class plays nothing: the iPhone app sets this to play the
     /// sound, and the Mac test viewer leaves it unset, because the Mac already plays it. Set it
@@ -185,6 +188,13 @@ public final class ClientSession {
         connection.send(.dictatedText(text))
     }
 
+    /// Asks the host for the text selected on the Mac, for the More menu's Copy. The host
+    /// copies it and answers once (`onClipboardText`); a host from before this message
+    /// answers with nothing.
+    public func sendCopyRequest() {
+        connection.send(.copyRequest)
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:
@@ -234,6 +244,10 @@ public final class ClientSession {
         case .message(.appOpenResult(let result)):
             DispatchQueue.main.async {
                 self.onAppOpenResult?(result)
+            }
+        case .message(.clipboardText(let text)):
+            DispatchQueue.main.async {
+                self.onClipboardText?(text)
             }
         case .message:
             break

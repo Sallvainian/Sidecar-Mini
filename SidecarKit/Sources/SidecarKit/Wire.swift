@@ -40,6 +40,8 @@ public enum MessageType: UInt8 {
     case appOpenRequest = 23 // client → host: AppOpenRequest (JSON), the app the phone asks the Mac to open
     case appOpenResult = 24  // host → client: AppOpenResult (JSON), whether that app was opened
     case dictatedText = 25   // client → host: DictatedText (JSON), text the Mac types as it is written
+    case copyRequest = 26    // client → host, empty: the More menu's Copy asks for the Mac's selected text
+    case clipboardText = 27  // host → client: ClipboardText (JSON), that text, or why there is none
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -401,6 +403,46 @@ public struct DictatedText: Codable, Equatable, Sendable {
     }
 }
 
+/// The Mac's answer to a Copy request (code 26, which is empty): the text the Mac copied, or
+/// the reason there is none.
+///
+/// On the wire: `{"text":"Bring the quarterly numbers"}` with text, as UTF-8, and
+/// `{"reason":"nothingSelected"}` without. `reason` is one of `Reason`'s three words. The Mac
+/// sends at most `TextLimit.bytes` of text and never text its clipboard marks as a secret
+/// (`MacCopy`). The phone acts on this message only while a Copy of its own waits for it
+/// (`PhoneCopy`). A build that knows this message decodes it strictly, so later versions may
+/// only add optional fields; a reason this build does not know reads as nothing selected. A
+/// build that does not know code 27 skips it.
+public struct ClipboardText: Codable, Equatable, Sendable {
+    /// Why the Mac sent no text.
+    public enum Reason: String, CaseIterable, Sendable {
+        /// The Mac's clipboard did not change after ⌘C, or changed to something that is not text.
+        case nothingSelected
+        /// The clipboard marks the text as a secret, as password managers do. It stays on the Mac.
+        case secret
+        /// The text is more than `TextLimit.bytes` long.
+        case tooLarge
+    }
+
+    public var text: String?
+    public var reason: String?
+
+    public init(text: String) {
+        self.text = text
+        self.reason = nil
+    }
+
+    public init(reason: Reason) {
+        self.text = nil
+        self.reason = reason.rawValue
+    }
+
+    public init(text: String?, reason: String?) {
+        self.text = text
+        self.reason = reason
+    }
+}
+
 public enum PointerPhase: UInt8 {
     case hover = 0, down = 1, drag = 2, up = 3
 }
@@ -579,6 +621,8 @@ public enum Message: Equatable {
     case appOpenRequest(AppOpenRequest)
     case appOpenResult(AppOpenResult)
     case dictatedText(DictatedText)
+    case copyRequest
+    case clipboardText(ClipboardText)
 }
 
 public enum WireError: Error, Equatable {
@@ -657,6 +701,10 @@ extension Message {
             return (.appOpenResult, (try? JSONEncoder().encode(result)) ?? Data())
         case .dictatedText(let text):
             return (.dictatedText, (try? JSONEncoder().encode(text)) ?? Data())
+        case .copyRequest:
+            return (.copyRequest, Data())
+        case .clipboardText(let text):
+            return (.clipboardText, (try? JSONEncoder().encode(text)) ?? Data())
         }
     }
 
@@ -734,6 +782,11 @@ extension Message {
             return .appOpenResult(try JSONDecoder().decode(AppOpenResult.self, from: payload))
         case .dictatedText:
             return .dictatedText(try JSONDecoder().decode(DictatedText.self, from: payload))
+        case .copyRequest:
+            // Empty today. Bytes a later version puts in it are not read.
+            return .copyRequest
+        case .clipboardText:
+            return .clipboardText(try JSONDecoder().decode(ClipboardText.self, from: payload))
         }
     }
 

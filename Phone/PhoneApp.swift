@@ -15,7 +15,10 @@ struct SidecarPhoneApp: App {
 @MainActor
 final class PhoneModel: ObservableObject {
     @Published private(set) var session: ClientSession?
-    @Published private(set) var state: ClientSession.State = .closed(nil)
+    @Published private(set) var state: ClientSession.State = .closed(nil) {
+        // The More menu's tiles and the Type box's Done follow the Mac's picture.
+        didSet { more.setConnected(state == .streaming) }
+    }
     /// The desktops of the screen this phone shows, as the Mac of the session on screen last
     /// reported them; nil until it has, and again when the session ends.
     @Published private(set) var desktops: DesktopList?
@@ -106,6 +109,10 @@ final class PhoneModel: ObservableObject {
     /// the Mac of the session on screen. It stops when that session ends or another takes its
     /// place, and when the app stops being the one in front.
     let dictation = DictationModel()
+    /// The More menu: its panel, the Type box and the status bubble, and Copy, Paste and Type,
+    /// which act on the Mac of the session on screen. Its panel, its Type box and the text in
+    /// it stay when that session ends.
+    let more = MoreMenuModel()
 
     /// iOS tells apps only "iPhone", so the user types the name they gave this phone; the Mac
     /// shows it in its phone list and as the display's name.
@@ -153,6 +160,9 @@ final class PhoneModel: ObservableObject {
             guard let self else { return false }
             return self.macSound.isPlaying || self.backgroundAudio.isRunning
         }
+        // Paste and Type send their text as dictation does; Copy asks the Mac for its own.
+        more.sendText = { [weak self] text in self?.session?.send(text) }
+        more.sendCopyRequest = { [weak self] in self?.session?.sendCopyRequest() }
         refreshKeys()
         startUSBListener()
         startWiFiListener()
@@ -311,6 +321,7 @@ final class PhoneModel: ObservableObject {
         }
         followDisplays(of: candidate)
         followLauncher(of: candidate)
+        followCopy(of: candidate)
         // Both are called on the session's own queue. The player takes them only from the
         // session it was told is on screen (`follow`).
         let macSound = macSound
@@ -342,6 +353,8 @@ final class PhoneModel: ObservableObject {
             }
             // What dictation heard belongs to the Mac it was said to: sent there, then stopped.
             dictation.sessionEnded()
+            // A Copy that waited for the old Mac's answer gets none.
+            more.connectionEnded()
             session?.stop()
             session = candidate
             macSound.follow(ObjectIdentifier(candidate))
@@ -407,6 +420,7 @@ final class PhoneModel: ObservableObject {
         }
         followDisplays(of: newSession)
         followLauncher(of: newSession)
+        followCopy(of: newSession)
         // Both are called on the session's own queue, as in `accept`.
         let macSound = macSound
         let id = ObjectIdentifier(newSession)
@@ -443,6 +457,17 @@ final class PhoneModel: ObservableObject {
                 // Bytes that are no picture leave the last picture in place.
                 guard let image = UIImage(data: picture.jpeg) else { return }
                 self.displayPictures[picture.which] = image
+            }
+        }
+    }
+
+    /// Takes the answer a session's Mac sends to a Copy request, once that session is the
+    /// one on screen. The More menu acts on it only while a Copy of its own waits.
+    private func followCopy(of followed: ClientSession) {
+        followed.onClipboardText = { [weak self, weak followed] reply in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                self.more.clipboardText(reply)
             }
         }
     }
@@ -716,12 +741,17 @@ struct PhoneRoot: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        Group {
-            if let session = model.session {
-                StreamScreen(model: model, dictation: model.dictation, session: session)
-            } else {
-                HostPicker(model: model)
+        ZStack {
+            Group {
+                if let session = model.session {
+                    StreamScreen(model: model, dictation: model.dictation, more: model.more, session: session)
+                } else {
+                    HostPicker(model: model)
+                }
             }
+            // Over whichever of the two shows: the Type box and, with no session, the More
+            // panel and the status bubble, which stay when a session ends.
+            MoreOverlay(more: model.more, hasSession: model.session != nil)
         }
         .onAppear { model.browser.start() }
         .onChange(of: scenePhase) { _, phase in
@@ -746,14 +776,15 @@ private struct StreamScreen: View {
     /// The model's dictation, watched here so the Microphone button, the bubble and the
     /// permission message follow it.
     @ObservedObject var dictation: DictationModel
+    /// The model's More menu, watched here so the panel, the status bubble and the cover
+    /// under the Type box follow it.
+    @ObservedObject var more: MoreMenuModel
     let session: ClientSession
     @StateObject private var hinge = HingeMonitor()
     @AppStorage("laptopMode") private var laptopSetting = LaptopSetting.auto
     @AppStorage(PhoneModel.edgeMarginKey) private var edgeMargin = PhoneModel.defaultEdgeMargin
     /// Follows the slider while dragging; only applied on release, since each change resizes the Mac display.
     @State private var draftMargin: Double?
-    /// The deck's More panel (layout picker, "Connection and screen") is open.
-    @State private var showsMore = false
     /// The Displays sheet is open: the deck's Displays button opened it.
     @State private var showsDisplays = false
     /// The launcher sheet is open: the deck's Apps button opened it.
@@ -809,6 +840,19 @@ private struct StreamScreen: View {
             let margin = CGFloat(edgeMargin)
             let rowFits = geometry.size.width - deck.leading - deck.trailing
                 >= DeckButton.allCases.reduce(0) { $0 + $1.slotWidth }
+            // The More panel while the deck does not show: 16 pt from the screen's sides and
+            // bottom.
+            let floatingWidth = MorePanelLayout.floatingWidth(screenWidth: geometry.size.width)
+            let floatingHeight = MorePanelLayout.floatingHeight(panelWidth: floatingWidth)
+            // How far down the screen the lowest bubble's bottom is. With the deck: 12 pt
+            // above the fold line, or above the "Couldn't open" note while that shows.
+            // Without it: 12 pt above the picture's lower edge, or 8 pt above the floating
+            // More panel while that is open.
+            let bubbleBottom = laptop
+                ? half - Dictation.bubbleAboveFold(noteShows: model.couldntOpenName != nil)
+                : geometry.size.height - (more.showsPanel
+                    ? MorePanelLayout.floatingMargin + floatingHeight + MoreStatusLayout.gapAboveOtherBubble
+                    : margin + MoreStatusLayout.abovePictureEdge)
             ZStack {
                 VStack(spacing: 0) {
                     // The margin keeps the Mac's corners clear of the screen's rounded corners.
@@ -834,7 +878,7 @@ private struct StreamScreen: View {
                                       dictation.cancel()
                                       showsHistory = true
                                   },
-                                  showsMore: $showsMore, showsDisplays: $showsDisplays, showsLauncher: $showsLauncher,
+                                  showsMore: $more.showsPanel, showsDisplays: $showsDisplays, showsLauncher: $showsLauncher,
                                   extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
                             .overlay {
                                 if showsDisplays {
@@ -845,10 +889,12 @@ private struct StreamScreen: View {
                                                   onClose: { showsDisplays = false })
                                         .transition(slideUp)
                                 }
-                                if showsMore {
-                                    MorePanel(onClose: { showsMore = false },
+                                if more.showsPanel {
+                                    MorePanel(form: .deck, connected: more.connected,
+                                              onItem: { more.tap($0) },
+                                              onClose: { more.showsPanel = false },
                                               onConnection: {
-                                                  showsMore = false
+                                                  more.showsPanel = false
                                                   withAnimation { model.showsControls = true }
                                               })
                                         .transition(slideUp)
@@ -878,35 +924,45 @@ private struct StreamScreen: View {
                     }
                 }
 
-                if laptop, showsMore {
+                if laptop, more.showsPanel {
                     // While the More panel is open, a tap on the Mac picture closes it and goes
                     // no further: the Mac gets no click.
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { showsMore = false }
+                        .onTapGesture { more.showsPanel = false }
                         .accessibilityHidden(true)
                         .frame(maxWidth: .infinity, maxHeight: half)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
 
-                if dictation.isListening || dictation.message != nil {
-                    // Over the Mac picture, in the "Couldn't open" note's place: its bottom
-                    // 12 pt above the fold line, or above that note while both show. The
-                    // bubble takes no touch; the message takes a tap, which hides it. Every
-                    // other touch goes to what is under them. Drawn before the launcher
-                    // sheet, so the sheet covers them when it grows over the picture for
-                    // the search.
-                    Group {
-                        if let message = dictation.message {
-                            DictationMessageView(message: message, onTap: { dictation.hideMessage() })
-                        } else {
-                            DictationBubble(words: dictation.words)
+                if more.status != nil || dictation.isListening || dictation.message != nil {
+                    // Over the Mac picture, in the "Couldn't open" note's place: the bottom
+                    // 12 pt above the fold line, or above that note while both show; without
+                    // the deck, 12 pt above the picture's lower edge. The More menu's status
+                    // bubble sits 8 pt above dictation's while both show. Dictation's bubble
+                    // takes no touch; its message and the status bubble take a tap, which
+                    // hides them. Every other touch goes to what is under them. Drawn before
+                    // the launcher sheet, so the sheet covers them when it grows over the
+                    // picture for the search.
+                    VStack(spacing: MoreStatusLayout.gapAboveOtherBubble) {
+                        if let status = more.status {
+                            StatusBubble(status: status, onTap: { more.hideStatus() })
+                                .frame(maxWidth: MoreStatusLayout.maxWidth(pictureWidth: geometry.size.width - 2 * margin))
+                                .transition(.opacity)
+                        }
+                        if dictation.isListening || dictation.message != nil {
+                            Group {
+                                if let message = dictation.message {
+                                    DictationMessageView(message: message, onTap: { dictation.hideMessage() })
+                                } else {
+                                    DictationBubble(words: dictation.words)
+                                }
+                            }
+                            .transition(.opacity)
                         }
                     }
                     .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity,
-                           maxHeight: max(0, half - Dictation.bubbleAboveFold(noteShows: model.couldntOpenName != nil)),
-                           alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: max(0, bubbleBottom), alignment: .bottom)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .transition(.opacity)
                 }
@@ -959,10 +1015,45 @@ private struct StreamScreen: View {
                 // deck, or on a phone too narrow for the deck's button row, where More is cut off.
                 if model.state == .streaming, !model.showsControls, !laptop || !rowFits {
                     // Half-way down the picture's right edge, clear of the Mac's menu bar and Dock.
-                    controlsButton
+                    moreButton
                         .frame(maxWidth: .infinity, maxHeight: laptop ? half : .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .padding(.trailing, 6)
+                }
+
+                if !laptop, more.showsPanel {
+                    // Without the deck the More panel floats over the picture. While it is
+                    // open, a tap anywhere else closes it and goes no further: the Mac gets
+                    // no click.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { more.showsPanel = false }
+                        .accessibilityHidden(true)
+
+                    MorePanel(form: .floating, connected: more.connected,
+                              onItem: { more.tap($0) },
+                              onClose: { more.showsPanel = false },
+                              onConnection: {
+                                  more.showsPanel = false
+                                  withAnimation { model.showsControls = true }
+                              })
+                        .frame(width: floatingWidth, height: floatingHeight)
+                        .padding(.bottom, MorePanelLayout.floatingMargin)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .transition(slideUp)
+                }
+
+                if laptop, more.showsTypeBox {
+                    // While the Type box is open, a dark cover hides the deck between the
+                    // box and the iPhone keyboard, and takes the deck's touches. The box
+                    // itself is drawn over this whole screen (`MoreOverlay`).
+                    Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255).opacity(0.92)
+                        .contentShape(Rectangle())
+                        .onTapGesture {}
+                        .accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, maxHeight: half)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .transition(.opacity)
                 }
 
                 if model.state != .streaming || model.showsControls {
@@ -973,7 +1064,9 @@ private struct StreamScreen: View {
             .background(Color.black)
             // With Reduce Motion the deck and the More panel appear without sliding.
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: more.showsPanel)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: more.showsTypeBox)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: more.status)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsDisplays)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsHistory)
             // The launcher sheet rises, goes, and grows for the search in the same 0.25 s.
@@ -987,9 +1080,11 @@ private struct StreamScreen: View {
             // went with the deck.
             // Dictation stops too, sending what it had not sent, and its permission message
             // goes: its button went with the deck.
+            // The More panel also closes when the deck appears: the panel that floated over
+            // the picture is not the deck's. The Type box and the status bubble stay either way.
             .onChange(of: laptop) { _, shown in
+                more.showsPanel = false
                 if !shown {
-                    showsMore = false
                     showsDisplays = false
                     showsLauncher = false
                     showsHistory = false
@@ -1055,9 +1150,10 @@ private struct StreamScreen: View {
         }
     }
 
-    /// A visible way to the controls. The three-finger tap still works as a shortcut.
-    private var controlsButton: some View {
-        Button { withAnimation { model.showsControls = true } } label: {
+    /// A visible way to the More panel while the deck's own More button does not show. The
+    /// panel's last row opens the controls; the three-finger tap still opens them directly.
+    private var moreButton: some View {
+        Button { more.showsPanel = true } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
@@ -1065,7 +1161,8 @@ private struct StreamScreen: View {
                 .background(.black.opacity(0.45), in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.35)))
         }
-        .accessibilityLabel("Show controls")
+        .accessibilityLabel(MoreMenu.floatingButtonLabel)
+        .accessibilityIdentifier(MoreMenu.Identifier.floatingButton)
         .transition(.opacity)
     }
 

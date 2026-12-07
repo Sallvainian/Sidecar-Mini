@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Folds, turns, taps and swipes the iPhone Duo simulator for the simulator check.
+"""Folds, turns, taps and swipes the iPhone Duo simulator for the simulator check, and reads and
+sets its clipboard.
 
 The check (PhoneSimTests/SimulatorCheckUITests.swift) runs inside the simulator and cannot run a
 program on the Mac. AXe, the tool that moves the simulator's hinge and touches its screen at exact
@@ -24,9 +25,19 @@ Lines it understands, and what it runs:
     screenshot <name>            axe screenshot --udid <UDID> --output <folder>/<name>.png
     screens-back                 axe displays --udid <UDID> --verbose, once every two seconds until
                                  it works, for up to 150 s
+    pbcopy <base64>              xcrun simctl pbcopy <UDID>, with the text the base64 stands for
+                                 handed to it; "pbcopy" alone hands it an empty text
+    pbpaste                      xcrun simctl pbpaste <UDID>
 
 It answers each with one line: "ok", then what AXe printed (JSON, on one line), or "error" and
 why. Install AXe with `brew install cameroncooke/axe/axe`.
+
+The two clipboard lines are for the More menu's Copy and Paste tests and do not use AXe. They
+read and set the clipboard of the simulator, never the Mac's own, through simctl, which iOS asks
+no "Allow Paste" question for; a test that read the clipboard itself would raise that question
+over the test. The text travels as base64 in both directions, so a line break or an emoji in it
+cannot break the one-line exchange: "pbpaste" answers "ok" and the clipboard's text as base64
+("ok" alone when it holds no text).
 
 AXe does not always manage a move on GitHub's computers: it has given no answer in 30 s, run out
 of time on a fold, and reported a turn as not finished (2026-12-06). After a move it could not
@@ -56,6 +67,8 @@ The screenshots are the record of how the laptop deck looked: a picture taken by
 comes out black on the iPhone Duo simulator. They go to the folder given with --screenshots.
 """
 import argparse
+import base64
+import binascii
 import glob
 import json
 import os
@@ -76,6 +89,7 @@ FOLD_WAIT = 300  # Seconds one fold may take with every look and second try. Fol
 SETTLE_WAIT = 15  # Seconds the screens get to become readable once the hinge is at its angle.
 SCREENS_BACK_WAIT = 150  # Seconds "screens-back" waits for AXe to read the screens again. FoldHelper.swift waits longer.
 REPORTS = 6  # How many times the simulator's own report of its screens goes in the log.
+CLIPBOARD_WAIT = 30  # Seconds simctl may take to read or set the simulator's clipboard. FoldHelper.swift waits longer.
 
 
 def one_line(text):
@@ -312,10 +326,36 @@ class Axe:
                 return True, json.dumps({"turnedTo": now, "afterAXeSaid": one_line(text)[:200]})
         return worked, text
 
+    def clipboard(self, words):
+        """Sets ("pbcopy", with the text as base64) or reads ("pbpaste") the simulator's clipboard
+        through simctl. The text is UTF-8 both ways, whatever language this computer is set to."""
+        environment = dict(os.environ, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8")
+        try:
+            if words[0] == "pbcopy":
+                text = base64.b64decode(words[1], validate=True) if len(words) == 2 else b""
+                done = subprocess.run(["xcrun", "simctl", "pbcopy", self.udid], input=text,
+                                      capture_output=True, timeout=CLIPBOARD_WAIT, env=environment)
+            else:
+                done = subprocess.run(["xcrun", "simctl", "pbpaste", self.udid], stdin=subprocess.DEVNULL,
+                                      capture_output=True, timeout=CLIPBOARD_WAIT, env=environment)
+        except (binascii.Error, ValueError):
+            return "error the text is not base64"
+        except subprocess.TimeoutExpired:
+            return f"error simctl {words[0]} gave no answer in {CLIPBOARD_WAIT} s"
+        except FileNotFoundError:
+            return "error xcrun is not installed"
+        if done.returncode != 0:
+            return f"error simctl {words[0]}: " + one_line(done.stderr.decode("utf-8", "replace"))[:300]
+        if words[0] == "pbcopy":
+            return "ok"
+        return ("ok " + base64.b64encode(done.stdout).decode("ascii")).strip()
+
     def answer(self, line):
         words = line.split()
         if words == ["ping"]:
             return "ok"
+        if words == ["pbpaste"] or (words[:1] == ["pbcopy"] and len(words) <= 2):
+            return self.clipboard(words)
         if words == ["screens-back"]:
             try:
                 return "ok " + self.screens_back()
