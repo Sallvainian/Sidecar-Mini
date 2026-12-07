@@ -3,16 +3,35 @@ import ApplicationServices
 import CoreGraphics
 import SidecarKit
 
-/// Replays the client's pointer and scroll input as real mouse events on the virtual display.
-/// Requires the Accessibility permission.
+/// Replays the client's pointer and scroll input as real mouse events on the virtual display,
+/// or, while the phone shows every Mac screen in one picture (All Displays), on the screen
+/// under the finger. Requires the Accessibility permission.
 final class InputInjector {
     var displayID: CGDirectDisplayID
 
     private var heldButton: PointerButton?
     private var clicks = ClickCounter()
+    /// All Displays: which touches on the picture are passed on, and where each lands. Nil
+    /// while the picture shows the phone's display alone.
+    private var allDisplays: AllDisplaysTouchRule?
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
+    }
+
+    /// All Displays began, its screens changed (`layout`), or it ended (nil). A touch in
+    /// progress goes on by the new layout, and a press that already reached the Mac keeps its
+    /// release. UNVERIFIED on a real Mac: `AllDisplaysTouchRule` is tested, posting by it is not.
+    func setAllDisplaysLayout(_ layout: AllDisplaysLayout?) {
+        guard let layout else {
+            allDisplays = nil
+            return
+        }
+        if allDisplays != nil {
+            allDisplays?.layout = layout
+        } else {
+            allDisplays = AllDisplaysTouchRule(layout: layout, pressInProgress: heldButton != nil)
+        }
     }
 
     static func isTrusted(prompt: Bool) -> Bool {
@@ -21,7 +40,15 @@ final class InputInjector {
     }
 
     func handle(_ event: PointerEvent) {
-        let point = PointerMath.location(of: event, in: CGDisplayBounds(displayID))
+        let point: CGPoint
+        if allDisplays != nil {
+            // All Displays: the picture holds every screen. A touch on none of them, and the
+            // rest of a touch that began on none, is not passed on.
+            guard let onAScreen = allDisplays?.point(for: event) else { return }
+            point = onAScreen
+        } else {
+            point = PointerMath.location(of: event, in: CGDisplayBounds(displayID))
+        }
         let mouseButton: CGMouseButton = event.button == .right ? .right : .left
         let type: CGEventType
         var clickCount: Int64 = 1
@@ -62,6 +89,10 @@ final class InputInjector {
     }
 
     func handle(_ event: ScrollEvent) {
+        // All Displays: a scroll that started on the picture, on no screen, moved no pointer and
+        // is not passed on. The trackpad's scrolls always are: the rule tells them from the rest
+        // of a scroll on the picture by the pause before them.
+        if allDisplays?.passesScroll(at: ProcessInfo.processInfo.systemUptime) == false { return }
         CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                 wheel1: event.dy.clamped(to: Int32.self), wheel2: event.dx.clamped(to: Int32.self), wheel3: 0)?
             .post(tap: .cghidEventTap)
@@ -98,6 +129,7 @@ final class InputInjector {
 
     /// Trackpad input: moves the Mac's real cursor from wherever it is, across all displays.
     func handle(_ event: RelativePointerEvent) {
+        allDisplays?.trackpadUsed()
         let current = CGEvent(source: nil)?.location ?? .zero
         let mouseButton: CGMouseButton = event.button == .right ? .right : .left
         let type: CGEventType

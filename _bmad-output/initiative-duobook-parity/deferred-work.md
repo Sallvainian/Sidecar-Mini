@@ -125,3 +125,67 @@ source_spec: `tickets/epic-mac-sound/tickets/story-hear-the-mac-s-sound-on-the-p
 severity: high
 reason: Read in the code, not seen happen. ScreenCapture.start tries again without sound only when starting throws an error. A stop that macOS reports while the capture is starting is kept and handed on after a start that succeeded, and a later stop is handed on at once; both reach HostController.captureStopped, which ends the session with "Screen capture stopped: …". Nothing reads the error's code, so a failure of the sound alone (macOS has error codes named for it, failedToStartAudioCapture among them) is treated like a lost picture, and E03-REQ-10 would not hold. Capture is started with sound whatever the Share sound switch says, so on such a Mac every session would end. Not known: whether macOS ever reports a sound failure this way; Apple's documentation does not say, and no way to make sound capture fail on purpose is known (checklist step 34). What would settle it: a Mac on which sound capture fails. If a session ever ends with "Screen capture stopped" just after it starts, the error in (declared severity: high (unverified))
 status: open
+
+### DW-17: If macOS by itself stops the phone's display being a copy of the main display during a Built-in Display session, as it might when the phone is folded or turned, the Mac app saves External Display as
+origin: spec-deferred bea1b9c74501
+location: Host/HostController.swift (refreshMirroring; the in-place resize branch of configure); SidecarKit/Sources/SidecarKit/DisplayChoice.swift (DisplayChoiceRule.found)
+source_spec: `tickets/epic-display-choice/tickets/story-switch-between-built-in-and-external-display-from-the-phone-plan.md`
+severity: medium
+reason: Not shown to happen: no test may use the real Mac, and the code cannot say what macOS does to a copied display when that display changes size. By reading: once a second `refreshMirroring` asks macOS whether the phone's display mirrors another and hands the answer to `DisplayChoiceRule.found`, which saves a change found on a display that is streaming and has had the saved choice applied. A fold or a turn changes the size of the same display in place (`configure`, "resized in place"), the display stays streaming throughout, and nothing applies the saved choice again afterwards. A change macOS made by itself therefore looks the same as one the user made in System Settings. Before this ticket only a pick in the Mac menu was saved, so the copy came back with the next display. If true: the user picks Built-in Display, folds the phone, and from then on the phone is an extra screen until Built-in Display is picked again. What settles it: the last sentence of step 44 of (declared severity: medium (unverified))
+status: open
+
+### DW-18: When one other screen's capture stream fails to start or to change size, the Mac stops drawing every screen for the rest of the session and only its log says why.
+origin: spec-deferred 332cef24f6b4
+location: Host/Pipeline.swift (followAllDisplays), Host/AllDisplaysPicture.swift (OtherScreenStreams.follow)
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: Read in the code: Pipeline.followAllDisplays catches any error from OtherScreenStreams.follow and ends All Displays; the choice then reads External Display and nothing tries again until the user picks All Displays once more. Not settled: whether ScreenCaptureKit really throws while macOS rearranges its displays, as when a monitor is plugged in. Plugging a monitor in and out several times during All Displays on the real Mac (device-checklist step 48) and reading the Mac app's log would settle it. (declared severity: medium (unverified))
+status: open
+
+### DW-19: The every-screen picture is drawn on the same one-at-a-time work queue that sends the Mac's sound and takes every screen's frames, so a slow draw would delay sound and frames.
+origin: spec-deferred 1d7ae7a99a7a
+location: Host/AllDisplaysPicture.swift (draw), Host/Pipeline.swift
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: Read in the code: AllDisplaysPicture.draw renders synchronously on capture.queue up to fps times a second, and Pipeline.send(sound:) and each stream's frames run on that queue. Not settled: how long one draw takes on the real Mac. Logging the draw time beside the 5-second statistics line during All Displays, with two or more screens at 60 frames a second, would settle it. (declared severity: medium (unverified))
+status: open
+
+### DW-20: In All Displays the encoder is handed BGRA frames with no colour tags instead of the tagged frames ScreenCaptureKit delivers, which may shift colours or cost encoder time.
+origin: spec-deferred 9af43deb736c
+location: Host/AllDisplaysPicture.swift (makeBuffer, draw)
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: Read in the code: AllDisplaysPicture.makeBuffer makes plain 32BGRA buffers and sets no colour attachments; the ordinary path hands the encoder ScreenCaptureKit's own buffers. Not settled: whether the picture's colours differ. Comparing the same window on the phone under External Display and under All Displays on the real devices (device-checklist step 45) would settle it. (declared severity: medium (unverified))
+status: open
+
+### DW-21: A capture stream that ends with an error in the instant between starting and being recorded would be kept as if it ran, leaving that screen frozen in the picture until the screens change.
+origin: spec-deferred 3ac9cf260dd2
+location: Host/AllDisplaysPicture.swift (OtherScreenStreams.follow)
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: Read in the code: OtherScreenStreams.follow records the stream only after start returns, and the stream's own end handler ignores a stream that is not recorded yet. Not settled: whether ScreenCaptureKit can report a stream's end before its start call returns success. Apple's documentation of SCStreamDelegate, or a log line in the end handler's ignored branch on the real Mac, would settle it. (declared severity: medium (unverified))
+status: open
+
+### DW-22: The simulator tests for the Displays sheet and All Displays are compiled and have never run in their present form, so whether the GitHub simulator check passes is not known.
+origin: spec-deferred f803e45de295
+location: PhoneSimTests/SimulatorCheckUITests.swift
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: .github/workflows/tests.yml says so itself, and this run ran no simulator (the initiative's Decision: no test uses the user's Mac; the simulator check runs on GitHub). The GitHub simulator check on this branch, once it is pushed, settles it: the three test…Displays… tests and testWithAllDisplaysReportedATapIsATouchAndTheTrackpadMovesThePointer must pass. (declared severity: medium (unverified))
+status: open
+
+### DW-23: When another Mac screen changes its resolution during All Displays, its capture stream is given a new size but is not told about the changed screen, so that screen may be drawn cropped or stretched.
+origin: spec-deferred a8abbcd49601
+location: Host/AllDisplaysPicture.swift (ScreenStream.resize, OtherScreenStreams.follow)
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: medium
+reason: Read in the code: ScreenStream.resize calls updateConfiguration only. ScreenCapture.update, which follows the phone display's own size changes, also calls updateContentFilter with the display as macOS lists it afterwards. Not settled: whether a ScreenCaptureKit stream of a display follows that display's new resolution without a new content filter. Changing a second monitor's resolution in System Settings, Displays, during All Displays on the real Mac, and looking at that screen in the phone's picture, would settle it. (declared severity: medium (unverified))
+status: open
+
+### DW-24: AGENTS.md says every timer in Host/ uses the main queue, and the timer that draws the every-screen picture runs on the capture queue on purpose, with no word of that exception in AGENTS.md.
+origin: spec-deferred 806f01337f7f
+location: Host/AllDisplaysPicture.swift (startTimer), AGENTS.md (the rule that starts "Pass .main as the queue")
+source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every-mac-screen-on-the-phone-plan.md`
+severity: low
+reason: Read in the code: AllDisplaysPicture.startTimer makes its timer on the queue it is given, the pipeline's capture queue. Its callback (draw) never calls MainActor.assumeIsolated, so nothing crashes, and every call into AllDisplaysPicture is on that one queue. The harm is to a later change: someone following AGENTS.md's rule to the letter would move this timer to the main queue, and draw would then run beside setFrame on two queues at once. One sentence in AGENTS.md naming the exception fixes it; a review pass may not patch AGENTS.md.
+status: open

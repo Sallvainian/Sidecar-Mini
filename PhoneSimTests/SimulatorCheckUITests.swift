@@ -24,6 +24,8 @@ final class SimulatorCheckUITests: XCTestCase {
     private var deckMore: XCUIElement { element("deck-more") }
     private var macList: XCUIElement { app.staticTexts["Macs on this Wi-Fi"] }
     private var panelTitle: XCUIElement { app.staticTexts["Layout"] }
+    /// The Displays sheet's title: there while the sheet is open.
+    private var displaysTitle: XCUIElement { app.staticTexts["Displays"] }
 
     // MARK: - Another go when AXe failed, never when the app did
 
@@ -257,8 +259,9 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-01, -02, -03, -05, -16, -18, -35. With Laptop layout "On" and fresh settings,
     /// layout A shows: the button row, the keyboard and the small trackpad from top to bottom,
-    /// and no floating … button. The buttons not built yet (Apps, Microphone, Displays) are
-    /// faint, send nothing and open nothing. With "Off" the deck goes and the floating … comes back.
+    /// and no floating … button. The buttons not built yet (Apps and Microphone) are faint,
+    /// send nothing and open nothing; Displays is not one of them. With "Off" the deck goes and
+    /// the floating … comes back.
     func testLayoutAShowsWithLaptopLayoutOnAndGoesWithOff() throws {
         connect()
         chooseLaptopLayout("On")
@@ -282,8 +285,9 @@ final class SimulatorCheckUITests: XCTestCase {
                        "the hint line is still there")
 
         // Unwired buttons and the empty desktop space: nothing reaches the Mac, nothing opens.
+        XCTAssertTrue(element(DeckButton.displays.identifier).isEnabled, "the Displays button is drawn off")
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone, .displays]
+        let off: [DeckButton] = [.apps, .microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -296,6 +300,7 @@ final class SimulatorCheckUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(inputMessages.isEmpty, "the unwired buttons sent \(inputMessages)")
         XCTAssertFalse(panelTitle.exists, "an unwired button opened the More panel")
+        XCTAssertFalse(displaysTitle.exists, "an unwired button opened the Displays sheet")
         XCTAssertTrue(element("key-h").exists, "an unwired button hid the keys")
         for button in off {
             XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
@@ -763,6 +768,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
         XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
         XCTAssertTrue(inputMessages.isEmpty, "a tap on the Zoom pair sent \(inputMessages)")
+        XCTAssertFalse(displaysTitle.exists, "a tap on the Zoom pair opened the Displays sheet under it")
 
         // Sliding off Zoom before lifting does nothing: the pair stays open.
         zoom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -1010,8 +1016,8 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-12, -13, -16, -35 in layout B. The ten buttons carry the same identifiers and
     /// VoiceOver labels as in A. tab goes down with a latched ⌘ and uses the latch up; esc
-    /// repeats while held; Emoji sends control-command-space; Apps, Microphone and Displays are
-    /// faint, send nothing and open nothing.
+    /// repeats while held; Emoji sends control-command-space; Apps and Microphone are faint,
+    /// send nothing and open nothing. Displays opens its sheet here as in layout A.
     func testLayoutBEscTabEmojiAndTheButtonsNotBuiltYet() {
         connect()
         showLayoutB()
@@ -1071,7 +1077,7 @@ final class SimulatorCheckUITests: XCTestCase {
 
         // The buttons not built yet: nothing reaches the Mac, nothing opens.
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone, .displays]
+        let off: [DeckButton] = [.apps, .microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -1085,6 +1091,8 @@ final class SimulatorCheckUITests: XCTestCase {
         for button in off {
             XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
         }
+        checkDisplaysOpensItsSheetAndDoneClosesIt("layout B")
+        XCTAssertTrue(a.exists, "layout B's keys are gone after the Displays sheet closed")
     }
 
     /// E01-REQ-17, -19, -20, -21, -35 in layout B. A tap on Extra keys shows the six keys at the
@@ -1280,7 +1288,7 @@ final class SimulatorCheckUITests: XCTestCase {
 
         // The icons not built yet: faint, and a tap reaches neither the Mac nor the trackpad.
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone, .displays]
+        let off: [DeckButton] = [.apps, .microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -1294,6 +1302,10 @@ final class SimulatorCheckUITests: XCTestCase {
         for button in off {
             XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
         }
+        // The Displays icon lies on the trackpad: a tap on it opens the sheet and is no click.
+        checkDisplaysOpensItsSheetAndDoneClosesIt("layout C")
+        XCTAssertTrue(inputMessages.isEmpty, "opening and closing the Displays sheet in layout C sent \(inputMessages)")
+        XCTAssertTrue(h.exists, "layout C's keys are gone after the Displays sheet closed")
 
         keyboardIcon.tap()
         XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard icon did not show the big trackpad")
@@ -2297,6 +2309,300 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
+    // MARK: - Displays sheet
+
+    // The stand-in Mac only records what the phone asks for and sends what a test tells it
+    // to. That the real Mac changes what the phone's screen shows, draws every screen into
+    // one picture, takes the sheet's pictures and reports its choice is untested here.
+
+    /// E04-REQ-01, -02, -03, -04, -05, -06, -17, -18, with a Mac that reports no choice. A
+    /// tap on the Displays button raises the sheet over the deck and asks the Mac once to
+    /// start its pictures; the button reports on. The sheet shows `displays-all`,
+    /// `displays-builtin` and `displays-external` left to right, each named for VoiceOver and
+    /// none drawn off, and none of them marked. Once the Mac has sent a picture for each of
+    /// the three, each choice shows its own picture with its name under it and none has a
+    /// blue outline. A tap on All Displays sends the Mac that pick once, leaves the sheet open
+    /// and marks nothing, as the Mac reports nothing. A touch on the Mac picture still reaches
+    /// the Mac and the sheet stays. Done closes the sheet, and so does a swipe down: each asks
+    /// the Mac once to stop its pictures, and neither sends a pick.
+    ///
+    /// The deck is brought up with AXe and the colours are read from a picture AXe takes;
+    /// with no helper running this test fails.
+    func testTheDisplaysButtonOpensTheSheetWithItsThreeChoices() throws {
+        try showTheDeckUprightForTheStrip()
+        let screen = app.windows.firstMatch.frame.size
+        let deck = deckOnScreen()
+        let displays = element(DeckButton.displays.identifier)
+        let stream = element("stream")
+        XCTAssertEqual(DisplayChoice.sheetOrder.map(\.identifier), ["displays-all", "displays-builtin", "displays-external"])
+        XCTAssertEqual(DisplayChoice.sheetOrder.map(\.title), ["All Displays", "Built-in Display", "External Display"])
+        XCTAssertTrue(displays.isEnabled, "the Displays button is drawn off")
+        XCTAssertFalse(displays.isSelected, "the Displays button reports on with no sheet")
+        XCTAssertFalse(displaysTitle.exists, "the Displays sheet shows before its button was tapped")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(displayPictureRequests.isEmpty, "the phone asked about sheet pictures with no sheet: \(displayPictureRequests)")
+
+        // E04-REQ-01, -03, -17: the sheet opens, the button reports on, and the Mac is asked
+        // once to start its pictures.
+        mac.clear()
+        openTheDisplaysSheet()
+        attachScreenshot("Displays sheet")
+        XCTAssertTrue(waitUntil(5) { !self.displayPictureRequests.isEmpty },
+                      "opening the Displays sheet did not ask the Mac for its pictures; it got \(mac.messages)")
+        XCTAssertTrue(displays.isSelected, "the Displays button does not report on with its sheet open")
+        XCTAssertTrue(stream.exists, "the picture is gone while the Displays sheet is open")
+        XCTAssertLessThanOrEqual(stream.frame.maxY, displaysTitle.frame.minY, "the Displays sheet covers the picture")
+        XCTAssertFalse(panelTitle.exists, "the Displays button opened the More panel")
+
+        // E04-REQ-02, -04, -17: three choices in order, none drawn off, none marked, all
+        // inside the deck.
+        let tiles = checkTheDisplayChoices(outlined: nil, "with no choice reported")
+        let order = DisplayChoice.sheetOrder.compactMap { tiles[$0] }
+        XCTAssertEqual(order.count, 3, "the sheet does not show all three choices")
+        for (left, right) in zip(order, order.dropFirst()) {
+            XCTAssertLessThan(left.maxX, right.minX + 1, "the choices are not side by side in order: \(order)")
+        }
+        let deckArea = CGRect(origin: deck.origin, size: deck.size).insetBy(dx: -1, dy: -1)
+        for (choice, tile) in tiles {
+            XCTAssertTrue(deckArea.contains(tile), "\(choice.identifier) at \(tile) is not inside the deck \(deckArea)")
+        }
+        XCTAssertTrue(deckArea.contains(displaysTitle.frame), "the sheet's title is not inside the deck")
+
+        // E04-REQ-02, -03: the Mac sends its three pictures. Each choice shows its own picture
+        // at full strength with its name under it, and nothing is outlined.
+        sendPlainDisplayPictures()
+        try checkTheSheetInAPicture("displays-sheet-none-reported", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: nil)
+
+        // E04-REQ-02, -05, -18: a tap on All Displays sends the Mac that pick, once, and
+        // nothing else. The sheet stays open, and the phone marks nothing by itself.
+        app.buttons[DisplayChoice.all.identifier].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { !self.displayPicks.isEmpty },
+                      "a tap on All Displays sent the Mac no pick; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(displayPicks, [.all], "the tap on All Displays")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on All Displays reached the deck under the sheet: \(inputMessages)")
+        XCTAssertTrue(displaysTitle.exists, "a tap on All Displays closed the sheet")
+        checkTheDisplayChoices(outlined: nil, "after a tap on All Displays, with nothing reported by the Mac")
+
+        // A touch on the Mac picture goes to the Mac as always, and the sheet stays.
+        stream.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { !self.pointers.isEmpty }, "a tap on the picture did not reach the Mac while the sheet was open")
+        XCTAssertTrue(displaysTitle.exists, "a tap on the picture closed the Displays sheet")
+
+        // E04-REQ-03, -06: Done closes it, asks the Mac once to stop, and sends no pick.
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "Done did not close the Displays sheet")
+        XCTAssertTrue(waitUntil(5) { self.displayPictureRequests.count >= 2 },
+                      "closing the Displays sheet did not ask the Mac to stop its pictures; it got \(mac.messages)")
+        XCTAssertFalse(displays.isSelected, "the Displays button still reports on")
+        XCTAssertTrue(element("key-h").exists, "the deck did not come back")
+        for choice in DisplayChoice.sheetOrder {
+            XCTAssertFalse(app.buttons[choice.identifier].exists, "\(choice.identifier) stayed after the sheet closed")
+        }
+
+        // E04-REQ-06: opened again, a swipe down closes it the same way.
+        openTheDisplaysSheet()
+        XCTAssertTrue(waitUntil(5) { self.displayPictureRequests.count >= 3 }, "opening the sheet again did not ask for its pictures")
+        checkTheDisplayChoices(outlined: nil, "opened a second time")
+        let title = displaysTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        title.press(forDuration: 0.05, thenDragTo: title.withOffset(CGVector(dx: 0, dy: 200)))
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "a swipe down did not close the Displays sheet")
+        XCTAssertTrue(waitUntil(5) { self.displayPictureRequests.count >= 4 },
+                      "the swipe down closed the sheet, but the Mac was not asked to stop its pictures")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(displayPictureRequests, [true, false, true, false], "one request for each opening and each closing")
+        XCTAssertEqual(displayPicks, [.all], "opening and closing the sheet sent the Mac a pick, or the one tap on All Displays is gone")
+        XCTAssertFalse(displays.isSelected, "the Displays button still reports on after the swipe down")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E04-REQ-04, -05, -14, -16, -17, -18, with a Mac that reports Built-in Display when the
+    /// phone connects. The sheet opens with Built-in Display outlined in system blue and
+    /// reported selected. When the Mac reports External Display the outline is on External
+    /// Display within two seconds. A tap on Built-in Display sends the Mac that pick once,
+    /// leaves the sheet open and moves nothing: the Mac reports External Display again, as
+    /// it does when a pick was not applied, and External Display stays outlined. A tap on
+    /// External Display sends that pick once. When the Mac then reports Built-in Display the
+    /// outline goes there. A tap on All Displays sends that pick once; the Mac reports
+    /// Built-in Display again, as it does when it could not draw every screen, and Built-in
+    /// Display stays outlined. When the Mac reports All Displays, All Displays is outlined
+    /// within two seconds, named "All Displays" and reported selected.
+    ///
+    /// The deck is brought up with AXe and the colours are read from a picture AXe takes;
+    /// with no helper running this test fails.
+    func testTheDisplaysSheetAsksTheMacAndOutlinesOnlyWhatItReports() throws {
+        mac.reportsDisplayChoice = .builtIn
+        try showTheDeckUprightForTheStrip()
+        let screen = app.windows.firstMatch.frame.size
+        let deck = deckOnScreen()
+
+        // E04-REQ-14: reported before the sheet opened, Built-in Display is outlined on opening.
+        mac.clear()
+        openTheDisplaysSheet()
+        let tiles = checkTheDisplayChoices(outlined: .builtIn, "on opening, with Built-in Display reported at the connection")
+        sendPlainDisplayPictures()
+        try checkTheSheetInAPicture("displays-sheet-built-in", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: .builtIn)
+
+        // E04-REQ-04, -14, -17: the Mac reports External Display; the outline is there within 2 s.
+        let external = app.buttons[DisplayChoice.external.identifier], builtIn = app.buttons[DisplayChoice.builtIn.identifier]
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .external)))
+        XCTAssertTrue(waitUntil(2) { external.isSelected }, "External Display was not marked within 2 s of the Mac reporting it")
+        checkTheDisplayChoices(outlined: .external, "after the Mac reported External Display")
+        try checkTheSheetInAPicture("displays-sheet-external", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: .external)
+        XCTAssertTrue(displayPicks.isEmpty, "the phone sent a pick nobody made: \(displayPicks)")
+
+        // E04-REQ-05: a tap on Built-in Display is one pick, no other input, and the sheet
+        // stays open. The phone marks nothing by itself: External Display stays outlined.
+        builtIn.tap()
+        XCTAssertTrue(waitUntil(5) { !self.displayPicks.isEmpty },
+                      "a tap on Built-in Display sent the Mac no pick; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(displayPicks, [.builtIn], "the tap on Built-in Display")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on Built-in Display also sent \(inputMessages)")
+        XCTAssertTrue(displaysTitle.exists, "the tap on Built-in Display closed the sheet")
+        checkTheDisplayChoices(outlined: .external, "after a tap on Built-in Display, before the Mac reported anything")
+
+        // E04-REQ-16: the pick was not applied, so the Mac reports External Display again.
+        // External Display stays outlined.
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .external)))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        checkTheDisplayChoices(outlined: .external, "after the Mac reported External Display again")
+        XCTAssertEqual(displayPicks, [.builtIn], "the pick was sent again, or another one")
+
+        // E04-REQ-05, -18: a tap on External Display is one pick for it, and the sheet stays open.
+        external.tap()
+        XCTAssertTrue(waitUntil(5) { self.displayPicks.count >= 2 },
+                      "a tap on External Display sent the Mac no pick; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(displayPicks, [.builtIn, .external], "the taps on Built-in Display and then External Display")
+        XCTAssertTrue(inputMessages.isEmpty, "the taps on the sheet also sent \(inputMessages)")
+        XCTAssertTrue(displaysTitle.exists, "the tap on External Display closed the sheet")
+
+        // The Mac reports Built-in Display: the outline goes there within 2 s.
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .builtIn)))
+        XCTAssertTrue(waitUntil(2) { builtIn.isSelected }, "Built-in Display was not marked within 2 s of the Mac reporting it")
+        checkTheDisplayChoices(outlined: .builtIn, "after the Mac reported Built-in Display")
+        try checkTheSheetInAPicture("displays-sheet-built-in-again", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: .builtIn)
+
+        // E04-REQ-05, -18: a tap on All Displays is one pick for it, no other input, and the
+        // sheet stays open. The phone marks nothing by itself: Built-in Display stays outlined.
+        let all = app.buttons[DisplayChoice.all.identifier]
+        all.tap()
+        XCTAssertTrue(waitUntil(5) { self.displayPicks.count >= 3 },
+                      "a tap on All Displays sent the Mac no pick; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(displayPicks, [.builtIn, .external, .all], "the tap on All Displays")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on All Displays also sent \(inputMessages)")
+        XCTAssertTrue(displaysTitle.exists, "the tap on All Displays closed the sheet")
+        checkTheDisplayChoices(outlined: .builtIn, "after a tap on All Displays, before the Mac reported anything")
+
+        // E04-REQ-16: the Mac could not draw every screen, so it reports the choice before,
+        // Built-in Display, again. Built-in Display stays outlined, and All Displays is not.
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .builtIn)))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        checkTheDisplayChoices(outlined: .builtIn, "after the Mac reported Built-in Display again")
+        try checkTheSheetInAPicture("displays-sheet-all-not-applied", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: .builtIn)
+        XCTAssertEqual(displayPicks, [.builtIn, .external, .all], "the pick was sent again, or another one")
+
+        // E04-REQ-04, -14, -17, -18: the Mac reports All Displays; the outline is there within
+        // 2 s, and the choice is named "All Displays" and reports itself selected.
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .all)))
+        XCTAssertTrue(waitUntil(2) { all.isSelected }, "All Displays was not marked within 2 s of the Mac reporting it")
+        XCTAssertEqual(all.label, "All Displays", "the VoiceOver name of the marked choice")
+        XCTAssertEqual(all.identifier, "displays-all")
+        checkTheDisplayChoices(outlined: .all, "after the Mac reported All Displays")
+        try checkTheSheetInAPicture("displays-sheet-all", tiles: tiles, sheetWidth: deck.size.width,
+                                    screen: screen, outlined: .all)
+
+        // Closed and opened again, the sheet still marks what the Mac last reported.
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "Done did not close the Displays sheet")
+        openTheDisplaysSheet()
+        checkTheDisplayChoices(outlined: .all, "opened again")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "Done did not close the Displays sheet the second time")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(displayPicks, [.builtIn, .external, .all], "closing the sheet sent the Mac a pick")
+        XCTAssertEqual(displayPictureRequests, [true, false, true, false], "one request for each opening and each closing")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E04-REQ-10, -11, -12, -17, with a Mac that reports All Displays when the phone
+    /// connects, as the Mac app does while it draws every Mac screen into the one picture. The
+    /// phone app has nothing new to do, and this shows it does nothing else: when the Mac
+    /// sends where each screen is in the picture (code 18), and then again with a screen
+    /// more, the session goes on; a tap on the picture reaches the Mac as a touch at the same
+    /// point of the picture, which the Mac app then sends to the screen under it; the sheet
+    /// marks All Displays; and a swipe on the trackpad reaches the Mac as pointer moves and no
+    /// touch, as with any other choice.
+    ///
+    /// It needs no AXe: it starts as `testTapAndDragSendTheTouchedPlaces` and
+    /// `testKeyboardAndTrackpadSendKeysAndMoves` do, and reads no colour.
+    func testWithAllDisplaysReportedATapIsATouchAndTheTrackpadMovesThePointer() throws {
+        mac.reportsDisplayChoice = .all
+        connect()
+        let stream = element("stream")
+        XCTAssertTrue(stream.waitForExistence(timeout: 5))
+
+        // E04-REQ-12: the Mac sends its screen layout, and a new one when a screen was added.
+        // The phone app keeps it and draws nothing from it; the session goes on.
+        let two = StandInMac.screenLayout(withMonitor: false), three = StandInMac.screenLayout(withMonitor: true)
+        XCTAssertEqual(two.screens.count, 2)
+        XCTAssertEqual(three.screens.count, 3)
+        mac.send(.displayLayout(two))
+        mac.send(.displayLayout(three))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(mac.sessionClosed, "the session ended when the Mac sent its screen layout")
+        XCTAssertTrue(isStreaming, "the picture is gone after the Mac sent its screen layout")
+        XCTAssertTrue(stream.exists, "the picture is gone after the Mac sent its screen layout")
+
+        // E04-REQ-10: a tap on the picture at a fixed point is a touch at that point of the
+        // picture: one press and one release, and no pointer move from a trackpad.
+        mac.clear()
+        stream.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
+        XCTAssertTrue(waitUntil(5) { self.pointers.contains { $0.phase == .up } },
+                      "the Mac did not get the tap on the picture; it got \(mac.messages)")
+        let presses = pointers.filter { $0.phase == .down }, releases = pointers.filter { $0.phase == .up }
+        XCTAssertEqual(presses.count, 1, "the tap arrived as \(pointers.map(\.phase))")
+        XCTAssertEqual(releases.count, 1, "the tap arrived as \(pointers.map(\.phase))")
+        if let press = presses.first {
+            XCTAssertTrue(near(press, 0.25, 0.30), "the tap arrived at \(press.x), \(press.y), not at 0.25, 0.30 of the picture")
+        }
+        if let release = releases.first {
+            XCTAssertTrue(near(release, 0.25, 0.30), "the tap was released at \(release.x), \(release.y), not at 0.25, 0.30 of the picture")
+        }
+        XCTAssertTrue(inputMessages.allSatisfy { if case .pointer = $0 { return true } else { return false } },
+                      "the tap on the picture also sent \(inputMessages)")
+
+        // E04-REQ-04, -17: the sheet marks All Displays, the choice reported at the connection.
+        chooseLaptopLayout("On")
+        XCTAssertTrue(deckMore.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        openTheDisplaysSheet()
+        checkTheDisplayChoices(outlined: .all, "on opening, with All Displays reported at the connection")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "Done did not close the Displays sheet")
+
+        // E04-REQ-11: a swipe on the big trackpad moves the Mac's pointer, and sends no touch.
+        element("deck-keyboard").tap()
+        XCTAssertTrue(app.buttons["Click"].waitForExistence(timeout: 5), "the Keyboard button did not show the big trackpad")
+        mac.clear()
+        let pad = element("trackpad-pad")
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 40 }, "the cursor moved \(trackpadMoves) points right")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(pointers.isEmpty, "the swipe on the trackpad sent the Mac touches: \(pointers.map(\.phase))")
+        XCTAssertTrue(onlyPointerMoves, "the swipe on the trackpad sent more than pointer moves: \(inputMessages)")
+        XCTAssertTrue(displayPicks.isEmpty, "the phone sent a pick nobody made: \(displayPicks)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
     // MARK: - Fold
 
     /// Checklist steps 5 and 6, the phone's half, and E01-REQ-01, -02, -05, -30. Unfolded with
@@ -2359,18 +2665,32 @@ final class SimulatorCheckUITests: XCTestCase {
                 XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel")
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 try FoldHelper.screenshot("more-panel")
+            } else {
+                // The Displays sheet closes when the deck goes away, too.
+                element(DeckButton.displays.identifier).tap()
+                XCTAssertTrue(displaysTitle.waitForExistence(timeout: 5), "Displays did not open the sheet")
+                XCTAssertTrue(waitUntil(5) { self.displayPictureRequests == [true] },
+                              "opening the Displays sheet did not ask the Mac for its pictures once: \(displayPictureRequests)")
             }
             try FoldHelper.setHinge(180)
             try requireAppAngle(180)
             XCTAssertTrue(waitUntilGone(keyboard, 10), "still split after opening flat")
             XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after opening flat")
             XCTAssertFalse(panelTitle.exists, "the More panel stayed after the deck went away")
+            XCTAssertFalse(displaysTitle.exists, "the Displays sheet stayed after the deck went away")
+            // E04-REQ-03: closed by the deck going away, the sheet still asks the Mac to stop.
+            XCTAssertTrue(waitUntil(5) { self.displayPictureRequests == [true, false] },
+                          "the Displays sheet closed with the deck, but the Mac was not asked to stop its pictures: \(displayPictureRequests)")
         }
-        // Bent again, the panel is still closed.
+        // Bent again, the panel and the sheet are still closed.
         try FoldHelper.setHinge(90)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no split at 90 degrees the second time")
         XCTAssertFalse(panelTitle.exists, "the More panel came back with the deck")
         XCTAssertFalse(deckMore.isSelected, "the More button reports on with its panel closed")
+        XCTAssertFalse(displaysTitle.exists, "the Displays sheet came back with the deck")
+        XCTAssertFalse(element(DeckButton.displays.identifier).isSelected, "the Displays button reports on with its sheet closed")
+        XCTAssertEqual(displayPictureRequests, [true, false], "the deck coming back asked the Mac about sheet pictures")
+        XCTAssertTrue(displayPicks.isEmpty, "the Displays sheet closing with the deck sent the Mac a pick: \(displayPicks)")
         try FoldHelper.setHinge(180)
         XCTAssertTrue(waitUntilGone(keyboard, 10), "still split after opening flat")
 
@@ -2582,6 +2902,17 @@ final class SimulatorCheckUITests: XCTestCase {
     /// The desktops the phone asked the Mac for, oldest first.
     private var desktopRequests: [DesktopRequest] {
         mac.messages.compactMap { if case .desktopRequest(let request) = $0 { return request } else { return nil } }
+    }
+
+    /// The choices the phone asked the Mac for from its Displays sheet, oldest first.
+    private var displayPicks: [DisplayChoice] {
+        mac.messages.compactMap { if case .displayChoiceRequest(let request) = $0 { return request.choice } else { return nil } }
+    }
+
+    /// The phone's requests to start (true) and to stop (false) the Displays sheet's pictures,
+    /// oldest first.
+    private var displayPictureRequests: [Bool] {
+        mac.messages.compactMap { if case .displayPicturesRequest(let request) = $0 { return request.on } else { return nil } }
     }
 
     private func clicks(_ kind: RelativePointerKind) -> Int {
@@ -3565,6 +3896,181 @@ final class SimulatorCheckUITests: XCTestCase {
         print("SIMCHECK fade at the \(edge) edge of \(tray): \(faded) at x \(found.x), \(same) for the same point of the tile at \(clear)")
         XCTAssertLessThanOrEqual(faded, same - 5,
                                  "the tray's \(edge) edge does not fade: a tile's pixel \(abs(found.x - (leftEdge ? tray.minX : tray.maxX))) pt from the edge reads \(faded), the same pixel of a tile mid-strip \(same)")
+    }
+
+    // MARK: Displays sheet
+
+    /// The plain colours of the three pictures the stand-in Mac sends for the sheet: red for
+    /// Built-in Display, green for External Display and yellow for All Displays. None is
+    /// blue, the colour the outline is read by.
+    private static let builtInPictureColour = UIColor(red: 0.92, green: 0.08, blue: 0.08, alpha: 1)
+    private static let externalPictureColour = UIColor(red: 0.08, green: 0.80, blue: 0.08, alpha: 1)
+    private static let allPictureColour = UIColor(red: 0.95, green: 0.85, blue: 0.05, alpha: 1)
+
+    /// One of the stand-in Mac's three plain colours, as a picture AXe took is read for it.
+    private enum PlainColour {
+        case red, green, yellow
+    }
+
+    /// Taps the deck's Displays button and waits for the sheet.
+    private func openTheDisplaysSheet(file: StaticString = #filePath, line: UInt = #line) {
+        element(DeckButton.displays.identifier).tap()
+        XCTAssertTrue(displaysTitle.waitForExistence(timeout: 5), "the Displays button did not open the sheet", file: file, line: line)
+    }
+
+    /// In layouts B and C: the Displays button is not drawn off, a tap on it opens the sheet
+    /// with its three choices and turns the button on, and Done closes it.
+    private func checkDisplaysOpensItsSheetAndDoneClosesIt(_ layout: String, file: StaticString = #filePath, line: UInt = #line) {
+        let displays = element(DeckButton.displays.identifier)
+        XCTAssertTrue(displays.isEnabled, "\(layout): the Displays button is drawn off", file: file, line: line)
+        displays.tap()
+        XCTAssertTrue(displaysTitle.waitForExistence(timeout: 5), "\(layout): the Displays button did not open the sheet", file: file, line: line)
+        XCTAssertTrue(displays.isSelected, "\(layout): the Displays button does not report on with its sheet open", file: file, line: line)
+        for choice in DisplayChoice.sheetOrder {
+            XCTAssertTrue(app.buttons[choice.identifier].exists, "\(layout): no \(choice.identifier) in the sheet", file: file, line: line)
+        }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(waitUntilGone(displaysTitle, 5), "\(layout): Done did not close the Displays sheet", file: file, line: line)
+        XCTAssertFalse(displays.isSelected, "\(layout): the Displays button still reports on", file: file, line: line)
+    }
+
+    /// E04-REQ-02, -04, -17: the sheet's three choices as the screen reports them. Each is a
+    /// button with its identifier and its name as the VoiceOver label; none is drawn off; only
+    /// `outlined` reports itself selected. Returns where each is.
+    @discardableResult
+    private func checkTheDisplayChoices(outlined: DisplayChoice?, _ when: String,
+                                        file: StaticString = #filePath, line: UInt = #line) -> [DisplayChoice: CGRect] {
+        var frames: [DisplayChoice: CGRect] = [:]
+        for choice in DisplayChoice.sheetOrder {
+            let found = app.buttons[choice.identifier]
+            guard found.exists else {
+                XCTFail("\(when): no \(choice.identifier) in the Displays sheet", file: file, line: line)
+                continue
+            }
+            XCTAssertEqual(found.label, choice.title, "\(when): the VoiceOver name of \(choice.identifier)", file: file, line: line)
+            XCTAssertTrue(found.isEnabled, "\(when): \(choice.identifier) is drawn off", file: file, line: line)
+            XCTAssertEqual(found.isSelected, choice == outlined,
+                           "\(when): \(choice.identifier) \(choice == outlined ? "does not report" : "reports") itself selected",
+                           file: file, line: line)
+            frames[choice] = found.frame
+        }
+        return frames
+    }
+
+    /// Has the stand-in Mac send the sheet's three pictures as the Mac app does, in its
+    /// order (`DisplayPictureRule.roundPictures`): Built-in Display's, plain red, External
+    /// Display's, plain green, and All Displays', plain yellow.
+    private func sendPlainDisplayPictures() {
+        for which in DisplayPictureRule.roundPictures {
+            let colour: UIColor = switch which {
+            case .builtIn: Self.builtInPictureColour
+            case .external: Self.externalPictureColour
+            case .all: Self.allPictureColour
+            }
+            mac.send(.displayPicture(DisplayPicture(which: which, jpeg: StandInMac.plainPicture(colour))))
+        }
+    }
+
+    /// Whether every pixel read from a place is one of the stand-in Mac's three plain colours
+    /// at full strength. Red and green: its own colour reads 150 or more and at least 80
+    /// above the other two. Yellow: red and green both read 150 or more and at least 80
+    /// above blue. So no place reads as two of them, and a picture drawn faint reads as none.
+    /// A picture saved in the screen's wider colour range reads each colour less pure, so
+    /// each gets room.
+    private func reads(_ found: [(point: CGPoint, colour: (red: Int, green: Int, blue: Int))], _ colour: PlainColour) -> Bool {
+        guard !found.isEmpty else { return false }
+        return found.allSatisfy {
+            let (red, green, blue) = ($0.colour.red, $0.colour.green, $0.colour.blue)
+            switch colour {
+            case .red: return red >= 150 && red - max(green, blue) >= 80
+            case .green: return green >= 150 && green - max(red, blue) >= 80
+            case .yellow: return min(red, green) >= 150 && min(red, green) - blue >= 80
+            }
+        }
+    }
+
+    /// E04-REQ-02, -03, -04: reads the open sheet from a picture AXe takes, after the stand-in
+    /// Mac sent its three plain pictures (`sendPlainDisplayPictures`). `tiles` is where each
+    /// choice is on screen (`checkTheDisplayChoices`); each choice's picture is looked for
+    /// where `DisplaysSheetLayout` puts it, which is what the app lays the sheet out from.
+    ///
+    /// - Built-in Display's picture reads red at its middle and External Display's green. AXe's
+    ///   picture may be turned against the app, so the two are looked up under each quarter
+    ///   turn; the turn under which both fit is used for the other readings. The pictures
+    ///   travel from the stand-in Mac, so the look is repeated twice, 2 s apart, before the
+    ///   test fails.
+    /// - All Displays' picture reads yellow at its middle, at full strength: its own picture
+    ///   from the Mac, not the other two.
+    /// - The 3-pt edge of `outlined`'s picture reads system blue (#0A84FF) along its top and
+    ///   its left side; no other choice's does.
+    /// - Under each picture something lighter than the sheet is drawn: its name, All
+    ///   Displays' as strong as the other two.
+    private func checkTheSheetInAPicture(_ name: String, tiles: [DisplayChoice: CGRect], sheetWidth: CGFloat, screen: CGSize,
+                                         outlined: DisplayChoice?, file: StaticString = #filePath, line: UInt = #line) throws {
+        let rooms = tiles.mapValues { DisplaysSheetLayout.pictureRoom(inTile: $0, sheetWidth: sheetWidth) }
+        let builtIn = try XCTUnwrap(rooms[.builtIn], "no Built-in Display in the sheet", file: file, line: line)
+        let external = try XCTUnwrap(rooms[.external], "no External Display in the sheet", file: file, line: line)
+        let all = try XCTUnwrap(rooms[.all], "no All Displays in the sheet", file: file, line: line)
+
+        var path = "", turn: Int?
+        var readings: [String] = []
+        for attempt in 1...3 where turn == nil {
+            // The slide and the outline's move are over after 0.25 s.
+            RunLoop.current.run(until: Date().addingTimeInterval(attempt == 1 ? 0.7 : 2))
+            path = try FoldHelper.screenshot(attempt == 1 ? name : "\(name)-look-\(attempt)")
+            let picture = try Picture(path: path)
+            readings = []
+            for candidate in 0..<4 {
+                let left = pixels(of: picture, in: middle(of: builtIn, side: 12), screen: screen, turn: candidate)
+                let right = pixels(of: picture, in: middle(of: external, side: 12), screen: screen, turn: candidate)
+                readings.append("turn \(candidate): \(left.first.map { "\($0.colour)" } ?? "outside the picture") and "
+                    + (right.first.map { "\($0.colour)" } ?? "outside the picture"))
+                if turn == nil, reads(left, .red), reads(right, .green) { turn = candidate }
+            }
+        }
+        print("SIMCHECK Displays sheet \(name) in \(path), rooms \(rooms): \(readings)")
+        let found = try XCTUnwrap(turn, "the sheet does not show the Mac's pictures: the middle of Built-in Display's picture at \(builtIn) should read red and External Display's at \(external) green under one quarter turn of \(path). Read, Built-in then External: \(readings)",
+                                  file: file, line: line)
+        let picture = try Picture(path: path)
+
+        // All Displays: its own picture from the Mac, yellow, at full strength like the others.
+        let allPixels = pixels(of: picture, in: middle(of: all, side: 12), screen: screen, turn: found)
+        XCTAssertTrue(reads(allPixels, .yellow),
+                      "All Displays does not show the Mac's picture for it, yellow, at full strength: the middle of \(all) reads \(allPixels.first.map { "\($0.colour)" } ?? "nothing") in \(path)",
+                      file: file, line: line)
+
+        for choice in DisplayChoice.sheetOrder {
+            let room = try XCTUnwrap(rooms[choice], file: file, line: line), tile = try XCTUnwrap(tiles[choice], file: file, line: line)
+            // The outline is the outer 3 pt of the picture. A line 1 pt wide down the middle of
+            // it is read, along the top and the left side, clear of the rounded corners.
+            let top = CGRect(x: room.minX + 16, y: room.minY + 1.1, width: room.width - 32, height: 1)
+            let side = CGRect(x: room.minX + 1, y: room.minY + 16, width: 1, height: room.height - 32)
+            let blue = try bluePixels(inPicture: path, in: top, screen: screen, turn: found)
+                + bluePixels(inPicture: path, in: side, screen: screen, turn: found)
+            let read = pixels(of: picture, in: top, screen: screen, turn: found).count
+                + pixels(of: picture, in: side, screen: screen, turn: found).count
+            XCTAssertGreaterThan(read, 0, "the edge of \(choice.identifier) is outside the picture \(path)", file: file, line: line)
+            if choice == outlined {
+                XCTAssertGreaterThanOrEqual(blue, read * 6 / 10,
+                                            "\(choice.identifier) is not outlined in system blue (#0A84FF): \(blue) of \(read) pixels on its edge at \(room) read blue in \(path)",
+                                            file: file, line: line)
+            } else {
+                XCTAssertLessThanOrEqual(blue, read / 50,
+                                         "\(choice.identifier) has a blue outline, and the Mac did not report it: \(blue) of \(read) pixels on its edge at \(room) read blue in \(path)",
+                                         file: file, line: line)
+            }
+
+            // The name: below the picture, inside the choice's own frame. White at 60 % reads
+            // about 167 on the sheet's 35, and the outlined choice's, at full strength, more.
+            XCTAssertGreaterThanOrEqual(tile.maxY, room.maxY + 16, "\(choice.identifier) has no room for a name under its picture: \(tile)",
+                                        file: file, line: line)
+            let nameArea = CGRect(x: room.minX, y: room.maxY + 4, width: room.width, height: max(1, tile.maxY - room.maxY - 4))
+            let lightest = pixels(of: picture, in: nameArea, screen: screen, turn: found)
+                .map { min($0.colour.red, $0.colour.green, $0.colour.blue) }.max() ?? 0
+            XCTAssertGreaterThanOrEqual(lightest, 130,
+                                        "no name under the picture of \(choice.identifier), or a faint one: the lightest pixel in \(nameArea) reads \(lightest) in \(path)",
+                                        file: file, line: line)
+        }
     }
 
     /// Waits up to 10 s for the phone app to report `angle` (within 6 degrees) and fails the test

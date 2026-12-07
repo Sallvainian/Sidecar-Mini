@@ -25,9 +25,14 @@ final class HostController: ObservableObject {
 
     /// Name of the phone currently streaming, for the menu.
     @Published private(set) var connectedDeviceName: String?
-    /// Whether the phone shows a copy of the main display instead of extending the desktop.
-    /// Also changes when the user picks Mirror/Extend in System Settings → Displays.
-    @Published private(set) var isMirroring = false
+    /// What the phone's screen shows: a copy of the main display (Built-in Display), an extra
+    /// screen (External Display) or every Mac screen at once (All Displays). The one truth for
+    /// the Mac menu's "Use As" and the phone's Displays sheet: while the phone has a display it
+    /// is what macOS says of that display, together with whether this app is drawing every
+    /// screen into the phone's picture, so it also changes when the user picks Mirror or
+    /// Extend in System Settings → Displays. With no display it is the saved choice.
+    /// `choiceRule` decides it.
+    @Published private(set) var displayChoice = DisplayChoiceRule.saved(in: UserDefaults.standard)
 
     let arranger = DisplayArranger()
     /// Phones with the app open, listed in the menu so the Mac can start the connection.
@@ -64,8 +69,25 @@ final class HostController: ObservableObject {
     private var spaceObserver: NSObjectProtocol?
     private let hostID: String
     private var hostKey: HostKey
-    /// The Extend/Mirror choice, applied to each new display.
-    private var prefersMirroring = UserDefaults.standard.bool(forKey: "mirror")
+    /// Names the current choice from what macOS says, and keeps the last choice between
+    /// launches; each new display gets the saved one.
+    private var choiceRule = DisplayChoiceRule(store: UserDefaults.standard)
+    /// Which choice the phone was last told. Each new client gets a new rule, and with it the
+    /// choice as it stands.
+    private var choiceSendRule = DisplayChoiceSendRule()
+    /// Whether the phone's Displays sheet is open and wants pictures, and when the next round
+    /// of them is due. Each new client gets a new rule, and with it pictures off.
+    private var pictureRule = DisplayPictureRule()
+    /// Whether a pick or the saved choice is being applied right now. Half-way through, macOS
+    /// and the pipeline describe neither the choice before nor the choice after, so the look
+    /// every second waits.
+    private var isApplyingChoice = false
+    /// All Displays: the screen layout the phone was last sent (code 18); nil when it was sent
+    /// none since the Mac last began drawing every screen. Each new client starts with nil.
+    private var layoutSent: AllDisplaysLayout?
+    /// All Displays: whether a stop, or a new layout, found by the look every second is
+    /// waiting its turn among the setups.
+    private var isFollowingScreens = false
     /// The Share sound switch: whether the Mac's sound goes to the phone. On until the user
     /// turns it off, and kept between launches. The Mac's own speakers play either way.
     @Published private(set) var shareSound = ShareSoundSetting(store: UserDefaults.standard).isOn
@@ -97,6 +119,10 @@ final class HostController: ObservableObject {
         })
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshMirroring() }
+        })
+        // The phone's Displays sheet: while it is open, a round of pictures when one is due.
+        timers.append(Timer.scheduledTimer(withTimeInterval: DisplayPictureRule.checkEvery, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeDisplayPicturesIfDue() }
         })
         // The phone's desktop strip: a look every half second finds a desktop added, moved or
         // removed, and macOS's own notice of a new active desktop is passed on at once.
@@ -176,10 +202,73 @@ final class HostController: ObservableObject {
         pending.removeAll { $0.transport == .wifi }
     }
 
-    func setMirroring(_ mirror: Bool) {
-        prefersMirroring = mirror
-        UserDefaults.standard.set(mirror, forKey: "mirror")
-        applyMirroring()
+    /// A pick of what the phone's screen shows, from the Mac menu's "Use As" or, with
+    /// `fromPhone`, from the phone's Displays sheet. The pick is applied, then macOS is asked
+    /// what the phone's display does and the pipeline whether it draws every screen, and those
+    /// answers are the choice from here on: published for the menu, saved for the next display
+    /// and launch, and sent to the phone. A pick that was not applied therefore leaves
+    /// everything as it was; it is logged and not tried again. The phone is told the choice
+    /// after its own pick whatever came of it.
+    ///
+    /// Built-in Display asks macOS to mirror and External Display to mirror nothing, and each
+    /// stops the drawing of every screen. All Displays asks macOS to mirror nothing, so the
+    /// phone's display stays an extra screen, and starts drawing every screen; when that does
+    /// not start and the choice before was Built-in Display, macOS is asked to mirror again.
+    ///
+    /// It takes its turn after the setups and picks already waiting, because starting and
+    /// stopping the drawing changes the pipeline.
+    /// UNVERIFIED on a real Mac: no test changes the Mac's displays.
+    func pickDisplayChoice(_ pick: DisplayChoice, fromPhone: Bool = false) {
+        // Another phone may have taken this one's place by the time the pick has been applied.
+        let asker = fromPhone ? client : nil
+        afterSetups { [self] in
+            isApplyingChoice = true
+            defer { isApplyingChoice = false }
+            let previous = choiceRule.current
+            switch pick {
+            case .all:
+                applyMirroring(DisplayChoiceRule.mirroring(for: .all))
+                if DisplayChoiceRule.drawsEveryScreen(for: .all, isMirroring: phoneDisplayMirrors) { await startAllDisplays() }
+                if pipeline?.showsAllDisplays != true {
+                    applyMirroring(DisplayChoiceRule.mirroringAfterAllDisplaysDidNotStart(previous: previous))
+                }
+            case .builtIn:
+                applyMirroring(DisplayChoiceRule.mirroring(for: .builtIn))
+                // Only once macOS mirrors: a pick it did not apply leaves All Displays as it was.
+                if phoneDisplayMirrors == true { await pipeline?.stopAllDisplays() }
+            case .external:
+                applyMirroring(DisplayChoiceRule.mirroring(for: .external))
+                await pipeline?.stopAllDisplays()
+            }
+            let now = choiceRule.picked(pick, isMirroring: phoneDisplayMirrors, showsAll: pipeline?.showsAllDisplays ?? false)
+            if now != pick {
+                log.notice("display choice \(pick.rawValue, privacy: .public) was not applied; it stays \(now.rawValue, privacy: .public)")
+            }
+            if displayChoice != now { displayChoice = now }
+            tellPhoneDisplayChoice(afterPick: fromPhone && asker === client)
+            tellPhoneDisplayLayout()
+        }
+    }
+
+    /// Runs `work` once every display setup, teardown and pick already waiting is done, so
+    /// that only one of them changes the pipeline at a time.
+    private func afterSetups(_ work: @escaping @MainActor () async -> Void) {
+        let previousTask = setupTask
+        setupTask = Task { @MainActor in
+            await previousTask?.value
+            await work()
+        }
+    }
+
+    /// Starts drawing every Mac screen into the phone's picture. Whether it started is read
+    /// from the pipeline afterwards; a failure is logged and not tried again.
+    private func startAllDisplays() async {
+        guard let pipeline else { return }
+        do {
+            try await pipeline.startAllDisplays()
+        } catch {
+            log.error("couldn't draw every screen: \(error, privacy: .public)")
+        }
     }
 
     /// Turns sharing the Mac's sound on or off, for the session that is streaming and every
@@ -191,21 +280,141 @@ final class HostController: ObservableObject {
     }
 
     /// Mirror: the phone's display copies the main display. Extend: it's a separate desktop.
-    private func applyMirroring() {
+    /// Whether macOS did it is not assumed: the caller asks macOS afterwards.
+    private func applyMirroring(_ mirror: Bool) {
         guard let displayID = pipeline?.displayID else { return }
+        let wanted = mirror ? CGMainDisplayID() : kCGNullDirectDisplay
+        // Already so: macOS is not made to set its displays up again for nothing.
+        guard CGDisplayMirrorsDisplay(displayID) != wanted else { return }
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success, let config else { return }
-        CGConfigureDisplayMirrorOfDisplay(config, displayID, prefersMirroring ? CGMainDisplayID() : kCGNullDirectDisplay)
+        CGConfigureDisplayMirrorOfDisplay(config, displayID, wanted)
         if CGCompleteDisplayConfiguration(config, .forSession) != .success {
             log.error("couldn't change mirroring")
         }
-        refreshMirroring()
     }
 
-    /// Picks up changes made in System Settings → Displays, too.
+    /// What macOS says of the phone's display now: whether it mirrors another display. Nil
+    /// while the phone has no display.
+    private var phoneDisplayMirrors: Bool? {
+        pipeline.map { CGDisplayMirrorsDisplay($0.displayID) != kCGNullDirectDisplay }
+    }
+
+    /// The look every second that picks up changes made in System Settings → Displays, too. A
+    /// change found is the choice from then on, for the menu and for the phone
+    /// (`DisplayChoiceRule.found` says when it is also saved). While All Displays is drawn it
+    /// also finds a screen added, removed, moved or resized.
     private func refreshMirroring() {
-        let mirroring = pipeline.map { CGDisplayMirrorsDisplay($0.displayID) != kCGNullDirectDisplay } ?? false
-        if mirroring != isMirroring { isMirroring = mirroring }
+        guard !isApplyingChoice else { return }
+        choiceRule.found(isMirroring: phoneDisplayMirrors, showsAll: pipeline?.showsAllDisplays ?? false, isStreaming: isStreaming)
+        if displayChoice != choiceRule.current { displayChoice = choiceRule.current }
+        tellPhoneDisplayChoice()
+        followAllDisplays()
+        tellPhoneDisplayLayout()
+    }
+
+    /// All Displays, on the look every second. When the choice has moved away from All
+    /// Displays, as when mirroring was turned on in System Settings, the Mac stops drawing
+    /// every screen. Otherwise, when the screens are no longer as they are drawn, it draws
+    /// them anew, and the phone is sent the new layout. Either takes its turn among the setups.
+    /// UNVERIFIED on a real Mac.
+    private func followAllDisplays() {
+        guard !isFollowingScreens, let pipeline, pipeline.showsAllDisplays,
+              choiceRule.current != .all || pipeline.screensChanged else { return }
+        isFollowingScreens = true
+        afterSetups { [self] in
+            defer { isFollowingScreens = false }
+            guard let pipeline = self.pipeline else { return }
+            if choiceRule.current != .all {
+                await pipeline.stopAllDisplays()
+            } else {
+                await pipeline.followScreens()
+            }
+            tellPhoneDisplayLayout()
+        }
+    }
+
+    /// A display has just come up for the phone: it gets the saved choice, and what macOS then
+    /// says of it, and whether every screen is being drawn, is the current choice. A saved All
+    /// Displays starts the drawing of every screen on the new display.
+    private func applySavedDisplayChoice() async {
+        guard pipeline != nil else { return }
+        isApplyingChoice = true
+        defer { isApplyingChoice = false }
+        let saved = choiceRule.saved
+        applyMirroring(DisplayChoiceRule.mirroring(for: saved))
+        if DisplayChoiceRule.drawsEveryScreen(for: saved, isMirroring: phoneDisplayMirrors) { await startAllDisplays() }
+        guard let pipeline, let mirrors = phoneDisplayMirrors else { return }
+        let now = choiceRule.appliedSavedChoice(isMirroring: mirrors, showsAll: pipeline.showsAllDisplays)
+        if displayChoice != now { displayChoice = now }
+    }
+
+    /// Tells the phone the current choice when it differs from the one it was last told
+    /// (`DisplayChoiceSendRule`): once its display is ready, then after each change. After the
+    /// phone's own pick it is told at once, changed or not and display or not, so its sheet
+    /// marks what the Mac really has.
+    private func tellPhoneDisplayChoice(afterPick: Bool = false) {
+        guard let client else { return }
+        if !afterPick {
+            guard isStreaming, let pipeline, pipeline.client === client else { return }
+        }
+        if let choice = choiceSendRule.check(displayChoice, afterPick: afterPick) {
+            client.send(.displayChoice(DisplayChoiceReport(choice: choice)))
+        }
+    }
+
+    /// All Displays: sends the phone where each screen is in the picture (code 18) after each
+    /// layout the Mac starts drawing: when it begins to draw every screen, and when a screen
+    /// was added, removed, moved or resized. Nothing is sent when the drawing stops; the
+    /// choice then reported (code 14) says so.
+    private func tellPhoneDisplayLayout() {
+        guard let layout = pipeline?.allDisplaysLayout else {
+            layoutSent = nil
+            return
+        }
+        guard isStreaming, let pipeline, let client, pipeline.client === client, layout != layoutSent else { return }
+        layoutSent = layout
+        client.send(.displayLayout(layout.report))
+    }
+
+    /// The phone's Displays sheet opened or closed: pictures on or off. Turned on, the first
+    /// round is taken at once.
+    private func setDisplayPictures(on: Bool) {
+        pictureRule.set(on: on)
+        takeDisplayPicturesIfDue()
+    }
+
+    /// Takes one round of the Displays sheet's pictures when `DisplayPictureRule` says one is
+    /// due, and sends them (`DisplayPictureRule.roundPictures`): the main display under
+    /// Built-in Display, the phone's display under External Display, and under All Displays
+    /// every screen together, put together from the round's stills by the layout the
+    /// every-screen picture is drawn by. A picture that could not be taken is left out, and
+    /// the phone keeps the one it has. UNVERIFIED on a real Mac; see `DisplayPictures`.
+    private func takeDisplayPicturesIfDue() {
+        guard pictureRule.isOn, isStreaming, let pipeline, let client, pipeline.client === client,
+              pictureRule.startsRound(at: ProcessInfo.processInfo.systemUptime) else { return }
+        let mainDisplay = CGMainDisplayID(), phoneDisplay = pipeline.displayID
+        // While the phone's display is a copy of another, its picture is that display's: used
+        // when macOS offers no picture of the copy itself.
+        let phoneMirrors = CGDisplayMirrorsDisplay(phoneDisplay) != kCGNullDirectDisplay
+        // Every screen that copies no other, as macOS arranges them: All Displays' picture.
+        let screens = AllDisplaysPicture.screenFrames()
+        Task { @MainActor in
+            let stills = await DisplayPictures.stills(of: [mainDisplay, phoneDisplay] + screens.map(\.id))
+            // Another phone took over, or this one left: the round was the old rule's, and the
+            // new rule is left alone.
+            guard client === self.client else { return }
+            // The sheet closed while the pictures were taken: they are not wanted.
+            guard self.pictureRule.roundEnded() else { return }
+            for which in DisplayPictureRule.roundPictures {
+                let jpeg: Data? = switch which {
+                case .builtIn: stills[mainDisplay].flatMap(DisplayPictures.jpeg(of:))
+                case .external: (stills[phoneDisplay] ?? (phoneMirrors ? stills[mainDisplay] : nil)).flatMap(DisplayPictures.jpeg(of:))
+                case .all: DisplayPictures.jpeg(ofAll: screens, stills: stills)
+                }
+                if let jpeg { client.send(.displayPicture(DisplayPicture(which: which, jpeg: jpeg))) }
+            }
+        }
     }
 
     func openScreenRecordingSettings() {
@@ -300,6 +509,10 @@ final class HostController: ObservableObject {
         client = channel
         clientTransport = transport
         desktopRule = DesktopSendRule()
+        // The new client has been told no choice, and has not asked for sheet pictures.
+        choiceSendRule = DisplayChoiceSendRule()
+        pictureRule = DisplayPictureRule()
+        layoutSent = nil
         // Presses the old client asked for are not the new one's.
         dropDesktopPresses()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
@@ -367,6 +580,10 @@ final class HostController: ObservableObject {
             pipeline?.sendKeyframe()
         case .message(.desktopRequest(let request)):
             switchDesktop(to: request)
+        case .message(.displayChoiceRequest(let request)):
+            pickDisplayChoice(request.choice, fromPhone: true)
+        case .message(.displayPicturesRequest(let request)):
+            setDisplayPictures(on: request.on)
         case .message:
             break
         case .closed(let error):
@@ -468,7 +685,7 @@ final class HostController: ObservableObject {
             // The switch may have been flipped while the display was set up.
             pipeline.setShareSound(shareSound)
             arranger.movableID = display.displayID
-            if prefersMirroring { applyMirroring() }
+            await applySavedDisplayChoice()
             if generation == self.generation { streaming(screen, width, height, fps) }
         }
     }
@@ -480,6 +697,8 @@ final class HostController: ObservableObject {
         status = SoundCaptureRule.status(streamingStatus, soundCaptureFailed: pipeline?.soundCaptureFailed ?? false)
         detail = "\(width / 2)×\(height / 2) pt (\(width)×\(height) px) · \(fps) fps"
         sendDesktopsIfChanged()
+        tellPhoneDisplayChoice()
+        tellPhoneDisplayLayout()
     }
 
     /// This Mac turned out unable to capture its sound while streaming: the status line says
@@ -561,6 +780,8 @@ final class HostController: ObservableObject {
         generation += 1
         isStreaming = false
         dropDesktopPresses()
+        // The phone that asked for sheet pictures is gone.
+        pictureRule = DisplayPictureRule()
         detail = nil
         arranger.movableID = nil
         // The phone can no longer send a release for a button it was holding.

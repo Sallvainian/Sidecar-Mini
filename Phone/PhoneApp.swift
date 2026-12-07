@@ -19,6 +19,14 @@ final class PhoneModel: ObservableObject {
     /// The desktops of the screen this phone shows, as the Mac of the session on screen last
     /// reported them; nil until it has, and again when the session ends.
     @Published private(set) var desktops: DesktopList?
+    /// What this phone's screen shows on the Mac (a copy of its main display, an extra screen,
+    /// or every screen at once), as the Mac of the session on screen last reported it; nil
+    /// until it has, and again when the session ends. The Displays sheet marks this choice
+    /// and no other: a tap in the sheet only asks the Mac.
+    @Published private(set) var displayChoice: DisplayChoice?
+    /// The Displays sheet's pictures, as the Mac of the session on screen last sent them, by
+    /// the choice each belongs under; empty until it has, and again when the session ends.
+    @Published private(set) var displayPictures: [DisplayChoice: UIImage] = [:]
     @Published var showsControls = false
     /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
     /// runs, through the deck going away and coming back, and starts false at each launch.
@@ -227,6 +235,7 @@ final class PhoneModel: ObservableObject {
                 self.desktops = list
             }
         }
+        followDisplays(of: candidate)
         // Both are called on the session's own queue. The player takes them only from the
         // session it was told is on screen (`follow`).
         let macSound = macSound
@@ -260,6 +269,10 @@ final class PhoneModel: ObservableObject {
             session = candidate
             macSound.follow(ObjectIdentifier(candidate))
             desktops = candidate.desktops
+            // The choice its Mac reported during the handshake, if any; pictures come only
+            // once the sheet asks this Mac for them.
+            displayChoice = candidate.displayChoice
+            displayPictures = [:]
             state = newState
             showsControls = false
             trustProblem = nil
@@ -306,6 +319,7 @@ final class PhoneModel: ObservableObject {
                 self.desktops = list
             }
         }
+        followDisplays(of: newSession)
         // Both are called on the session's own queue, as in `accept`.
         let macSound = macSound
         let id = ObjectIdentifier(newSession)
@@ -314,11 +328,32 @@ final class PhoneModel: ObservableObject {
         session = newSession
         macSound.follow(id)
         desktops = nil
+        displayChoice = nil
+        displayPictures = [:]
         state = .connecting
         showsControls = false
         trustProblem = nil
         UIApplication.shared.isIdleTimerDisabled = true
         newSession.start()
+    }
+
+    /// Takes the choice and the sheet pictures a session's Mac sends, once that session is the
+    /// one on screen. Until then a choice waits in `ClientSession.displayChoice`.
+    private func followDisplays(of followed: ClientSession) {
+        followed.onDisplayChoice = { [weak self, weak followed] choice in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                self.displayChoice = choice
+            }
+        }
+        followed.onDisplayPicture = { [weak self, weak followed] picture in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                // Bytes that are no picture leave the last picture in place.
+                guard let image = UIImage(data: picture.jpeg) else { return }
+                self.displayPictures[picture.which] = image
+            }
+        }
     }
 
     func disconnect() {
@@ -357,6 +392,8 @@ final class PhoneModel: ObservableObject {
         case .closed:
             session = nil
             desktops = nil
+            displayChoice = nil
+            displayPictures = [:]
             macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -365,6 +402,8 @@ final class PhoneModel: ObservableObject {
             trustProblem = refusal.message(thisDevice: "this iPhone")
             session = nil
             desktops = nil
+            displayChoice = nil
+            displayPictures = [:]
             macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -432,6 +471,8 @@ private struct StreamScreen: View {
     @State private var draftMargin: Double?
     /// The deck's More panel (layout picker, "Connection and screen") is open.
     @State private var showsMore = false
+    /// The Displays sheet is open: the deck's Displays button opened it.
+    @State private var showsDisplays = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The keyboard and trackpad keep clear of the safe area; iOS reports no side insets on some
@@ -480,8 +521,16 @@ private struct StreamScreen: View {
 
                     if laptop {
                         InputDeck(session: session, desktops: model.desktops, showsMore: $showsMore,
-                                  extraKeysOpen: $model.extraKeysOpen)
+                                  showsDisplays: $showsDisplays, extraKeysOpen: $model.extraKeysOpen)
                             .overlay {
+                                if showsDisplays {
+                                    // Over the deck only: the Mac picture above stays live, and
+                                    // touches on it go to the Mac as always.
+                                    DisplaysSheet(current: model.displayChoice, pictures: model.displayPictures,
+                                                  onPick: { session.send(DisplayChoiceRequest(choice: $0)) },
+                                                  onClose: { showsDisplays = false })
+                                        .transition(slideUp)
+                                }
                                 if showsMore {
                                     MorePanel(onClose: { showsMore = false },
                                               onConnection: {
@@ -531,9 +580,21 @@ private struct StreamScreen: View {
             // With Reduce Motion the deck and the More panel appear without sliding.
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
-            // The More panel closes when the deck goes away.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsDisplays)
+            // The More panel and the Displays sheet close when the deck goes away.
             .onChange(of: laptop) { _, shown in
-                if !shown { showsMore = false }
+                if !shown {
+                    showsMore = false
+                    showsDisplays = false
+                }
+            }
+            // The Displays sheet belongs to the session it was opened in: it closes when
+            // another session takes this one's place.
+            .onChange(of: ObjectIdentifier(session)) { showsDisplays = false }
+            // The Mac sends the sheet's pictures only while the sheet is open: opening asks
+            // for them, and closing, whatever closed it, asks it to stop.
+            .onChange(of: showsDisplays) { _, open in
+                session.send(DisplayPicturesRequest(on: open))
             }
         }
         .ignoresSafeArea()

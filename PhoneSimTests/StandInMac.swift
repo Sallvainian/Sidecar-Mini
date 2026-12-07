@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import SidecarKit
+import UIKit
 
 /// Plays the Mac for the phone app in the simulator. The real Mac app can't take part there:
 /// the simulator has no USB and no iCloud Keychain, so it never gets the real Mac's key.
@@ -8,8 +9,12 @@ import SidecarKit
 /// It makes a key of its own, which the test hands to the phone app when it launches it
 /// (`launchEnvironment`), advertises itself on Bonjour like the Mac app, and records every
 /// message the phone sends. It shows no picture: it sends one empty video frame,
-/// which is enough for the phone app to treat the session as streaming. After that it sends
+/// which is enough for the phone app to treat the session as streaming, and after it, when a
+/// test set one, what the phone's screen shows (`reportsDisplayChoice`). After that it sends
 /// only what a test tells it to (`send`), and sound when a test starts it (`startSound`).
+/// A pick from the phone's Displays sheet and its requests for the sheet's pictures are
+/// recorded like every other message and answered with nothing. It draws no screens either:
+/// a test that has it report All Displays sends the screen layout itself (`screenLayout`).
 final class StandInMac {
     enum Event {
         case message(Message)
@@ -40,6 +45,9 @@ final class StandInMac {
     /// When set, the phone is turned away after it says hello, the way the Mac app turns away a
     /// phone on another format version.
     var refusesWithVersion: Int?
+    /// When set, the phone is told this choice right after its hello, the way the Mac app
+    /// reports what the phone's screen shows once that screen is ready.
+    var reportsDisplayChoice: DisplayChoice?
 
     // The sound being sent; touched only on `queue`.
     private var soundTimer: DispatchSourceTimer?
@@ -117,6 +125,36 @@ final class StandInMac {
     /// With no phone connected nothing is sent.
     func send(_ message: Message) {
         queue.async { self.channel?.send(message) }
+    }
+
+    // MARK: - Displays sheet
+
+    /// A picture of one plain colour, as large as the Mac app's pictures for the phone's
+    /// Displays sheet: a JPEG 480 × 300 pixels, a Mac display's shape with its longer side at
+    /// `DisplayPicture.longestSide`.
+    static func plainPicture(_ colour: UIColor) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        let size = CGSize(width: DisplayPicture.longestSide, height: 300)
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.9) { context in
+            colour.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// Where each Mac screen is in the picture, as the Mac app sends it (code 18) while All
+    /// Displays is the choice: a 1512 × 982 main screen with the phone's own 1032 × 774
+    /// screen to its right, a little lower, in a picture of 2064 × 1548 pixels, and
+    /// `withMonitor` a 1920 × 1080 monitor to the left of the two.
+    static func screenLayout(withMonitor: Bool) -> DisplayLayoutReport {
+        var frames: [(id: UInt32, frame: CGRect)] = [
+            (id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982)),
+            (id: 7, frame: CGRect(x: 1512, y: 100, width: 1032, height: 774)),
+        ]
+        if withMonitor { frames.append((id: 9, frame: CGRect(x: -1920, y: -200, width: 1920, height: 1080))) }
+        return AllDisplaysLayout(frames: frames, pictureArea: CGSize(width: 2064, height: 1548)).report
     }
 
     // MARK: - Sound
@@ -212,6 +250,9 @@ final class StandInMac {
                         channel.finish(with: .refused(Refusal(hostName: self.name, protocolVersion: version)))
                     } else {
                         channel.send(.videoFrame(VideoFrame(captureTime: 0, isKeyframe: true, data: Data())))
+                        if let choice = self.reportsDisplayChoice {
+                            channel.send(.displayChoice(DisplayChoiceReport(choice: choice)))
+                        }
                     }
                 }
             case .closed:

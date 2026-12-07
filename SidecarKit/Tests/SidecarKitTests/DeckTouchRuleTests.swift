@@ -48,7 +48,7 @@ final class DeckTouchRuleTests: XCTestCase {
 
     /// E01-REQ-08: the press does what layout A's button does. esc and tab are keys, which go
     /// down at the touch and come up at the lift wherever the finger is by then; Keyboard,
-    /// Emoji, Zoom, Extra keys and More act when the finger lifts.
+    /// Emoji, Displays, Zoom, Extra keys and More act when the finger lifts.
     func testAPressActsWithLayoutAsTiming() throws {
         let frames = closed
         for button in DeckLayoutC.leftIcons + DeckLayoutC.rightIcons {
@@ -76,7 +76,7 @@ final class DeckTouchRuleTests: XCTestCase {
             }
         }
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .actsOnLift },
-                       [.keyboard, .emoji, .zoom, .extraKeys, .more])
+                       [.keyboard, .emoji, .displays, .zoom, .extraKeys, .more])
     }
 
     /// E01-REQ-08: a finger that leaves the area of an icon that acts on lift, then lifts, does
@@ -162,7 +162,7 @@ final class DeckTouchRuleTests: XCTestCase {
     /// nothing, and it never becomes a trackpad touch, however far it slides into the trackpad.
     func testATouchThatStartsOnAnOffIconIsSwallowed() throws {
         let frames = closed
-        let off: [DeckButton] = [.apps, .microphone, .displays]
+        let off: [DeckButton] = [.apps, .microphone]
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, off)
         for button in off {
             let area = try XCTUnwrap(frames.touchAreas[button])

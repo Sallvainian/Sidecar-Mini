@@ -4,6 +4,10 @@ import SidecarKit
 
 /// One streaming session's worth of machinery: virtual display → capture → encoder → client,
 /// and beside the picture the Mac's sound: capture → client, while Share sound is on.
+///
+/// While All Displays is the choice the one picture has two sources: the phone display's
+/// frames go to `AllDisplaysPicture` with those of every other Mac screen, and the frames it
+/// draws go to the encoder. The stream, its size and the sound stay as they are.
 final class Pipeline {
     struct Stats {
         var frames = 0
@@ -30,6 +34,17 @@ final class Pipeline {
     /// Most recent frame, re-encoded as a keyframe when a client asks and the screen is idle
     /// (ScreenCaptureKit sends nothing while nothing changes). Touched only on `capture.queue`.
     private var lastFrame: CVPixelBuffer?
+    /// The phone display's own most recent frame, whatever is being encoded: what All Displays
+    /// starts from, and what is shown again when it stops. Touched only on `capture.queue`.
+    private var displayFrame: CVPixelBuffer?
+    /// All Displays: draws every Mac screen into the frames that are encoded; nil while the
+    /// phone display's frames are encoded as they come. Touched only on `capture.queue`.
+    private var allDisplaysPicture: AllDisplaysPicture?
+    /// All Displays: the streams of the Mac's other screens.
+    @MainActor private var otherScreens: OtherScreenStreams?
+    /// The layout every Mac screen is being drawn by; nil while the Mac draws the phone's
+    /// display alone. The input injector maps touches by the same layout.
+    @MainActor private(set) var allDisplaysLayout: AllDisplaysLayout?
 
     // Touched from encoder callback threads.
     private let lock = NSLock()
@@ -66,6 +81,12 @@ final class Pipeline {
         capture.queue.sync { self.encoder = encoder }
         capture.onFrame = { [weak self] pixelBuffer, time in
             guard let self else { return }
+            self.displayFrame = pixelBuffer
+            if let picture = self.allDisplaysPicture {
+                // All Displays: the phone's display is one screen of the picture drawn there.
+                picture.setFrame(pixelBuffer, for: self.displayID)
+                return
+            }
             self.lastFrame = pixelBuffer
             self.encoder?.encode(pixelBuffer, at: time)
         }
@@ -111,10 +132,16 @@ final class Pipeline {
         do {
             let encoder = try makeEncoder()
             try await capture.update(displayID: displayID, pixelWidth: pixelWidth, pixelHeight: pixelHeight, fps: fps)
+            // All Displays: the picture has a new size, so every screen has a new place in it.
+            // The drawing changes size together with the encoder.
+            let layout = currentLayout()
             capture.queue.sync {
                 self.encoder = encoder
                 self.lastFrame = nil
+                self.displayFrame = nil
+                self.allDisplaysPicture?.set(layout: layout, fps: fps)
             }
+            await followAllDisplays(layout)
             return true
         } catch {
             log.error("in-place resize failed: \(error, privacy: .public)")
@@ -125,6 +152,7 @@ final class Pipeline {
     /// Stops capture and removes the virtual display from macOS.
     func stop() async {
         lock.withLock { isStopped = true }
+        await endAllDisplays(showingTheDisplayAgain: false)
         await capture.stop()
         capture.queue.sync { encoder = nil }
         display = nil
@@ -138,6 +166,134 @@ final class Pipeline {
                 encoder.encode(frame, at: CMClockGetTime(CMClockGetHostTimeClock()))
             }
         }
+    }
+
+    // MARK: - All Displays
+
+    /// Whether every Mac screen is being drawn into the phone's picture.
+    @MainActor var showsAllDisplays: Bool { allDisplaysLayout != nil }
+
+    /// Where every Mac screen sits in a picture of the phone's size, as macOS arranges the
+    /// screens now.
+    private func currentLayout() -> AllDisplaysLayout {
+        AllDisplaysLayout(frames: AllDisplaysPicture.screenFrames(), pictureArea: CGSize(width: pixelWidth, height: pixelHeight))
+    }
+
+    /// Starts drawing every Mac screen into the phone's picture: a stream for each other
+    /// screen, the phone display's latest frame to begin with, and a new encoder, so the phone
+    /// gets the new picture as a fresh keyframe. Throws when macOS lists no screen or a stream
+    /// does not start; the phone display's own picture then goes on untouched.
+    /// UNVERIFIED on a real Mac.
+    @MainActor
+    func startAllDisplays() async throws {
+        guard allDisplaysLayout == nil else { return }
+        let layout = currentLayout()
+        guard !layout.screens.isEmpty else { throw AllDisplaysError.noScreens }
+        let picture = AllDisplaysPicture(layout: layout, fps: fps, queue: capture.queue)
+        let streams = OtherScreenStreams(phoneDisplay: displayID, queue: capture.queue) { [weak picture] screen, frame in
+            picture?.setFrame(frame, for: screen)
+        }
+        let encoder: H264Encoder
+        do {
+            try await streams.follow(layout, fps: fps)
+            // Last, with nothing after it that can fail: from here the old encoder's frames
+            // are no longer sent.
+            encoder = try makeEncoder()
+        } catch {
+            await streams.stop()
+            throw error
+        }
+        picture.onFrame = { [weak self] frame, time in
+            guard let self else { return }
+            self.lastFrame = frame
+            self.encoder?.encode(frame, at: time)
+        }
+        capture.queue.sync {
+            self.encoder = encoder
+            self.lastFrame = nil
+            self.allDisplaysPicture = picture
+            // The phone's display may be showing nothing new: its latest frame is drawn at once.
+            picture.setFrame(self.displayFrame, for: self.displayID)
+            picture.start()
+        }
+        otherScreens = streams
+        allDisplaysLayout = layout
+        injector.setAllDisplaysLayout(layout)
+        log.notice("drawing every screen: \(layout.screens.count) screens in \(self.pixelWidth)x\(self.pixelHeight)")
+    }
+
+    /// Whether the screens are no longer as they are drawn: one was added, removed, moved or
+    /// resized, or one is still waiting for its stream.
+    @MainActor var screensChanged: Bool {
+        guard let allDisplaysLayout else { return false }
+        return currentLayout() != allDisplaysLayout || otherScreens?.isWaiting == true
+    }
+
+    /// Draws by the screens as macOS arranges them now, when `screensChanged`. If a new
+    /// screen's stream does not start, drawing every screen stops and the phone display's own
+    /// picture is shown again.
+    @MainActor
+    func followScreens() async {
+        guard screensChanged else { return }
+        let layout = currentLayout()
+        let fps = fps
+        capture.queue.sync { self.allDisplaysPicture?.set(layout: layout, fps: fps) }
+        await followAllDisplays(layout)
+    }
+
+    /// Makes the other screens' streams, and where touches land, fit a layout the picture is
+    /// already drawn by. Nothing while the Mac draws the phone's display alone.
+    @MainActor
+    private func followAllDisplays(_ layout: AllDisplaysLayout) async {
+        guard allDisplaysLayout != nil, let streams = otherScreens else { return }
+        // The picture is drawn by this layout already, so touches land by it from now on, not
+        // only once the streams fit it.
+        injector.setAllDisplaysLayout(layout)
+        do {
+            guard !layout.screens.isEmpty else { throw AllDisplaysError.noScreens }
+            try await streams.follow(layout, fps: fps)
+        } catch {
+            log.error("couldn't go on drawing every screen: \(error, privacy: .public)")
+            await endAllDisplays(showingTheDisplayAgain: true)
+            return
+        }
+        // Asked again every second while a screen waits for its stream: only a change is news.
+        if layout != allDisplaysLayout {
+            log.notice("drawing every screen anew: \(layout.screens.count) screens in \(self.pixelWidth)x\(self.pixelHeight)")
+        }
+        allDisplaysLayout = layout
+    }
+
+    /// Stops drawing every Mac screen: the phone display's own picture is encoded again, by a
+    /// new encoder, starting with its latest frame. Nothing while it was not drawing them.
+    @MainActor
+    func stopAllDisplays() async {
+        await endAllDisplays(showingTheDisplayAgain: true)
+    }
+
+    @MainActor
+    private func endAllDisplays(showingTheDisplayAgain: Bool) async {
+        guard allDisplaysLayout != nil else { return }
+        allDisplaysLayout = nil
+        injector.setAllDisplaysLayout(nil)
+        let streams = otherScreens
+        otherScreens = nil
+        // When no new encoder can be made the one in use goes on.
+        let encoder = showingTheDisplayAgain ? try? makeEncoder() : nil
+        capture.queue.sync {
+            self.allDisplaysPicture?.stop()
+            self.allDisplaysPicture = nil
+            guard showingTheDisplayAgain else { return }
+            if let encoder { self.encoder = encoder }
+            // The phone's display may be showing nothing new: its latest frame goes out at once.
+            self.lastFrame = self.displayFrame
+            if let frame = self.lastFrame, let encoder = self.encoder {
+                encoder.requestKeyframe()
+                encoder.encode(frame, at: CMClockGetTime(CMClockGetHostTimeClock()))
+            }
+        }
+        await streams?.stop()
+        log.notice("stopped drawing every screen")
     }
 
     /// Counters since the last call.

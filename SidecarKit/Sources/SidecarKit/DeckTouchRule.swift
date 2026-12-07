@@ -17,8 +17,8 @@ public enum DeckTouchRule {
         /// A press of an icon or of one of the six extra keys.
         case press(DeckTarget)
         /// The touch started on something drawn "off": an icon a later change wires (Apps,
-        /// Microphone, Displays) or the open Zoom pair. Nothing is sent for it, and it never
-        /// becomes a trackpad touch, however far it slides.
+        /// Microphone) or the open Zoom pair. Nothing is sent for it, and it never becomes a
+        /// trackpad touch, however far it slides.
         case swallowed(DeckTarget)
         /// A trackpad touch: the pointer moves, a tap clicks. It presses nothing it slides over.
         case trackpad
