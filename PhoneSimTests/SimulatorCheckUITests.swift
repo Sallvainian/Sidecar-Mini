@@ -3809,7 +3809,7 @@ final class SimulatorCheckUITests: XCTestCase {
             let again = mac.openResultTimes[answers - 1]
             XCTAssertTrue(note.waitForExistence(timeout: 2), "no note after the Mac answered again that it could not open the app")
             let middle = note.frame
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.midX, dy: middle.midY)).tap()
+            screenPoint(CGPoint(x: middle.midX, y: middle.midY)).tap()
             let tapped = Date().timeIntervalSince(again)
             if tapped < 3 {
                 let gone = waitUntil(max(0.1, 3.4 - tapped)) { !note.exists }
@@ -3938,7 +3938,7 @@ final class SimulatorCheckUITests: XCTestCase {
         let calculator = element("allapp-Calculator").frame
         XCTAssertFalse(element("allapp-add-Calculator").frame.contains(CGPoint(x: calculator.midX, y: calculator.midY)),
                        "the middle of Calculator's cell is inside its plus badge")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: calculator.midX, dy: calculator.midY)).tap()
+        screenPoint(CGPoint(x: calculator.midX, y: calculator.midY)).tap()
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         XCTAssertTrue(appOpenRequests.isEmpty, "a tap on Calculator in Edit mode asked the Mac to open \(appOpenRequests)")
         XCTAssertTrue(sheet.exists, "a tap on Calculator in Edit mode closed the launcher sheet")
@@ -3946,7 +3946,7 @@ final class SimulatorCheckUITests: XCTestCase {
 
         // E06-REQ-17: the tick is no button. A tap on it changes nothing.
         let tick = showInTheLauncher("allapp-added-Safari")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: tick.midX, dy: tick.midY)).tap()
+        screenPoint(CGPoint(x: tick.midX, y: tick.midY)).tap()
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         XCTAssertEqual(myAppsInTheLauncher(), Self.sevenStartingNames, "a tap on Safari's tick changed My Apps")
         XCTAssertTrue(element("allapp-added-Safari").exists, "Safari's tick went when it was tapped")
@@ -6678,16 +6678,25 @@ final class SimulatorCheckUITests: XCTestCase {
         CGPoint(x: frame.midX, y: frame.midY)
     }
 
+    /// A point of the screen, to touch. It is built from the Mac picture's element and not
+    /// from the application: on the iPhone Duo simulator the runner sends a touch built from
+    /// the application element to another display than the one the app's window is on, and
+    /// it reaches nothing (GitHub run 47801524075: the five such touches were sent to
+    /// display 0, the 36 built from an element in the window to display 3).
+    private func screenPoint(_ point: CGPoint) -> XCUICoordinate {
+        let picture = element("stream")
+        let corner = picture.frame.origin
+        return picture.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - corner.x, dy: point.y - corner.y))
+    }
+
     /// One finger pressed on the screen at `from` for half a second, or for `press` seconds,
     /// dragged slowly to `to` and held there for half a second before it lifts. Both are
     /// points of the screen. The press before the move is what the launcher's design names
     /// for picking an app up; an app is picked up without it too. The hold at the end keeps
     /// a list that the drag scrolled from running on.
     private func drag(from: CGPoint, to: CGPoint, pressFor press: TimeInterval = 0.5) {
-        let corner = app.coordinate(withNormalizedOffset: .zero)
-        corner.withOffset(CGVector(dx: from.x, dy: from.y))
-            .press(forDuration: press, thenDragTo: corner.withOffset(CGVector(dx: to.x, dy: to.y)),
-                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        screenPoint(from).press(forDuration: press, thenDragTo: screenPoint(to), withVelocity: .slow, thenHoldForDuration: 0.5)
     }
 
     /// Pushes the launcher sheet's list back down until All Apps' title is at `rest`, where
@@ -6723,7 +6732,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(part.waitForExistence(timeout: 5), "no \(identifier) in the launcher sheet", file: file, line: line)
         let sheet = launcherSheet.frame, place = part.frame
         if place.maxY > sheet.maxY - 4 {
-            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.midX, dy: sheet.maxY - 12))
+            let from = screenPoint(CGPoint(x: sheet.midX, y: sheet.maxY - 12))
             // 24 pt more than the part is hidden by: the list only starts to move after a few points.
             from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(place.maxY - sheet.maxY + 24))),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -6764,7 +6773,7 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(identifier) in the launcher sheet", file: file, line: line)
         let sheet = launcherSheet.frame, place = cell.frame
         if place.maxY > sheet.maxY {
-            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.midX, dy: sheet.maxY - 12))
+            let from = screenPoint(CGPoint(x: sheet.midX, y: sheet.maxY - 12))
             // 20 pt more than the app is hidden by: the list only starts to move after a few points.
             from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(place.maxY - sheet.maxY + 20))),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
