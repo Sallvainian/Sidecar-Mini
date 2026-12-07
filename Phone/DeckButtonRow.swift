@@ -34,15 +34,15 @@ import UIKit.UIGestureRecognizerSubclass
 /// trackpad's until it lifts, so sliding over an icon presses nothing.
 final class DeckButtonRowView: UIView {
     var onKey: ((KeyEvent) -> Void)?
-    /// A button that acts on lift was tapped: Apps, Keyboard, Emoji, Displays, Zoom, Extra keys
-    /// or More.
+    /// A button that acts on lift was tapped: Apps, Microphone, Keyboard, Emoji, Displays, Zoom,
+    /// Extra keys or More.
     var onAction: ((DeckButton) -> Void)?
     /// While the Zoom pair is open, a finger touched down somewhere other than the pair and the
     /// Zoom button: a key, the trackpad, another button, the Mac picture.
     var onTouchOutsideZoomPair: (() -> Void)?
-    /// The buttons drawn blue: Apps while the launcher sheet is open, Keyboard while the keys
-    /// are hidden, Zoom while its pair is open, Extra keys while the six keys show, More while
-    /// its panel is open.
+    /// The buttons drawn blue: Apps while the launcher sheet is open, Microphone while
+    /// dictation listens, Keyboard while the keys are hidden, Zoom while its pair is open, Extra
+    /// keys while the six keys show, More while its panel is open.
     var onButtons: Set<DeckButton> = [] {
         didSet {
             guard onButtons != oldValue else { return }
@@ -83,9 +83,9 @@ final class DeckButtonRowView: UIView {
         didSet { zoomPair.off = zoomOff }
     }
     /// The buttons that are "off" just now although they are wired (`DeckButton.offNow`): Apps
-    /// while the Mac's picture is not showing. Such a button is drawn faint, and a touch that
-    /// starts on it gives no vibration and does nothing; in layout C it also never becomes a
-    /// trackpad touch.
+    /// and Microphone while the Mac's picture is not showing. Such a button is drawn faint, and
+    /// a touch that starts on it gives no vibration and does nothing; in layout C it also never
+    /// becomes a trackpad touch.
     var offNow: Set<DeckButton> = [] {
         didSet {
             guard offNow != oldValue else { return }

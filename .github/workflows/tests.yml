@@ -61,8 +61,8 @@ jobs:
   simulator:
     name: Phone app in the iPhone Duo simulator
     # The phone app's side of the device checklist, against a stand-in Mac: connecting, tap and
-    # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the buttons not
-    # built yet, the More panel; layout B's side keys, sizes, touch areas, extra keys and Zoom
+    # drag, the laptop deck (layout A's keys, esc, tab, the Keyboard button, the More panel;
+    # layout B's side keys, sizes, touch areas, extra keys and Zoom
     # pair; layout C's icons on the trackpad, sizes, the rule that only a touch that starts on
     # an icon presses it, extra keys and Zoom pair; switching between A, B and C; and the
     # desktop strip: the desktops the stand-in Mac reports, in layout A's row and on the
@@ -103,7 +103,17 @@ jobs:
     # the app restarts, with an app the stand-in Mac's next list leaves out hidden and back
     # when a later list has it: nothing checks that a real Mac lists, draws or opens
     # anything, and the drags are the test runner's, so nothing checks how a drag feels
-    # under a finger),
+    # under a finger; and dictation, with a stand-in recogniser in the app that plays each
+    # test's script in place of the microphone and Apple's speech recogniser, because the
+    # check cannot speak: the Microphone button "off" until the first picture, a tap turning
+    # it on and a finger that slides off it starting nothing, the bubble showing the words
+    # heard, each phrase reaching the stand-in Mac as text (message code 25) exactly, accents,
+    # Japanese and a line break included, with the joining space and with no key sent, the
+    # stop after 3 seconds without new words, a second tap and the deck going away each
+    # sending the words not yet sent once, a recogniser failure doing the same, the message
+    # for the microphone and the one for speech recognition switched off, and French asked
+    # for on the phone and then by Apple's servers: nothing checks the real microphone,
+    # Apple's recogniser, iOS's two permission questions or that a Mac types anything),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
     # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
@@ -126,7 +136,10 @@ jobs:
     # after those, 60 tests in all, and have never run: they are compiled, and what they
     # check of Edit mode, the drags above all, is untested until a run here has passed them.
     # One of them moves the hinge and taps with AXe, one drags apps and the list with the
-    # test runner, and one restarts the app.
+    # test runner, and one restarts the app. The seven dictation tests came after those, 67
+    # tests in all, and have never run: they are compiled, and what they check of dictation
+    # is untested until a run here has passed them. None of them uses AXe, and between them
+    # they wait on the clock for about a minute and a half.
     # The sound tests wait on the clock for about 160 seconds between them, 85 of those in
     # the background test. They have never run:
     # if this runner's simulator has no sound output for the app's player to start on, or

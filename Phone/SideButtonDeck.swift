@@ -125,7 +125,8 @@ struct SideButtonDeck: UIViewRepresentable {
     let zoomPairOpen: Bool
     /// The halves of the Zoom pair that are "off" just now: zoom out at 1x, zoom in at 4x.
     let zoomOff: Set<ZoomButton>
-    /// The buttons that are "off" just now: Apps while the Mac's picture is not showing.
+    /// The buttons that are "off" just now: Apps and Microphone while the Mac's picture is not
+    /// showing.
     let offNow: Set<DeckButton>
     /// The desktops the Mac reported; nil until it has.
     let desktops: DesktopList?

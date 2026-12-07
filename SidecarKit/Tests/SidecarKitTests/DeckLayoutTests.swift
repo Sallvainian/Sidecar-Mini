@@ -124,33 +124,38 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertEqual(DeckButton.more.label(isOn: true), "More")
     }
 
-    /// E01-REQ-12, -15, -16, E04-REQ-01, E06-REQ-01: esc and tab are keys; Apps, Keyboard,
-    /// Displays, Zoom, Extra keys and More act on lift; the one left, Microphone, is off.
+    /// E01-REQ-12, -15, -16, E04-REQ-01, E06-REQ-01, E07-REQ-01: esc and tab are keys; Apps,
+    /// Microphone, Keyboard, Displays, Zoom, Extra keys and More act on lift; no button is
+    /// left that a later change wires.
     func testBehaviours() {
         XCTAssertEqual(DeckButton.escape.behaviour, .key(MacKey.escape))
         XCTAssertEqual(DeckButton.tab.behaviour, .key(MacKey.tab))
-        for button in [DeckButton.apps, .keyboard, .displays, .zoom, .extraKeys, .more] {
+        for button in [DeckButton.apps, .microphone, .keyboard, .displays, .zoom, .extraKeys, .more] {
             XCTAssertEqual(button.behaviour, .actsOnLift, "\(button)")
         }
         XCTAssertEqual(DeckButton.emoji.behaviour, DeckButton.emojiIsWired ? .actsOnLift : .off)
-        XCTAssertEqual(DeckButton.microphone.behaviour, .off)
-        XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, [.microphone])
+        XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, DeckButton.emojiIsWired ? [] : [.emoji])
         XCTAssertTrue(DeckButton.apps.hasOnState, "Apps shows on while the launcher sheet is open")
+        XCTAssertTrue(DeckButton.microphone.hasOnState, "Microphone shows on while the phone listens")
+        XCTAssertEqual(DeckButton.microphone.label(), "Dictate")
+        XCTAssertEqual(DeckButton.microphone.label(isOn: true), "Dictate", "the label is the same while listening")
         XCTAssertTrue(DeckButton.displays.hasOnState, "Displays shows on while its sheet is open")
         XCTAssertEqual(DeckButton.allCases.filter { !$0.hasOnState }, [.escape, .tab, .emoji])
     }
 
-    /// E06-REQ-01: Apps is "off" just now while the Mac's picture is not showing, and only
-    /// Apps; while it is showing nothing is. An "off just now" button is off like one not
-    /// built yet, and Microphone stays off either way.
-    func testAppsIsOffJustNowWhileNotStreaming() {
-        XCTAssertEqual(DeckButton.offNow(isStreaming: false), [.apps])
+    /// E06-REQ-01, E07-REQ-01: Apps and Microphone are "off" just now while the Mac's picture
+    /// is not showing, and only those two; while it is showing nothing is. An "off just now"
+    /// button is off like one whose behaviour is off.
+    func testAppsAndMicrophoneAreOffJustNowWhileNotStreaming() {
+        XCTAssertEqual(DeckButton.offNow(isStreaming: false), [.apps, .microphone])
         XCTAssertEqual(DeckButton.offNow(isStreaming: true), [])
         let off = DeckButton.offNow(isStreaming: false)
-        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff(offNow: off) }, [.apps, .microphone])
-        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff(offNow: DeckButton.offNow(isStreaming: true)) }, [.microphone])
-        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff() }, [.microphone])
+        let unwired: [DeckButton] = DeckButton.emojiIsWired ? [] : [.emoji]
+        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff(offNow: off) }, [.apps, .microphone] + unwired)
+        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff(offNow: DeckButton.offNow(isStreaming: true)) }, unwired)
+        XCTAssertEqual(DeckButton.allCases.filter { $0.isOff() }, unwired)
         XCTAssertEqual(DeckButton.apps.behaviour, .actsOnLift, "what Apps does when it is not off never changes")
+        XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift, "what Microphone does when it is not off never changes")
     }
 
     // MARK: - Extra keys and the Zoom pair

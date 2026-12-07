@@ -16,10 +16,14 @@ final class BackgroundAudio {
         engine.connect(player, to: engine.mainMixerNode, format: format)
     }
 
+    /// Whether the silence is playing, so the phone's shared audio session must stay active.
+    var isRunning: Bool { engine.isRunning }
+
     func start() {
         guard !engine.isRunning else { return }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
+            // Playback, mixed with other apps' sound; `PhoneAudio` decides it for the whole app.
+            try PhoneAudio.setCategory()
             try AVAudioSession.sharedInstance().setActive(true)
             let format = engine.mainMixerNode.outputFormat(forBus: 0)
             // A freshly allocated buffer is all zeros: one second of silence, looped.

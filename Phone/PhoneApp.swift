@@ -95,6 +95,10 @@ final class PhoneModel: ObservableObject {
     private let backgroundAudio = BackgroundAudio()
     /// Plays the Mac's sound for the session on screen, while the Mac sends any.
     let macSound = MacSoundPlayer()
+    /// Dictation: listens when the deck's Microphone button is tapped and sends each phrase to
+    /// the Mac of the session on screen. It stops when that session ends or another takes its
+    /// place, and when the app stops being the one in front.
+    let dictation = DictationModel()
 
     /// iOS tells apps only "iPhone", so the user types the name they gave this phone; the Mac
     /// shows it in its phone list and as the display's name.
@@ -132,6 +136,12 @@ final class PhoneModel: ObservableObject {
         // After the reset, so a test that asked for a fresh install's settings gets the
         // starting apps.
         myApps = savedMyApps.list
+        dictation.send = { [weak self] text in self?.session?.send(text) }
+        // Ending dictation lets the phone's audio session go only when nothing else plays.
+        dictation.audioStaysInUse = { [weak self] in
+            guard let self else { return false }
+            return self.macSound.isPlaying || self.backgroundAudio.isRunning
+        }
         refreshKeys()
         startUSBListener()
         startWiFiListener()
@@ -161,8 +171,17 @@ final class PhoneModel: ObservableObject {
         startWiFiListener()
     }
 
+    /// The app is no longer the one in front (the app switcher, Control Centre, a call):
+    /// dictation stops listening, and what it heard and had not sent goes to the Mac first.
+    func appLeftTheFront() {
+        dictation.stop()
+    }
+
     /// Keeps a live session connected while the app is out of sight.
     func appEnteredBackground() {
+        // Before the silence starts: the microphone is let go, so the background is as it
+        // was before dictation.
+        dictation.cancel()
         guard let session else { return }
         session.setPaused(true)
         backgroundAudio.start()
@@ -310,6 +329,8 @@ final class PhoneModel: ObservableObject {
                 candidate.stop()
                 return
             }
+            // What dictation heard belongs to the Mac it was said to: sent there, then stopped.
+            dictation.sessionEnded()
             session?.stop()
             session = candidate
             macSound.follow(ObjectIdentifier(candidate))
@@ -359,6 +380,7 @@ final class PhoneModel: ObservableObject {
     /// list gives one.
     private func begin(_ newSession: ClientSession, dialledWith key: HostKey) {
         keysLeftToTry = nil
+        dictation.sessionEnded()
         session?.stop()
         newSession.onStateChange = { [weak self, weak newSession] state in
             MainActor.assumeIsolated {
@@ -573,6 +595,8 @@ final class PhoneModel: ObservableObject {
         usbEnabled = false
         usbListener?.cancel()
         usbListener = nil
+        // Before the connection closes: what dictation heard and had not sent goes first.
+        dictation.sessionEnded()
         session?.stop()
     }
 
@@ -602,6 +626,8 @@ final class PhoneModel: ObservableObject {
             trustProblem = Self.missingKeyMessage("this Mac")
             fallthrough
         case .closed:
+            // Before the Mac's sound and the silence stop, which let the audio session go.
+            dictation.sessionEnded()
             session = nil
             desktops = nil
             displayChoice = nil
@@ -614,6 +640,7 @@ final class PhoneModel: ObservableObject {
         case .refused(let refusal):
             // The Mac said why it ended the session; the alert shows it.
             trustProblem = refusal.message(thisDevice: "this iPhone")
+            dictation.sessionEnded()
             session = nil
             desktops = nil
             displayChoice = nil
@@ -655,7 +682,7 @@ struct PhoneRoot: View {
     var body: some View {
         Group {
             if let session = model.session {
-                StreamScreen(model: model, session: session)
+                StreamScreen(model: model, dictation: model.dictation, session: session)
             } else {
                 HostPicker(model: model)
             }
@@ -664,6 +691,7 @@ struct PhoneRoot: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: model.appBecameActive()
+            case .inactive: model.appLeftTheFront()
             case .background: model.appEnteredBackground()
             default: break
             }
@@ -679,6 +707,9 @@ struct PhoneRoot: View {
 
 private struct StreamScreen: View {
     @ObservedObject var model: PhoneModel
+    /// The model's dictation, watched here so the Microphone button, the bubble and the
+    /// permission message follow it.
+    @ObservedObject var dictation: DictationModel
     let session: ClientSession
     @StateObject private var hinge = HingeMonitor()
     @AppStorage("laptopMode") private var laptopSetting = LaptopSetting.auto
@@ -724,6 +755,8 @@ private struct StreamScreen: View {
         #if targetEnvironment(simulator)
         // Only when the simulator check asked for it; see `MacSoundPlayer.isMeasured`.
         .background { if MacSoundPlayer.isMeasured { SoundReadingView(player: model.macSound) } }
+        // Only when the check launched the app with a dictation script.
+        .background { if DictationModel.showsReading { DictationReadingView(reading: dictation.languageReading) } }
         #endif
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -754,6 +787,7 @@ private struct StreamScreen: View {
 
                     if laptop {
                         InputDeck(session: session, desktops: model.desktops, isStreaming: model.state == .streaming,
+                                  isListening: dictation.isListening, onMicrophone: { dictation.toggle() },
                                   showsMore: $showsMore, showsDisplays: $showsDisplays, showsLauncher: $showsLauncher,
                                   extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
                             .overlay {
@@ -793,6 +827,28 @@ private struct StreamScreen: View {
                         .accessibilityHidden(true)
                         .frame(maxWidth: .infinity, maxHeight: half)
                         .frame(maxHeight: .infinity, alignment: .top)
+                }
+
+                if dictation.isListening || dictation.message != nil {
+                    // Over the Mac picture, in the "Couldn't open" note's place: its bottom
+                    // 12 pt above the fold line, or above that note while both show. The
+                    // bubble takes no touch; the message takes a tap, which hides it. Every
+                    // other touch goes to what is under them. Drawn before the launcher
+                    // sheet, so the sheet covers them when it grows over the picture for
+                    // the search.
+                    Group {
+                        if let message = dictation.message {
+                            DictationMessageView(message: message, onTap: { dictation.hideMessage() })
+                        } else {
+                            DictationBubble(words: dictation.words)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity,
+                           maxHeight: max(0, half - Dictation.bubbleAboveFold(noteShows: model.couldntOpenName != nil)),
+                           alignment: .bottom)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
                 }
 
                 if laptop, showsLauncher {
@@ -863,14 +919,20 @@ private struct StreamScreen: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsLauncher)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: launcherSearching)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.couldntOpenName)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dictation.isListening)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dictation.message)
             // The More panel, the Displays sheet and the launcher sheet close when the deck
             // goes away, and the picture goes back to 1x: the zoom buttons went with the deck.
+            // Dictation stops too, sending what it had not sent, and its permission message
+            // goes: its button went with the deck.
             .onChange(of: laptop) { _, shown in
                 if !shown {
                     showsMore = false
                     showsDisplays = false
                     showsLauncher = false
                     zoom.reset()
+                    dictation.cancel()
+                    dictation.hideMessage()
                 }
             }
             // The Displays sheet, the launcher sheet and the zoom belong to the session they
@@ -881,10 +943,14 @@ private struct StreamScreen: View {
                 showsLauncher = false
                 zoom.reset()
             }
-            // The launcher sheet needs the Mac's picture showing: it closes when the
-            // connection stops streaming. When the connection ends, this whole screen goes.
+            // The launcher sheet and dictation need the Mac's picture showing: the sheet
+            // closes and listening stops when the connection stops streaming. When the
+            // connection ends, this whole screen goes.
             .onChange(of: model.state) { _, state in
-                if state != .streaming { showsLauncher = false }
+                if state != .streaming {
+                    showsLauncher = false
+                    dictation.cancel()
+                }
             }
             // Opening asks the Mac for its apps; closing, whatever closed the sheet, empties
             // the list and the search field for the next opening.

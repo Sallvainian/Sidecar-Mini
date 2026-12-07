@@ -39,9 +39,13 @@ struct InputDeck: View {
     /// The desktops of the screen this phone shows, as the Mac last reported them; nil until
     /// it has, and then the desktops' room in each layout stays empty.
     let desktops: DesktopList?
-    /// Whether the Mac's picture is showing. While it is not, Apps is "off": faint, and a touch
-    /// on it does nothing.
+    /// Whether the Mac's picture is showing. While it is not, Apps and Microphone are "off":
+    /// faint, and a touch on either does nothing.
     let isStreaming: Bool
+    /// Whether dictation is listening; the Microphone button shows blue while it is.
+    let isListening: Bool
+    /// A finger lifted from the Microphone button: dictation starts listening, or stops.
+    let onMicrophone: () -> Void
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
     @Binding var showsMore: Bool
     /// Whether the Displays sheet is open; the Displays button opens it and shows blue while
@@ -162,12 +166,19 @@ struct InputDeck: View {
         if showsMore { on.insert(.more) }
         if showsDisplays { on.insert(.displays) }
         if showsLauncher { on.insert(.apps) }
+        if isListening { on.insert(.microphone) }
         return on
     }
 
-    /// A finger lifted from Apps, Keyboard, Emoji, Displays, Zoom, Extra keys or More.
+    /// A finger lifted from Apps, Microphone, Keyboard, Emoji, Displays, Zoom, Extra keys or
+    /// More.
     private func act(_ button: DeckButton) {
         switch button {
+        case .microphone:
+            // Nothing listens while the Mac's picture is not showing: Microphone is "off"
+            // then, as Apps is. Dictation opens no panel and closes none.
+            guard isStreaming else { return }
+            onMicrophone()
         case .apps:
             // Nothing opens while the Mac's picture is not showing: Apps is "off" then.
             guard isStreaming else { return }
@@ -217,7 +228,8 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     let zoomPairOpen: Bool
     /// The halves of the Zoom pair that are "off" just now.
     let zoomOff: Set<ZoomButton>
-    /// The buttons that are "off" just now: Apps while the Mac's picture is not showing.
+    /// The buttons that are "off" just now: Apps and Microphone while the Mac's picture is not
+    /// showing.
     let offNow: Set<DeckButton>
     let desktops: DesktopList?
     let act: (DeckButton) -> Void

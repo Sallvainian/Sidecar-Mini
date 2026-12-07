@@ -121,6 +121,15 @@ final class SimulatorCheckUITests: XCTestCase {
         // For the sound tests the app measures what its player hands to the output and
         // publishes it on an invisible view (`MacSoundPlayer`, `sound-reading`).
         if name.contains(" testSound") { app.launchEnvironment["SIDECAR_TEST_SOUND"] = "1" }
+        // For the dictation tests a stand-in recogniser plays that test's script in place of
+        // the microphone and Apple's recogniser, and the app publishes the language it asked
+        // for on an invisible view (`DictationModel`, `dictation-reading`). In every other
+        // test the stand-in plays an empty script: a tap on Microphone listens to nothing.
+        if name.contains(" testDictation") {
+            app.launchEnvironment[DictationScript.environmentKey] = Self.dictationScript(forTest: name).launchValue
+            // One of them launches the app with French as the phone's language.
+            if name.contains("InFrench") { app.launchArguments += ["-AppleLanguages", "(fr)"] }
+        }
         app.launch()
     }
 
@@ -259,9 +268,11 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-01, -02, -03, -05, -16, -18, -35. With Laptop layout "On" and fresh settings,
     /// layout A shows: the button row, the keyboard and the small trackpad from top to bottom,
-    /// and no floating … button. The button not built yet (Microphone) is faint, sends nothing
-    /// and opens nothing; Displays and Apps are not such buttons (what Apps opens is the
-    /// `testLauncher…` tests'). With "Off" the deck goes and the floating … comes back.
+    /// and no floating … button. No button is left for a later change to wire: Displays, Apps
+    /// and Microphone are drawn ready while the picture shows (what Apps opens is the
+    /// `testLauncher…` tests', what Microphone starts the `testDictation…` tests'). A tap in
+    /// the empty desktop space sends nothing and opens nothing. With "Off" the deck goes and
+    /// the floating … comes back.
     func testLayoutAShowsWithLaptopLayoutOnAndGoesWithOff() throws {
         connect()
         chooseLaptopLayout("On")
@@ -284,28 +295,22 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Tap to click")).firstMatch.exists,
                        "the hint line is still there")
 
-        // Unwired buttons and the empty desktop space: nothing reaches the Mac, nothing opens.
+        // No button is drawn off while the picture shows. The empty desktop space: nothing
+        // reaches the Mac, nothing opens.
         XCTAssertTrue(element(DeckButton.displays.identifier).isEnabled, "the Displays button is drawn off")
         XCTAssertTrue(element(DeckButton.apps.identifier).isEnabled, "the Apps button is drawn off while the picture shows")
+        XCTAssertTrue(element(DeckButton.microphone.identifier).isEnabled, "the Microphone button is drawn off while the picture shows")
+        XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift)
         mac.clear()
-        let off: [DeckButton] = [.microphone]
-        for button in off {
-            XCTAssertEqual(button.behaviour, .off)
-            let found = element(button.identifier)
-            XCTAssertFalse(found.isEnabled, "\(button.identifier) is not drawn off")
-            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
         let tab = element("key-⇥").frame, emoji = element("deck-emoji").frame
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: (tab.maxX + emoji.minX) / 2, dy: tab.midY)).tap()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "the unwired buttons sent \(inputMessages)")
-        XCTAssertFalse(panelTitle.exists, "an unwired button opened the More panel")
-        XCTAssertFalse(displaysTitle.exists, "an unwired button opened the Displays sheet")
-        XCTAssertTrue(element("key-h").exists, "an unwired button hid the keys")
-        for button in off {
-            XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
-        }
+        XCTAssertTrue(inputMessages.isEmpty, "a tap in the empty desktop space sent \(inputMessages)")
+        XCTAssertFalse(panelTitle.exists, "a tap in the empty desktop space opened the More panel")
+        XCTAssertFalse(displaysTitle.exists, "a tap in the empty desktop space opened the Displays sheet")
+        XCTAssertTrue(element("key-h").exists, "a tap in the empty desktop space hid the keys")
+        XCTAssertFalse(element(DeckButton.microphone.identifier).isSelected, "the Microphone button turned on by itself")
 
         chooseLaptopLayout("Off")
         XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button with Laptop layout off")
@@ -1019,9 +1024,10 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-12, -13, -16, -35 in layout B. The ten buttons carry the same identifiers and
     /// VoiceOver labels as in A. tab goes down with a latched ⌘ and uses the latch up; esc
-    /// repeats while held; Emoji sends control-command-space; Microphone is faint, sends
-    /// nothing and opens nothing. Displays opens its sheet here as in layout A.
-    func testLayoutBEscTabEmojiAndTheButtonsNotBuiltYet() {
+    /// repeats while held; Emoji sends control-command-space; Microphone is drawn ready, a
+    /// tap on it turns it on and sends the Mac nothing, and with nothing heard it turns off by
+    /// itself. Displays opens its sheet here as in layout A.
+    func testLayoutBEscTabEmojiMicrophoneAndDisplays() {
         connect()
         showLayoutB()
         let a = element("key-a")
@@ -1078,22 +1084,23 @@ final class SimulatorCheckUITests: XCTestCase {
             XCTAssertTrue(keys.isEmpty, "Emoji is off but sent \(keys)")
         }
 
-        // The button not built yet: nothing reaches the Mac, nothing opens.
+        // Microphone is wired here as in layout A: drawn ready, and a tap on it sends the Mac
+        // no key, click or move and opens nothing. In this test the stand-in recogniser hears
+        // nothing, so the button is on for 3 s and then off again; that it turned on is not
+        // required here, because a slow simulator can show it only after those 3 s (the
+        // `testDictation…` tests prove the listening).
         mac.clear()
-        let off: [DeckButton] = [.microphone]
-        for button in off {
-            XCTAssertEqual(button.behaviour, .off)
-            let found = element(button.identifier)
-            XCTAssertFalse(found.isEnabled, "\(button.identifier) is not drawn off")
-            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        let microphone = element(DeckButton.microphone.identifier)
+        XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift)
+        XCTAssertTrue(microphone.isEnabled, "the Microphone button is drawn off while the picture shows")
+        microphone.tap()
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "the button not built yet sent \(inputMessages)")
-        XCTAssertFalse(panelTitle.exists, "a button not built yet opened the More panel")
-        XCTAssertTrue(a.exists, "a button not built yet hid the keys")
-        for button in off {
-            XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
-        }
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on Microphone sent \(inputMessages)")
+        XCTAssertTrue(mac.messages.allSatisfy { if case .dictatedText = $0 { return false } else { return true } },
+                      "a tap on Microphone with nothing heard sent text: \(mac.messages)")
+        XCTAssertFalse(panelTitle.exists, "a tap on Microphone opened the More panel")
+        XCTAssertTrue(a.exists, "a tap on Microphone hid the keys")
+        XCTAssertTrue(waitUntil(10) { !microphone.isSelected }, "Microphone stayed on with nothing heard")
         checkDisplaysOpensItsSheetAndDoneClosesIt("layout B")
         XCTAssertTrue(a.exists, "layout B's keys are gone after the Displays sheet closed")
     }
@@ -1257,9 +1264,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// panel, the deck has no button row and nothing beside the trackpad: the keyboard, 202 pt
     /// tall with rows of 46, above a trackpad 625 pt wide with five icons along each side, each
     /// with a 44 × 44 touch area 12 pt in from the trackpad's edge, each part where
-    /// EXPERIENCE.md puts it. An icon is a plain picture with no box. The icon not built yet
-    /// (Microphone) sends nothing. The Keyboard icon swaps the keys for the big trackpad with its icons and
-    /// Click and Right-click below, and turns system blue.
+    /// EXPERIENCE.md puts it. An icon is a plain picture with no box. No icon is left for a
+    /// later change to wire: Microphone is drawn ready, like the rest. The Keyboard icon swaps
+    /// the keys for the big trackpad with its icons and Click and Right-click below, and turns
+    /// system blue.
     ///
     /// The hinge is moved and the pictures are taken by AXe through `FoldHelper`; with no helper
     /// running this test fails.
@@ -1294,22 +1302,12 @@ final class SimulatorCheckUITests: XCTestCase {
         let blueBefore = try bluePixels(inPicture: before, in: middle(of: keyboardIcon.frame, side: 23), screen: screen, turn: turn)
         XCTAssertEqual(blueBefore, 0, "the Keyboard icon reads blue with the keys showing")
 
-        // The icon not built yet: faint, and a tap reaches neither the Mac nor the trackpad.
+        // No icon is drawn off while the picture shows: Microphone is wired like the rest
+        // (what a tap on it starts is the `testDictation…` tests').
         mac.clear()
-        let off: [DeckButton] = [.microphone]
-        for button in off {
-            XCTAssertEqual(button.behaviour, .off)
-            let found = element(button.identifier)
-            XCTAssertFalse(found.isEnabled, "\(button.identifier) is not drawn off")
-            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "the icon not built yet sent \(inputMessages)")
-        XCTAssertFalse(panelTitle.exists, "an icon not built yet opened the More panel")
-        XCTAssertTrue(h.exists, "an icon not built yet hid the keys")
-        for button in off {
-            XCTAssertFalse(element(button.identifier).isSelected, "\(button.identifier) turned on")
-        }
+        XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift)
+        XCTAssertTrue(element(DeckButton.microphone.identifier).isEnabled, "the Microphone icon is drawn off while the picture shows")
+        XCTAssertFalse(element(DeckButton.microphone.identifier).isSelected, "the Microphone icon reports on by itself")
         // The Displays icon lies on the trackpad: a tap on it opens the sheet and is no click.
         checkDisplaysOpensItsSheetAndDoneClosesIt("layout C")
         XCTAssertTrue(inputMessages.isEmpty, "opening and closing the Displays sheet in layout C sent \(inputMessages)")
@@ -1341,10 +1339,11 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-08, -09, -16, -18. AXe touches the screen at exact points. A tap 2 pt inside
     /// esc's touch area is esc; 2 pt outside it is a trackpad click. A finger that starts on the
-    /// trackpad and slides across esc only moves the pointer. A tap on Microphone, and a finger
-    /// that starts on Microphone and slides into the trackpad, send nothing at all. A tap in the empty
-    /// desktop space is one click, and two fingers between the icons one right-click. A finger
-    /// that slides off More before lifting does not open the panel.
+    /// trackpad and slides across esc only moves the pointer. A finger that starts on
+    /// Microphone and slides into the trackpad sends nothing at all and starts no listening,
+    /// and a tap on Microphone is no click either. A tap in the empty desktop space is one
+    /// click, and two fingers between the icons one right-click. A finger that slides off More
+    /// before lifting does not open the panel.
     ///
     /// With no helper running this test fails.
     func testLayoutCIconsTakeOnlyTheTouchesThatStartOnThem() throws {
@@ -1394,16 +1393,23 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(keys.isEmpty, "a slide that started on the trackpad pressed a key on its way: \(keys)")
         XCTAssertTrue(onlyPointerMoves, "a slide across esc sent more than pointer moves: \(inputMessages)")
 
-        // Microphone is not built yet. A tap on it, and a finger that starts on it and slides
-        // 100 pt into the trackpad, send nothing: no click and no pointer move.
-        let microphone = element(DeckButton.microphone.identifier).frame
+        // Microphone is an icon like the others: the touch that starts on it is its own. A
+        // finger that starts on it and slides 100 pt into the trackpad sends nothing, no click
+        // and no pointer move, and starts no listening, because it slid off before lifting.
+        // A tap on it is no click or pointer move either. In this test the stand-in recogniser
+        // hears nothing, so that tap turns the icon on for 3 s; that it turned on is the
+        // `testDictation…` tests' to prove, because AXe can take longer than that to answer.
+        let microphoneIcon = element(DeckButton.microphone.identifier)
+        let microphone = microphoneIcon.frame
         mac.clear()
-        try FoldHelper.tap(CGPoint(x: microphone.midX, y: microphone.midY))
         try FoldHelper.swipe(from: CGPoint(x: microphone.midX, y: microphone.midY),
                              to: CGPoint(x: microphone.midX + 100, y: microphone.midY))
+        XCTAssertFalse(microphoneIcon.isSelected, "a finger that slid off Microphone turned it on")
+        try FoldHelper.tap(CGPoint(x: microphone.midX, y: microphone.midY))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(inputMessages.isEmpty, "a touch that started on Microphone sent \(inputMessages)")
         XCTAssertFalse(panelTitle.exists, "a touch on Microphone opened the More panel")
+        XCTAssertTrue(waitUntil(10) { !microphoneIcon.isSelected }, "Microphone stayed on with nothing heard")
 
         // The empty desktop space, 8 pt below the trackpad's top between the two columns of
         // icons. Nothing is drawn there yet, so a tap in its middle is a trackpad tap: one click.
@@ -4297,6 +4303,379 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
+    // MARK: - Dictation
+
+    // The check cannot speak into the simulator, so a stand-in recogniser in the app plays a
+    // script in place of the microphone and Apple's recogniser (`ScriptedRecogniser`,
+    // `DictationScript`): each tap on Microphone that starts listening plays the script's next
+    // session, and past the last one a session that hears nothing. `setUp` hands each test its
+    // script (`dictationScript(forTest:)`). The stand-in Mac records the text messages (code
+    // 25) like every other message and types nothing. So these tests prove the phone's side:
+    // the button, the bubble, what is sent and when listening stops. The real microphone,
+    // Apple's recogniser and the Mac typing are untested here.
+    //
+    // No step waits for something that shows only for a moment: a slow simulator would miss
+    // it. Where listening has to be seen to have begun, the test reads the language line the
+    // app publishes when it begins (`dictation-reading`), which stays.
+
+    /// The words the stand-in recogniser hears one after another, 0.6 s apart for 30 s, in the
+    /// tests that stop listening in the middle of a phrase: no pause is long enough to end it.
+    private static let wordsThatKeepComing = (1...50).map { "w\($0)" }
+
+    /// The first `count` of those words as the recogniser reads them: "w1 w2 w3".
+    private static func firstWords(_ count: Int) -> String {
+        wordsThatKeepComing.prefix(count).joined(separator: " ")
+    }
+
+    /// The script the stand-in recogniser plays in each dictation test.
+    private static func dictationScript(forTest name: String) -> DictationScript {
+        typealias Session = DictationScript.Session
+        let keepComing = wordsThatKeepComing.indices.map { DictationScript.Step.hears(firstWords($0 + 1), after: 0.6) }
+        if name.contains("ShowsTheWordsAndStopsAfterThreeSecondsOfSilence") {
+            // "hello world", which the recogniser goes on revising by a blank at its end for
+            // 8 s, 0.4 s apart: the phrase is not over, and the bubble reads the same all that
+            // time. Then nothing more. The second session hears nothing at all.
+            return DictationScript(sessions: [Session(steps: DictationScript.helloWorldRevised), Session(onPhone: false)])
+        }
+        if name.contains("SendsEachPhraseExactly") {
+            return DictationScript(sessions: [
+                Session(steps: [.finishes("Hello there.", after: 0.5), .hears("how are you", after: 0.5)]),
+                Session(steps: [.finishes("Ça va? Ünïcödé, 東京.", after: 0.5)]),
+                Session(steps: [.finishes("one\ntwo", after: 0.5)]),
+            ])
+        }
+        if name.contains("ASecondTapSendsTheRest") || name.contains("IsOffUntilTheFirstPicture") {
+            return DictationScript(sessions: [Session(steps: keepComing)])
+        }
+        if name.contains("StopsWhenTheRecogniserFails") {
+            // What the script holds after each failure is played only if the app went on
+            // listening: then it would reach the Mac.
+            return DictationScript(sessions: [
+                Session(steps: [.hears("half a", after: 0.4), .fails(after: 0.3), .hears("half a sentence", after: 0.3)]),
+                Session(onPhone: false, steps: [.fails(after: 0.5), .hears("too late", after: 0.3)]),
+            ])
+        }
+        if name.contains("SaysWhichPermissionIsOff") {
+            return DictationScript(sessions: [
+                Session(permission: .microphoneDenied), Session(permission: .speechDenied), Session(onPhone: false),
+            ])
+        }
+        if name.contains("InFrench") {
+            return DictationScript(sessions: [Session(onPhone: true), Session(onPhone: false)])
+        }
+        return DictationScript()
+    }
+
+    /// E07-REQ-01, -02, -03, -13, -14, -18, -19, -20, -28, in layout A. Microphone carries the
+    /// label "Dictate" and does not report selected. A tap starts listening: the stand-in
+    /// recogniser hears "hello world", the button reports selected, still labelled "Dictate",
+    /// and `dictation-bubble` reads "hello world". When no new words come the stand-in Mac
+    /// receives "hello world" once, as text and with no key, and after 3 s the button stops
+    /// reporting selected and the bubble is gone. A second tap listens again; with nothing
+    /// heard it stops by itself, no sooner than 3 s after the tap, and sends nothing.
+    ///
+    /// It needs no AXe.
+    func testDictationMicrophoneListensShowsTheWordsAndStopsAfterThreeSecondsOfSilence() throws {
+        showTheDeckForDictation()
+        let microphone = microphone, bubble = dictationBubble
+        XCTAssertEqual(microphone.label, "Dictate")
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on before any tap")
+        XCTAssertFalse(bubble.exists, "the words bubble shows before any tap")
+        XCTAssertEqual(dictationReading, "", "the app says it has listened before any tap")
+        mac.clear()
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(8) { bubble.exists && bubble.label == "hello world" },
+                      "the words bubble does not read \"hello world\": \(bubble.exists ? bubble.label : "no bubble")")
+        XCTAssertTrue(microphone.isSelected, "Microphone does not report on while the phone listens")
+        XCTAssertEqual(microphone.label, "Dictate", "Microphone's label while listening")
+        XCTAssertTrue(element("stream").exists, "the picture is gone while the phone listens")
+        XCTAssertTrue(element("key-h").exists, "the keys are gone while the phone listens")
+
+        // No new words: the phrase goes to the Mac, and 3 s after the last of them listening stops.
+        XCTAssertTrue(waitUntil(20) { !self.dictatedTexts.isEmpty }, "the Mac never received the phrase; it got \(mac.messages)")
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop after 3 s without new words")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after listening stopped")
+        XCTAssertEqual(microphone.label, "Dictate", "Microphone's label after listening")
+        assertDictated(["hello world"], "after the first session")
+        XCTAssertTrue(inputMessages.isEmpty, "dictation also sent \(inputMessages)")
+
+        // Nothing heard from the start: listening stops by itself 3 s after it began.
+        let tapped = Date()
+        microphone.tap()
+        XCTAssertTrue(waitUntil(8) { self.dictationReading.hasSuffix(", server") },
+                      "a second tap on Microphone did not start listening; the app's reading is \"\(dictationReading)\"")
+        _ = waitUntil(1) { microphone.isSelected }
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop with nothing heard")
+        let listened = Date().timeIntervalSince(tapped)
+        XCTAssertGreaterThanOrEqual(listened, 3, "listening with nothing heard stopped \(listened) s after the tap, before 3 s of silence")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after the silence")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        assertDictated(["hello world"], "after a session with nothing heard")
+        XCTAssertTrue(inputMessages.isEmpty, "a session with nothing heard sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-03, -04, -05, -06, with the taps in layout B. The stand-in recogniser finishes
+    /// "Hello there." and then hears "how are you": the stand-in Mac receives "Hello there."
+    /// and then " how are you", with the joining space, as text and with no key. In a second
+    /// session it finishes "Ça va? Ünïcödé, 東京." and in a third "one", a line break, "two":
+    /// the Mac receives each exactly, letter for letter, the line break inside the text.
+    ///
+    /// It needs no AXe.
+    func testDictationSendsEachPhraseExactlyWithTheJoiningSpaceInLayoutB() throws {
+        connect()
+        showLayoutB()
+        let microphone = microphone
+        XCTAssertTrue(waitUntil(5) { microphone.isEnabled }, "Microphone is drawn off in layout B while the picture shows")
+        XCTAssertEqual(microphone.label, "Dictate")
+        mac.clear()
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(20) { self.dictatedTexts.count >= 2 },
+                      "the Mac did not receive two phrases; it got \(dictatedTexts)")
+        assertDictated(["Hello there.", " how are you"], "the two phrases of the first session")
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop after the first session's words")
+        XCTAssertTrue(keys.isEmpty, "the phrases also arrived as keys: \(keys)")
+
+        // A new session starts with no space in front, whatever the one before it sent.
+        mac.clear()
+        microphone.tap()
+        XCTAssertTrue(waitUntil(20) { !self.dictatedTexts.isEmpty }, "the Mac did not receive the second session's phrase")
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop after the second session's words")
+        assertDictated(["Ça va? Ünïcödé, 東京."], "the second session")
+
+        mac.clear()
+        microphone.tap()
+        XCTAssertTrue(waitUntil(20) { !self.dictatedTexts.isEmpty }, "the Mac did not receive the third session's phrase")
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop after the third session's words")
+        assertDictated(["one\ntwo"], "the third session")
+        XCTAssertTrue(inputMessages.isEmpty, "dictation also sent \(inputMessages)")
+        XCTAssertTrue(deckIsLayoutB, "the deck left layout B")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-02, -16, -17, -20, with the taps in layout C. While the stand-in recogniser's
+    /// words are still arriving, 0.6 s apart, a second tap on Microphone stops listening: the
+    /// stand-in Mac receives the words heard and not yet sent once, whole words from the
+    /// first on, the icon stops reporting selected, the bubble is gone, and nothing more
+    /// arrives although the script has words left.
+    ///
+    /// It needs no AXe: the icons take the taps XCUITest sends, as in the other layout C tests.
+    func testDictationASecondTapSendsTheRestOnceAndHidesTheBubbleInLayoutC() throws {
+        connect()
+        showLayoutC()
+        let microphone = microphone, bubble = dictationBubble
+        XCTAssertTrue(waitUntil(5) { microphone.isEnabled }, "Microphone is drawn off in layout C while the picture shows")
+        XCTAssertEqual(microphone.label, "Dictate")
+        mac.clear()
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(10) { bubble.exists && bubble.label.contains("w") },
+                      "the words bubble shows no words: \(bubble.exists ? bubble.label : "no bubble")")
+        XCTAssertTrue(microphone.isSelected, "Microphone does not report on while the phone listens")
+        XCTAssertTrue(dictatedTexts.isEmpty, "words were sent while the phrase was still being heard: \(dictatedTexts)")
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(10) { !microphone.isSelected }, "a second tap on Microphone did not stop listening")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after the second tap")
+        XCTAssertTrue(waitUntil(5) { !self.dictatedTexts.isEmpty }, "the words not yet sent never reached the Mac")
+        // The script has words left for many seconds: none of them arrives.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let sent = dictatedTexts
+        XCTAssertEqual(sent.count, 1, "the rest was not sent once: \(sent)")
+        XCTAssertTrue((1...Self.wordsThatKeepComing.count).contains { Self.firstWords($0) == sent.first },
+                      "the rest is not the words heard, from the first on: \(sent)")
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on again")
+        XCTAssertFalse(bubble.exists, "the words bubble came back")
+        XCTAssertTrue(inputMessages.isEmpty, "dictation also sent \(inputMessages)")
+        XCTAssertTrue(deckIsLayoutC, "the deck left layout C")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-13, -17. The stand-in recogniser fails after hearing "half a": listening stops
+    /// and the stand-in Mac receives "half a". It fails again in a session with nothing heard:
+    /// listening stops and the Mac receives no text. Each script goes on after the failure
+    /// with words that would reach the Mac if the app had gone on listening; none does.
+    ///
+    /// It needs no AXe.
+    func testDictationStopsWhenTheRecogniserFailsAndSendsWhatWasHeard() throws {
+        showTheDeckForDictation()
+        let microphone = microphone, bubble = dictationBubble
+        mac.clear()
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(15) { !self.dictatedTexts.isEmpty }, "the words heard before the failure never reached the Mac")
+        XCTAssertTrue(waitUntil(10) { !microphone.isSelected }, "listening did not stop when the recogniser failed")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after the failure")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        assertDictated(["half a"], "after a failure with words heard")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the failure raised an alert")
+        XCTAssertFalse(dictationMessage.exists, "the failure showed a message")
+
+        // Nothing heard, then a failure.
+        mac.clear()
+        microphone.tap()
+        XCTAssertTrue(waitUntil(8) { self.dictationReading.hasSuffix(", server") },
+                      "a tap on Microphone did not start the second session; the app's reading is \"\(dictationReading)\"")
+        _ = waitUntil(1) { microphone.isSelected }
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop when the recogniser failed with nothing heard")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after the second failure")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        assertDictated([], "after a failure with nothing heard")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the failure raised an alert")
+        XCTAssertTrue(inputMessages.isEmpty, "dictation also sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-12. With the microphone denied, a tap on Microphone shows `dictation-message`
+    /// reading that microphone access is off and where to turn it on; the button does not
+    /// report selected and no bubble shows. A tap on the message hides it. With speech
+    /// recognition denied the next tap shows the message for that. The tap after it hides the
+    /// message and, both now granted, listens. Nothing is sent to the Mac throughout.
+    ///
+    /// It needs no AXe.
+    func testDictationSaysWhichPermissionIsOffAndHowToTurnItOn() throws {
+        showTheDeckForDictation()
+        let microphone = microphone, bubble = dictationBubble, message = dictationMessage
+        mac.clear()
+
+        microphone.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "no message with the microphone denied")
+        XCTAssertEqual(message.label, "Microphone access is off. Turn it on in Settings → Privacy & Security → Microphone → Sidecar Mini.")
+        XCTAssertEqual(message.label, DictationPermission.microphoneOff)
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on with the microphone denied")
+        XCTAssertFalse(bubble.exists, "the words bubble shows with the microphone denied")
+        XCTAssertEqual(dictationReading, "", "the app listened with the microphone denied")
+        // Over the picture, its bottom 12 pt above the fold line, in the middle of the width.
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(window.midY - message.frame.maxY, 12, accuracy: 1, "the message does not end 12 pt above the fold line")
+        XCTAssertEqual(message.frame.midX, window.midX, accuracy: 1, "the message is not in the middle of the screen's width")
+        message.tap()
+        XCTAssertTrue(waitUntil(5) { !message.exists }, "a tap on the message did not hide it")
+
+        microphone.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "no message with speech recognition denied")
+        XCTAssertEqual(message.label,
+                       "Speech recognition is off. Turn it on in Settings → Privacy & Security → Speech Recognition → Sidecar Mini.")
+        XCTAssertEqual(message.label, DictationPermission.speechOff)
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on with speech recognition denied")
+        XCTAssertFalse(bubble.exists, "the words bubble shows with speech recognition denied")
+        XCTAssertEqual(dictationReading, "", "the app listened with speech recognition denied")
+
+        // The next tap on Microphone hides the message; both are granted now, so it listens.
+        microphone.tap()
+        XCTAssertTrue(waitUntil(5) { !message.exists }, "the next tap on Microphone did not hide the message")
+        XCTAssertTrue(waitUntil(8) { self.dictationReading.hasSuffix(", server") },
+                      "with both granted the tap did not start listening; the app's reading is \"\(dictationReading)\"")
+        _ = waitUntil(1) { microphone.isSelected }
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop with nothing heard")
+        XCTAssertFalse(message.exists, "the message came back")
+        assertDictated([], "with a permission denied")
+        XCTAssertTrue(inputMessages.isEmpty, "the denied taps sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-25, -26, -27. The app is launched with French as the phone's language. The
+    /// stand-in recogniser knows French of France and of Canada and says French can be
+    /// recognised on the phone: `dictation-reading` reads "fr-FR, on phone". In the next
+    /// session it says it cannot: the reading is "fr-FR, server".
+    ///
+    /// It needs no AXe.
+    func testDictationInFrenchAsksForFrenchOnThePhoneThenOnTheServer() throws {
+        showTheDeckForDictation()
+        let microphone = microphone
+        XCTAssertTrue(element(Dictation.Identifier.reading).exists, "the app publishes no dictation reading")
+        XCTAssertEqual(dictationReading, "", "the app says it has listened before any tap")
+        XCTAssertEqual(microphone.label, "Dictate")
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(8) { self.dictationReading == "fr-FR, on phone" },
+                      "the first session's reading is \"\(dictationReading)\", not \"fr-FR, on phone\"")
+        _ = waitUntil(1) { microphone.isSelected }
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop with nothing heard")
+
+        microphone.tap()
+        XCTAssertTrue(waitUntil(8) { self.dictationReading == "fr-FR, server" },
+                      "the second session's reading is \"\(dictationReading)\", not \"fr-FR, server\"")
+        _ = waitUntil(1) { microphone.isSelected }
+        XCTAssertTrue(waitUntil(15) { !microphone.isSelected }, "listening did not stop with nothing heard")
+        XCTAssertFalse(dictationMessage.exists, "a permission message shows")
+        assertDictated([], "with nothing heard")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E07-REQ-01, -17 and the deck's button rules. While the Mac has sent no picture the
+    /// session is not streaming: Microphone reports itself not enabled, and a tap on it starts
+    /// nothing. With the first picture it is enabled. A finger that slides off it before
+    /// lifting starts nothing. A tap starts listening; when the deck goes away while words are
+    /// still arriving, listening stops and the stand-in Mac receives the words not yet sent
+    /// once. Back with the deck, Microphone does not report selected.
+    ///
+    /// It needs no AXe.
+    func testDictationMicrophoneIsOffUntilTheFirstPictureAndStopsWhenTheDeckGoes() throws {
+        mac.holdsFirstPicture = true
+        tapMac()
+        let waiting = app.staticTexts["Waiting for the Mac…"]
+        XCTAssertTrue(waiting.waitForExistence(timeout: 20), "the phone is not waiting for the Mac's first picture")
+        // While the session is not streaming the controls are on screen, in its middle. Laptop
+        // layout "On" brings the deck up beside them.
+        app.segmentedControls.firstMatch.buttons["On"].tap()
+        let microphone = microphone, bubble = dictationBubble
+        XCTAssertTrue(microphone.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertEqual(microphone.label, "Dictate")
+        XCTAssertFalse(microphone.isEnabled, "the Microphone button is not drawn off while the Mac's picture is not showing")
+        microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(dictationReading, "", "a tap on Microphone started listening while the Mac's picture was not showing")
+        XCTAssertFalse(microphone.isSelected, "the Microphone button reports on while it is off")
+        XCTAssertFalse(bubble.exists, "the words bubble shows while Microphone is off")
+        XCTAssertFalse(dictationMessage.exists, "a permission message shows while Microphone is off")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on Microphone while it was off sent \(inputMessages)")
+        XCTAssertTrue(waiting.exists, "the phone stopped waiting for the Mac's first picture before it was sent")
+
+        // The first picture: the session is streaming and Microphone is no longer off.
+        mac.sendFirstPicture()
+        XCTAssertTrue(waitForSession(10), "no session after the Mac's first picture")
+        XCTAssertTrue(waitUntil(5) { microphone.isEnabled }, "the Microphone button stayed off with the Mac's picture showing")
+        XCTAssertEqual(dictationReading, "", "the app listened by itself")
+
+        // Sliding off before lifting starts nothing.
+        mac.clear()
+        let away = element("key-g").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        microphone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: away, withVelocity: .slow, thenHoldForDuration: 0.2)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(dictationReading, "", "sliding off Microphone started listening")
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on after a finger slid off it")
+        XCTAssertTrue(inputMessages.isEmpty, "sliding off Microphone sent \(inputMessages)")
+
+        // A tap listens; the words keep arriving while the deck goes away.
+        microphone.tap()
+        XCTAssertTrue(waitUntil(10) { bubble.exists && bubble.label.contains("w") },
+                      "the words bubble shows no words: \(bubble.exists ? bubble.label : "no bubble")")
+        XCTAssertTrue(microphone.isSelected, "Microphone does not report on while the phone listens")
+        XCTAssertNotEqual(dictationReading, "", "the app does not say it listened")
+        XCTAssertTrue(dictatedTexts.isEmpty, "words were sent while the phrase was still being heard: \(dictatedTexts)")
+        chooseLaptopLayout("Off")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button with Laptop layout off")
+        XCTAssertTrue(waitUntil(5) { !self.dictatedTexts.isEmpty }, "the words not yet sent never reached the Mac when the deck went away")
+        XCTAssertTrue(waitUntil(5) { !bubble.exists }, "the words bubble stayed after the deck went away")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let sent = dictatedTexts
+        XCTAssertEqual(sent.count, 1, "the rest was not sent once when the deck went away: \(sent)")
+        XCTAssertTrue((1...Self.wordsThatKeepComing.count).contains { Self.firstWords($0) == sent.first },
+                      "the rest is not the words heard, from the first on: \(sent)")
+
+        chooseLaptopLayout("On")
+        XCTAssertTrue(microphone.waitForExistence(timeout: 5), "no deck with Laptop layout on again")
+        XCTAssertFalse(microphone.isSelected, "Microphone reports on after the deck came back")
+        XCTAssertFalse(bubble.exists, "the words bubble came back with the deck")
+        XCTAssertEqual(dictatedTexts.count, 1, "more text arrived after listening stopped: \(dictatedTexts)")
+        XCTAssertTrue(inputMessages.isEmpty, "dictation also sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
     // MARK: - Fold
 
     /// Checklist steps 5 and 6, the phone's half, and E01-REQ-01, -02, -05, -30. Unfolded with
@@ -6113,6 +6492,45 @@ final class SimulatorCheckUITests: XCTestCase {
         while Date() < time {
             RunLoop.current.run(until: min(time, Date().addingTimeInterval(0.2)))
         }
+    }
+
+    // MARK: Dictation
+
+    /// The deck's Microphone button.
+    private var microphone: XCUIElement { element(DeckButton.microphone.identifier) }
+    /// The bubble over the picture that shows the words heard: there while the app listens.
+    private var dictationBubble: XCUIElement { element(Dictation.Identifier.bubble) }
+    /// The message that a permission is off, in the bubble's place.
+    private var dictationMessage: XCUIElement { element(Dictation.Identifier.message) }
+
+    /// The language of the app's last listening session and where it was recognised, as the
+    /// app publishes it on an invisible view in the dictation tests ("en-US, on phone"); empty
+    /// until it has listened once.
+    private var dictationReading: String {
+        element(Dictation.Identifier.reading).value as? String ?? ""
+    }
+
+    /// The texts the phone asked the Mac to type (message code 25), oldest first.
+    private var dictatedTexts: [String] {
+        mac.messages.compactMap { if case .dictatedText(let dictated) = $0 { return dictated.text } else { return nil } }
+    }
+
+    /// The Mac received exactly these texts, letter for letter: two texts that only read the
+    /// same, such as "é" written as one letter and as "e" with an accent after it, differ.
+    private func assertDictated(_ expected: [String], _ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        let sent = dictatedTexts
+        XCTAssertEqual(sent.map { Array($0.utf8) }, expected.map { Array($0.utf8) },
+                       "\(when): the Mac received \(sent), not \(expected)", file: file, line: line)
+    }
+
+    /// The start of the dictation tests in layout A: connected, with Laptop layout "On", and
+    /// with Microphone not "off", because the stand-in Mac has sent its first picture.
+    private func showTheDeckForDictation(file: StaticString = #filePath, line: UInt = #line) {
+        connect()
+        chooseLaptopLayout("On")
+        let microphone = microphone
+        XCTAssertTrue(microphone.waitForExistence(timeout: 5), "no deck with Laptop layout on", file: file, line: line)
+        XCTAssertTrue(waitUntil(5) { microphone.isEnabled }, "the Microphone button is drawn off while the picture shows", file: file, line: line)
     }
 
     // MARK: Zoom

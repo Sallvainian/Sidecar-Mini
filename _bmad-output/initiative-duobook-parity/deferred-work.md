@@ -261,3 +261,11 @@ source_spec: `tickets/epic-app-launcher/tickets/story-keep-favourites-in-my-apps
 severity: medium
 reason: Maybe-false: each movement sets held.location in Phone/LauncherSheet.swift, which runs sections(width:) again: the saved list is matched against the Mac's list, All Apps is sorted and every All Apps cell is made again, because the list lays out every app and not only those on screen. Whether that shows as the held app lagging behind the finger on a Mac with about 150 apps cannot be told without the iPhone. What settles it: device-checklist.md step 65 on the iPhone against the real Mac's list ("if the app stutters or lags behind the finger, write down which"). (declared severity: medium (unverified))
 status: open
+
+### DW-34: Each phrase is sent from the recogniser's interim text after 1 s without a change, and the request is then cancelled, so punctuation or corrections Apple adds only in its final result, and words still
+origin: spec-deferred 0420e8030245
+location: Phone/Dictation.swift (AppleRecogniser.endRequest, took); SidecarKit/Sources/SidecarKit/Dictation.swift (DictationSession.tick)
+source_spec: `tickets/epic-dictation/tickets/story-dictate-into-the-mac-from-the-microphone-button-plan.md`
+severity: medium
+reason: Phone/Dictation.swift: endRequest() cancels the task and raises the phrase counter, so took() drops whatever the cancelled request still reports; DictationSession.tick sends the interim phrase at phrasePause. Not verifiable here: nothing of AppleRecogniser has run. Device checklist step 67 on a real iPhone settles it: speak two sentences with a pause and compare what the Mac types with what was said. If it loses text, end the request's audio and wait a short time for its final result before sending. (declared severity: medium (unverified))
+status: open

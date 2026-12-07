@@ -17,9 +17,9 @@ public enum DeckTouchRule {
         /// A press of an icon, of one of the six extra keys or of the open Zoom pair. Which
         /// half of the pair, and whether that half is "off" just now, the phone's view decides.
         case press(DeckTarget)
-        /// The touch started on an icon drawn "off": one a later change wires (Microphone), or
-        /// one that is "off" just now (Apps while the Mac's picture is not showing). Nothing is
-        /// sent for it, and it never becomes a trackpad touch, however far it slides.
+        /// The touch started on an icon drawn "off": one whose `behaviour` is `.off`, or one
+        /// that is "off" just now (Apps and Microphone while the Mac's picture is not showing).
+        /// Nothing is sent for it, and it never becomes a trackpad touch, however far it slides.
         case swallowed(DeckTarget)
         /// A trackpad touch: the pointer moves, a tap clicks. It presses nothing it slides over.
         case trackpad
@@ -37,14 +37,15 @@ public enum DeckTouchRule {
         case nothing
         /// The key the touch pressed comes up: esc, tab or an extra key.
         case keyUp(DeckTarget)
-        /// The button does its job: Apps, Keyboard, Emoji, Displays, Zoom, Extra keys or More.
+        /// The button does its job: Apps, Microphone, Keyboard, Emoji, Displays, Zoom, Extra keys
+        /// or More.
         case action(DeckButton)
     }
 
     /// Who owns a touch that starts at `point`, in the deck's coordinates. The open Zoom pair
     /// comes first, then the extra keys, then the icons, as in `DeckLayoutB.Frames.target`.
     /// `offNow` holds the icons that are "off" just now (`DeckButton.offNow`): a touch that
-    /// starts on one is swallowed, like a touch on an icon not built yet.
+    /// starts on one is swallowed, like a touch on an icon whose `behaviour` is `.off`.
     public static func owner(ofTouchStartingAt point: CGPoint, in frames: DeckLayoutC.Frames,
                              zoomPairOpen: Bool, offNow: Set<DeckButton> = []) -> Owner {
         guard let target = frames.target(at: point, zoomPairOpen: zoomPairOpen) else {
