@@ -9,11 +9,24 @@ import SidecarKit
 /// (`launchEnvironment`), advertises itself on Bonjour like the Mac app, and records every
 /// message the phone sends. It shows no picture: it sends one empty video frame,
 /// which is enough for the phone app to treat the session as streaming. After that it sends
-/// only what a test tells it to (`send`).
+/// only what a test tells it to (`send`), and sound when a test starts it (`startSound`).
 final class StandInMac {
     enum Event {
         case message(Message)
         case closed
+    }
+
+    /// What the sound it sends holds. The tone is 1 kHz at half of full scale, the one
+    /// `ToneProbe` looks for.
+    enum SoundPattern {
+        /// The tone, without end.
+        case tone
+        /// A second of the tone, then a second of silence, and so on, starting with the tone.
+        case toneOnOff
+        /// Silence, with the tone for the first 0.2 s of each second from `from` to `through`
+        /// (seconds are counted from 0). With each beep goes an empty picture frame whose
+        /// capture time is the beep's first moment, sent at that moment.
+        case beeps(from: Int, through: Int)
     }
 
     let name: String
@@ -27,6 +40,18 @@ final class StandInMac {
     /// When set, the phone is turned away after it says hello, the way the Mac app turns away a
     /// phone on another format version.
     var refusesWithVersion: Int?
+
+    // The sound being sent; touched only on `queue`.
+    private var soundTimer: DispatchSourceTimer?
+    private var soundPattern = SoundPattern.tone
+    /// When the sound began, on the clock the phone app shares (`SoundClock`), and how many
+    /// stretches of it have been sent.
+    private var soundStart = 0.0
+    private var soundSent = 0
+    private var beepsSent: [Double] = []
+    /// One stretch of sound: 20 ms, as the Mac app sends it.
+    private static let stretch = 0.020
+    private static let stretchSamples = SoundFrame.sampleRate / 50
 
     init() {
         // A fresh name each time: Bonjour renames a service whose old registration still lingers.
@@ -75,6 +100,8 @@ final class StandInMac {
 
     func stop() {
         queue.sync {
+            soundTimer?.cancel()
+            soundTimer = nil
             channel?.cancel()
             listener?.cancel()
         }
@@ -90,6 +117,85 @@ final class StandInMac {
     /// With no phone connected nothing is sent.
     func send(_ message: Message) {
         queue.async { self.channel?.send(message) }
+    }
+
+    // MARK: - Sound
+
+    /// Starts sending sound as the Mac app does: 20 ms of 48 kHz stereo every 20 ms, each
+    /// stretch sent when its last moment has been "captured", with its capture time on the
+    /// clock the phone app shares in the simulator. Sound already being sent is replaced.
+    /// Returns the capture time of the pattern's first moment, in seconds: second `k` of the
+    /// pattern begins `k` seconds after it.
+    @discardableResult
+    func startSound(_ pattern: SoundPattern) -> Double {
+        queue.sync {
+            soundTimer?.cancel()
+            soundPattern = pattern
+            soundStart = SoundClock.now
+            soundSent = 0
+            beepsSent = []
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(5), leeway: .milliseconds(1))
+            timer.setEventHandler { [weak self] in self?.sendSoundDue() }
+            soundTimer = timer
+            timer.resume()
+            return soundStart
+        }
+    }
+
+    /// Stops sending sound, as the Mac app does when Share sound is turned off: it says nothing
+    /// and sends no more. Returns the moment it stopped.
+    @discardableResult
+    func stopSound() -> Double {
+        queue.sync {
+            soundTimer?.cancel()
+            soundTimer = nil
+            return SoundClock.now
+        }
+    }
+
+    /// The capture time of each beep sent so far, in seconds, oldest first: the time on the
+    /// picture frame that went with it.
+    var beepTimes: [Double] {
+        queue.sync { beepsSent }
+    }
+
+    /// Sends what is due by now: each beep's picture frame at the beep's first moment, each
+    /// stretch of sound once its last moment has passed.
+    private func sendSoundDue() {
+        let now = SoundClock.now
+        if case .beeps(let from, let through) = soundPattern {
+            while from + beepsSent.count <= through, soundStart + Double(from + beepsSent.count) <= now {
+                let time = soundStart + Double(from + beepsSent.count)
+                beepsSent.append(time)
+                channel?.send(.videoFrame(VideoFrame(captureTime: UInt64(time * 1_000_000_000), isKeyframe: false, data: Data())))
+            }
+        }
+        while soundStart + Double(soundSent + 1) * Self.stretch <= now {
+            let first = soundSent * Self.stretchSamples
+            var samples = [Float](repeating: 0, count: Self.stretchSamples)
+            for index in 0..<Self.stretchSamples where hasTone(atSample: first + index) {
+                // 1 kHz at 48 kHz repeats every 48 moments, so the tone never drifts or clicks.
+                samples[index] = Float(0.5 * sin(2 * Double.pi * Double((first + index) % 48) / 48))
+            }
+            let captureTime = soundStart + Double(soundSent) * Self.stretch
+            channel?.send(.sound(SoundFrame(captureTime: UInt64(captureTime * 1_000_000_000),
+                                            pcm: SoundSamples.pcm(left: samples, right: samples))))
+            soundSent += 1
+        }
+    }
+
+    /// Whether the pattern holds the tone at a moment, counted in moments of sound from its start.
+    private func hasTone(atSample sample: Int) -> Bool {
+        let second = sample / SoundFrame.sampleRate
+        switch soundPattern {
+        case .tone:
+            return true
+        case .toneOnOff:
+            return second % 2 == 0
+        case .beeps(let from, let through):
+            return second >= from && second <= through && sample % SoundFrame.sampleRate < SoundFrame.sampleRate / 5
+        }
     }
 
     private func accept(_ connection: NWConnection) {

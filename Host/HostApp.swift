@@ -37,6 +37,8 @@ private struct HostMenu: View {
             }
             .pickerStyle(.inline)
         }
+        // Always shown, streaming or not: the choice holds for every session.
+        Toggle("Share sound", isOn: Binding(get: { host.shareSound }, set: { host.setShareSound($0) }))
         Divider()
         Button("Arrange Displays…") {
             openWindow(id: "arrange")

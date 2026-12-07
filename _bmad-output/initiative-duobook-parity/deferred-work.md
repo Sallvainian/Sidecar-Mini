@@ -93,3 +93,35 @@ source_spec: `tickets/epic-desktop-strip/tickets/story-tap-a-tile-to-switch-desk
 severity: medium
 reason: Not shown to happen: no simulator test may run on the user's Mac, and no test flicks the strip and then touches it. By reading, the tap recogniser sits on the scrolling view and `tapped` checks only that the tap ended, that the strip shows and that a list is drawn; nothing tells a touch that stops a glide from a tap. Whether iOS reports that touch as a tap is the open question. It needs more desktops than fit (about seven or more in layout A's row), a flick, and a touch while the tiles still move. If true: the Mac goes to a desktop the user only touched to stop the strip; the strip then shows where the Mac really is. What settles it: on the phone, or in a simulator test on GitHub, flick a strip of sixteen desktops, touch it once while it glides, and see whether the stand-in Mac (or the real Mac) receives a desktop request. If it does, the fix is to ignore a tap whose touch began while the strip was gliding. (declared severity: medium (unverified))
 status: open
+
+### DW-13: The four simulator sound tests and the phone's sound player have been compiled and never run, so everything they alone prove is unverified until GitHub runs the simulator check.
+origin: spec-deferred 7a681cbbe963
+location: Phone/MacSoundPlayer.swift, PhoneSimTests/SimulatorCheckUITests.swift (testSound…), PhoneSimTests/StandInMac.swift
+source_spec: `tickets/epic-mac-sound/tickets/story-hear-the-mac-s-sound-on-the-phone-with-the-share-sound-switc-plan.md`
+severity: medium
+reason: By the ticket, no simulator test runs on the user's Mac. Unproven until GitHub's job "Phone app in the iPhone Duo simulator" runs with this change: that the app's player starts on the runner's simulator at all (it needs a sound output there), that the tone is found second by second, that a beep starts within the limits of its picture frame, that the tone stops and returns within 1 s, and that it plays on through a minute in the background (E03-REQ-01, -03, -04, -07, -08, -12, -13, -15, -16, -18 on the phone's side). Things the tests rest on that reading cannot settle: the test and the app sharing one uptime clock in the simulator; the engine's output tap giving times on that clock; XCUITest reading an accessibility value a few thousand characters long; the simulator reporting an output delay under about 150 ms. Each test says which of these failed. Settled by the first run of that job: the four tests named testSound… pass and the older 33 still do. (declared severity: medium (unverified))
+status: open
+
+### DW-14: With an output that takes longer than about 185 ms (many Bluetooth headphones, possibly AirPods) the phone plays none of the Mac's sound.
+origin: spec-deferred 6341f2234003
+location: SidecarKit/Sources/SidecarKit/SoundSchedule.swift (lateLimit, sound)
+source_spec: `tickets/epic-mac-sound/tickets/story-hear-the-mac-s-sound-on-the-phone-with-the-share-sound-switc-plan.md`
+severity: medium
+reason: This is what the ticket's limits ask for, not a fault in the code: E03-REQ-04 forbids sound more than 185 ms after its picture, E03-REQ-05 says to skip sound that is behind, and the ticket forbids changing the picture, so the picture cannot wait for a slow output. SoundSchedule therefore skips every sound when the output's own delay is over the limit (test testAnOutputSlowerThanTheLimitPlaysNothing; in the 20 s simulation 0 of 1000 sounds play at 200 ms and 985 or more play up to 150 ms). What the real iPhone reports for its speaker and for AirPods has not been read. It needs the user's decision once he has tried checklist step 30: keep it, play late on slow outputs, or delay the picture while such an output is in use.
+status: open
+
+### DW-15: After the phone has dropped sound that fell behind (one network hiccup is enough), the Mac's sound may stay off for as long as the picture keeps moving.
+origin: spec-deferred a3fd925a3e32
+location: SidecarKit/Sources/SidecarKit/SoundSchedule.swift (sound, resumeLimit, catchingUp), Phone/MacSoundPlayer.swift (play, lead)
+source_spec: `tickets/epic-mac-sound/tickets/story-hear-the-mac-s-sound-on-the-phone-with-the-share-sound-switc-plan.md`
+severity: high
+reason: Read in the code, not seen happen. After a drop SoundSchedule sets catchingUp and skips every sound until one would be at most max(60 ms, output delay + 40 ms) behind its picture if started at once (resumeLimit); only a played sound ends catchingUp, and no time limit does. The phone's player asks the rule 10 ms ahead (MacSoundPlayer.lead) and a 20 ms stretch is sent only when its last moment is captured, so 30 of those 40 ms are used before the Mac's own timing counts. Sound then returns only if the Mac hands over its sound no more than about 10 ms later than it hands over, encodes and sends the picture of the same moment, or when a picture happens to arrive that much late, or after the screen has been still for over a second (the rule then times sound by its own arrival). Host/Pipeline.swift sends whatever length of sound macOS delivers: a stretch of about 33 ms or more uses up the room by itself. The logic tests call the rule without the player's 10 ms and with sound sent 1 ms after (declared severity: high (unverified))
+status: open
+
+### DW-16: If macOS reports that it cannot capture sound by stopping the capture, instead of refusing to start it, the Mac app ends the session instead of going on with the picture alone.
+origin: spec-deferred 3ed3ce2abf7a
+location: Host/ScreenCapture.swift (start, stream(_:didStopWithError:)), Host/HostController.swift (captureStopped)
+source_spec: `tickets/epic-mac-sound/tickets/story-hear-the-mac-s-sound-on-the-phone-with-the-share-sound-switc-plan.md`
+severity: high
+reason: Read in the code, not seen happen. ScreenCapture.start tries again without sound only when starting throws an error. A stop that macOS reports while the capture is starting is kept and handed on after a start that succeeded, and a later stop is handed on at once; both reach HostController.captureStopped, which ends the session with "Screen capture stopped: …". Nothing reads the error's code, so a failure of the sound alone (macOS has error codes named for it, failedToStartAudioCapture among them) is treated like a lost picture, and E03-REQ-10 would not hold. Capture is started with sound whatever the Share sound switch says, so on such a Mac every session would end. Not known: whether macOS ever reports a sound failure this way; Apple's documentation does not say, and no way to make sound capture fail on purpose is known (checklist step 34). What would settle it: a Mac on which sound capture fails. If a session ever ends with "Screen capture stopped" just after it starts, the error in (declared severity: high (unverified))
+status: open

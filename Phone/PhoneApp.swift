@@ -45,6 +45,8 @@ final class PhoneModel: ObservableObject {
     private var keysLeftToTry: (host: DiscoveredHost, keys: [HostKey])?
     private var resizeTask: Task<Void, Never>?
     private let backgroundAudio = BackgroundAudio()
+    /// Plays the Mac's sound for the session on screen, while the Mac sends any.
+    let macSound = MacSoundPlayer()
 
     /// iOS tells apps only "iPhone", so the user types the name they gave this phone; the Mac
     /// shows it in its phone list and as the display's name.
@@ -100,7 +102,8 @@ final class PhoneModel: ObservableObject {
     /// Called when the app comes to the foreground: listeners may have been torn down while
     /// suspended, and iCloud Keychain may have delivered a new Mac's key.
     func appBecameActive() {
-        backgroundAudio.stop()
+        // Only the silence stops: the Mac's sound, if it plays, goes on.
+        backgroundAudio.stop(keepSessionActive: macSound.isPlaying)
         session?.setPaused(false)
         refreshKeys()
         if usbEnabled { startUSBListener() }
@@ -224,6 +227,12 @@ final class PhoneModel: ObservableObject {
                 self.desktops = list
             }
         }
+        // Both are called on the session's own queue. The player takes them only from the
+        // session it was told is on screen (`follow`).
+        let macSound = macSound
+        let id = ObjectIdentifier(candidate)
+        candidate.onSound = { frame in macSound.sound(frame, from: id) }
+        candidate.onPicture = { captureTime in macSound.picture(captureTime: captureTime, from: id) }
         if incoming.count >= Self.maxIncoming { incoming.removeFirst().stop() }
         incoming.append(candidate)
         candidate.start()
@@ -249,6 +258,7 @@ final class PhoneModel: ObservableObject {
             }
             session?.stop()
             session = candidate
+            macSound.follow(ObjectIdentifier(candidate))
             desktops = candidate.desktops
             state = newState
             showsControls = false
@@ -296,7 +306,13 @@ final class PhoneModel: ObservableObject {
                 self.desktops = list
             }
         }
+        // Both are called on the session's own queue, as in `accept`.
+        let macSound = macSound
+        let id = ObjectIdentifier(newSession)
+        newSession.onSound = { frame in macSound.sound(frame, from: id) }
+        newSession.onPicture = { captureTime in macSound.picture(captureTime: captureTime, from: id) }
         session = newSession
+        macSound.follow(id)
         desktops = nil
         state = .connecting
         showsControls = false
@@ -341,6 +357,7 @@ final class PhoneModel: ObservableObject {
         case .closed:
             session = nil
             desktops = nil
+            macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         case .refused(let refusal):
@@ -348,6 +365,7 @@ final class PhoneModel: ObservableObject {
             trustProblem = refusal.message(thisDevice: "this iPhone")
             session = nil
             desktops = nil
+            macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         default:
@@ -431,6 +449,10 @@ private struct StreamScreen: View {
             fullScreen(deck: deckInsets(safeArea.safeAreaInsets))
         }
         .background(HingeReader(monitor: hinge))
+        #if targetEnvironment(simulator)
+        // Only when the simulator check asked for it; see `MacSoundPlayer.isMeasured`.
+        .background { if MacSoundPlayer.isMeasured { SoundReadingView(player: model.macSound) } }
+        #endif
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
     }

@@ -34,10 +34,13 @@ final class BackgroundAudio {
         }
     }
 
-    func stop() {
+    /// `keepSessionActive`: the Mac's sound is playing (`MacSoundPlayer`). Letting go of the
+    /// phone's shared audio session would stop that player too, so only the silence stops.
+    func stop(keepSessionActive: Bool = false) {
         guard engine.isRunning else { return }
         player.stop()
         engine.stop()
+        guard !keepSessionActive else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

@@ -66,6 +66,11 @@ final class HostController: ObservableObject {
     private var hostKey: HostKey
     /// The Extend/Mirror choice, applied to each new display.
     private var prefersMirroring = UserDefaults.standard.bool(forKey: "mirror")
+    /// The Share sound switch: whether the Mac's sound goes to the phone. On until the user
+    /// turns it off, and kept between launches. The Mac's own speakers play either way.
+    @Published private(set) var shareSound = ShareSoundSetting(store: UserDefaults.standard).isOn
+    /// The status line of the session that is streaming, without sound's part.
+    private var streamingStatus = ""
 
     private var hostName: String { Host.current().localizedName ?? "Mac" }
 
@@ -175,6 +180,14 @@ final class HostController: ObservableObject {
         prefersMirroring = mirror
         UserDefaults.standard.set(mirror, forKey: "mirror")
         applyMirroring()
+    }
+
+    /// Turns sharing the Mac's sound on or off, for the session that is streaming and every
+    /// later one. It takes effect with the next stretch of sound; nothing is restarted.
+    func setShareSound(_ on: Bool) {
+        shareSound = on
+        ShareSoundSetting(store: UserDefaults.standard).isOn = on
+        pipeline?.setShareSound(on)
     }
 
     /// Mirror: the phone's display copies the main display. Extend: it's a separate desktop.
@@ -422,11 +435,17 @@ final class HostController: ObservableObject {
             let hiDPI = await display.selectHiDPIMode()
             log.notice("virtual display \(display.displayID) \(width)x\(height) px hiDPI=\(hiDPI) refresh=\(display.currentRefreshRate)")
 
-            let pipeline = Pipeline(display: display, client: client, fps: fps)
+            let pipeline = Pipeline(display: display, client: client, fps: fps, shareSound: shareSound)
             pipeline.onCaptureStopped = { [weak pipeline] error in
                 MainActor.assumeIsolated {
                     guard let pipeline else { return }
                     self.captureStopped(error, in: pipeline)
+                }
+            }
+            pipeline.onSoundCaptureFailed = { [weak pipeline] in
+                MainActor.assumeIsolated {
+                    guard let pipeline else { return }
+                    self.soundCaptureFailed(in: pipeline)
                 }
             }
             do {
@@ -446,6 +465,8 @@ final class HostController: ObservableObject {
             }
             // Keep it even if a newer size arrived meanwhile: the next setup resizes it in place.
             self.pipeline = pipeline
+            // The switch may have been flipped while the display was set up.
+            pipeline.setShareSound(shareSound)
             arranger.movableID = display.displayID
             if prefersMirroring { applyMirroring() }
             if generation == self.generation { streaming(screen, width, height, fps) }
@@ -455,8 +476,17 @@ final class HostController: ObservableObject {
     private func streaming(_ screen: ScreenInfo, _ width: Int, _ height: Int, _ fps: Int) {
         isStreaming = true
         status = "Streaming to \(screen.deviceName) over \(clientTransport?.rawValue ?? "?")"
+        streamingStatus = status
+        status = SoundCaptureRule.status(streamingStatus, soundCaptureFailed: pipeline?.soundCaptureFailed ?? false)
         detail = "\(width / 2)×\(height / 2) pt (\(width)×\(height) px) · \(fps) fps"
         sendDesktopsIfChanged()
+    }
+
+    /// This Mac turned out unable to capture its sound while streaming: the status line says
+    /// so, and the picture goes on.
+    private func soundCaptureFailed(in pipeline: Pipeline) {
+        guard isStreaming, pipeline === self.pipeline else { return }
+        status = SoundCaptureRule.status(streamingStatus, soundCaptureFailed: true)
     }
 
     /// Sends the phone the desktops of its screen when they differ from the list it has

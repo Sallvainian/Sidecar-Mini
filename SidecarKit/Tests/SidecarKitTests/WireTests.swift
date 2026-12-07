@@ -96,15 +96,111 @@ final class WireTests: XCTestCase {
         }
     }
 
-    /// INV-1 and INV-2: adding codes 11 and 12 left codes 1 to 10 as they were, each message
-    /// still encodes under its own code, the next code is still unknown, and the format
-    /// version is still 1: both apps skip a code they do not know, so no version raise is
-    /// needed.
+    /// E03-REQ-14, INV-1: the sound message is a new message, code 13, the next free number. It
+    /// encodes as that code with the payload `[u64 captureTime][pcm]` and decodes to the same
+    /// value, for several capture times and lengths of sound.
+    func testTheSoundMessageIsCode13AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.sound.rawValue, 13)
+        // 20 ms of sound, as the Mac sends it: 960 moments of 4 bytes.
+        let twentyMilliseconds = Data((0..<3840).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let frames = [
+            SoundFrame(captureTime: 0, pcm: Data()),
+            SoundFrame(captureTime: 1, pcm: Data([0x34, 0x12, 0xCC, 0xED])),
+            SoundFrame(captureTime: 123_456_789_012_345, pcm: twentyMilliseconds),
+            SoundFrame(captureTime: .max - 7, pcm: Data(repeating: 0x80, count: 4 * 48_000)),
+            // Bytes that are no whole moment are carried as they are.
+            SoundFrame(captureTime: 42, pcm: Data([1, 2, 3, 4, 5])),
+        ]
+        for frame in frames {
+            XCTAssertEqual(Message.sound(frame).encoded().0, .sound, "\(frame.captureTime)")
+            XCTAssertEqual(Message.sound(frame).framed()[4], 13, "the type byte")
+            try roundTrip(.sound(frame))
+        }
+
+        // The payload: the capture time as 8 bytes, most significant first, then the sound.
+        let payload = Message.sound(frames[1]).encoded().1
+        XCTAssertEqual(Array(payload), [0, 0, 0, 0, 0, 0, 0, 1, 0x34, 0x12, 0xCC, 0xED])
+        XCTAssertEqual(try Message.decode(type: 13, payload: Data([0, 0, 0, 0, 0, 0, 1, 0, 9, 8, 7, 6])),
+                       .sound(SoundFrame(captureTime: 256, pcm: Data([9, 8, 7, 6]))))
+
+        // The format is fixed: 48 kHz, two channels, 4 bytes a moment.
+        XCTAssertEqual(SoundFrame.sampleRate, 48_000)
+        XCTAssertEqual(SoundFrame.channels, 2)
+        XCTAssertEqual(frames[2].sampleCount, 960)
+        XCTAssertEqual(frames[2].duration, 0.020, accuracy: 1e-12)
+        XCTAssertEqual(frames[4].sampleCount, 1, "bytes left over are not a moment of sound")
+    }
+
+    /// A sound message too short to hold its capture time is refused as truncated.
+    func testASoundMessageShorterThanItsCaptureTimeThrows() {
+        for length in 0..<8 {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.sound.rawValue, payload: Data(count: length)),
+                                 "\(length) bytes") {
+                XCTAssertEqual($0 as? WireError, .truncated, "\(length) bytes")
+            }
+        }
+        XCTAssertEqual(try Message.decode(type: MessageType.sound.rawValue, payload: Data(count: 8)),
+                       .sound(SoundFrame(captureTime: 0, pcm: Data())))
+    }
+
+    /// E03-REQ-11: a build from before this message reads a stream of picture, sound and input
+    /// messages. It does not know code 13, so `Message.decode` gives it nil for each sound
+    /// message and it goes on with the next one: every picture and input message comes out, in
+    /// order, and nothing else does.
+    func testABuildWithoutSoundReadsPastSoundMessages() throws {
+        let sound = Message.sound(SoundFrame(captureTime: 5_000_000, pcm: Data(repeating: 7, count: 3840)))
+        let others: [Message] = [
+            .videoFormat(VideoFormat(sps: Data([0x67, 1, 2, 3]), pps: Data([0x68, 9]))),
+            .videoFrame(VideoFrame(captureTime: 1_000_000, isKeyframe: true, data: Data(repeating: 0xAB, count: 500))),
+            .pointer(PointerEvent(phase: .down, x: 0.25, y: 0.75)),
+            .videoFrame(VideoFrame(captureTime: 2_000_000, isKeyframe: false, data: Data([1, 2, 3]))),
+            .key(KeyEvent(keyCode: 4, isDown: true, modifiers: .command)),
+            .scroll(ScrollEvent(dx: -3.5, dy: 12)),
+            .relativePointer(RelativePointerEvent(kind: .move, dx: 4, dy: -2)),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data())),
+            .desktops(DesktopList(ids: [11, 12], current: 12)),
+        ]
+        // A sound message before, between and after the others, two in a row once, and one
+        // with no sound in it.
+        var stream = Data()
+        stream.append(sound.framed())
+        for (index, message) in others.enumerated() {
+            stream.append(message.framed())
+            stream.append(sound.framed())
+            if index == 3 { stream.append(Message.sound(SoundFrame(captureTime: 0, pcm: Data())).framed()) }
+        }
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 12.
+        var read: [Message] = []
+        var skipped = 0
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 12 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                skipped += 1
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, others.count + 2, "the sound messages")
+    }
+
+    /// INV-1 and INV-2: adding codes 11, 12 and 13 left codes 1 to 10 as they were, each
+    /// message still encodes under its own code, the next code is still unknown, and the
+    /// format version is still 1: both apps skip a code they do not know, so no version raise
+    /// is needed.
     func testCodes1To10AreUnchangedAndTheVersionIsStill1() throws {
         let codes: [(MessageType, UInt8)] = [
             (.hello, 1), (.screenChanged, 2), (.videoFormat, 3), (.videoFrame, 4), (.pointer, 5), (.scroll, 6),
             (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
-            (.desktopRequest, 12),
+            (.desktopRequest, 12), (.sound, 13),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -117,12 +213,13 @@ final class WireTests: XCTestCase {
             (.relativePointer(RelativePointerEvent(kind: .move, dx: 1, dy: 2)), .relativePointer),
             (.refused(Refusal(hostName: "Mac")), .refused),
             (.desktops(DesktopList(ids: [11, 12], current: 12)), .desktops),
+            (.sound(SoundFrame(captureTime: 1, pcm: Data([1, 2, 3, 4]))), .sound),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 13, payload: Data(#"{"id":1}"#.utf8)), "code 13 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 14, payload: Data(#"{"id":1}"#.utf8)), "code 14 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }

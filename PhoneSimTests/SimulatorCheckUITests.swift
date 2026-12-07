@@ -116,6 +116,9 @@ final class SimulatorCheckUITests: XCTestCase {
         try mac.start()
         // Every test starts from a fresh install's settings: Laptop layout Auto, keys showing, layout A.
         app.launchEnvironment = mac.launchEnvironment.merging(["SIDECAR_TEST_RESET": "1"]) { $1 }
+        // For the sound tests the app measures what its player hands to the output and
+        // publishes it on an invisible view (`MacSoundPlayer`, `sound-reading`).
+        if name.contains(" testSound") { app.launchEnvironment["SIDECAR_TEST_SOUND"] = "1" }
         app.launch()
     }
 
@@ -2390,6 +2393,167 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(deckMore.exists, "a deck with the phone open flat")
     }
 
+    // MARK: - Sound
+
+    // The stand-in Mac sends sound as the Mac app does, over the simulator's network, and the
+    // phone app measures what its own player hands to the output (`ToneProbe`): each tenth of
+    // a second whether the stand-in's 1 kHz tone is in it, and each moment sound starts after
+    // quiet. The test, the stand-in Mac and the app run on one Mac and so on one clock.
+    //
+    // What these cannot check: that the sound leaves the phone's speaker, the real Mac's
+    // capture, USB, and the real iPhone's output delay. Those are checklist steps 27 onward.
+
+    /// E03-REQ-01, -03, -16, -18: the stand-in Mac sends the tone for a second and silence for
+    /// a second, twenty times. The app plays the tone in at least 18 of the 20 "on" seconds and
+    /// in no "off" second, in the sound category the silent switch does not mute (playback),
+    /// mixed with other apps' sound.
+    func testSoundAToneFromTheMacIsPlayedSecondBySecond() throws {
+        connect()
+        let start = mac.startSound(.toneOnOff)
+
+        // While the tone plays: the category, and mixing with other apps.
+        waitForClock(start + 5.5)
+        let early = try soundReading(through: start + 5)
+        XCTAssertTrue(early.hasTone(inSecondFrom: start + 2) || early.hasTone(inSecondFrom: start + 4),
+                      "no tone in the first seconds: \(seconds(early, from: start, count: 5))")
+        XCTAssertEqual(early.category, "playback", "the sound is not in the category the silent switch leaves alone")
+        XCTAssertTrue(early.mixes, "the sound does not mix with other apps' sound")
+
+        waitForClock(start + 40.5)
+        let reading = try soundReading(through: start + 40.2)
+        mac.stopSound()
+        let heard = (0..<20).filter { reading.hasTone(inSecondFrom: start + Double($0 * 2)) }
+        let leaked = (0..<20).filter { !reading.hasNoTone(inSecondFrom: start + Double($0 * 2 + 1)) }
+        print("SIMCHECK sound: the tone in \(heard.count) of 20 on seconds, and in \(leaked.count) of 20 off seconds")
+        XCTAssertGreaterThanOrEqual(heard.count, 18, "the tone was played in too few of the 20 on seconds: \(seconds(reading, from: start, count: 40))")
+        XCTAssertTrue(leaked.isEmpty, "the tone was played in off seconds: \(seconds(reading, from: start, count: 40))")
+        XCTAssertEqual(reading.category, "playback")
+        XCTAssertTrue(reading.mixes)
+        XCTAssertTrue(isStreaming, "the picture stopped while the sound played")
+        XCTAssertFalse(mac.sessionClosed, "the session ended while the sound played")
+    }
+
+    /// E03-REQ-04: the stand-in Mac sends twenty beeps a second apart, each with a picture
+    /// frame of the same capture time. Each beep starts in the app's output from 90 ms before
+    /// to 185 ms after its frame arrived.
+    func testSoundEachBeepStartsWithItsPicture() throws {
+        connect()
+        // Two seconds of silence first, so the player is running when the first beep comes.
+        let start = mac.startSound(.beeps(from: 2, through: 21))
+        waitForClock(start + 23.5)
+        let reading = try soundReading(through: start + 23)
+        mac.stopSound()
+        let beeps = mac.beepTimes
+        XCTAssertEqual(beeps.count, 20, "the stand-in Mac did not send its twenty beeps")
+
+        var problems: [String] = []
+        var found: [String] = []
+        for (index, beep) in beeps.enumerated() {
+            guard let arrival = reading.arrival(ofFrameCapturedAt: beep) else {
+                problems.append("beep \(index + 1): its picture frame did not arrive")
+                continue
+            }
+            guard let apart = reading.onset(nearest: arrival) else {
+                problems.append("beep \(index + 1): no sound started")
+                continue
+            }
+            let milliseconds = Int((apart * 1000).rounded())
+            found.append(String(milliseconds))
+            if apart < -SoundSchedule.earlyLimit || apart > SoundSchedule.lateLimit {
+                problems.append("beep \(index + 1): started \(milliseconds) ms after its picture arrived")
+            }
+        }
+        print("SIMCHECK sound: each beep started this long after its picture arrived, in ms: \(found.joined(separator: " ")); "
+              + "the output's delay is \(Int((reading.outputDelay * 1000).rounded())) ms")
+        XCTAssertEqual(problems, [], "a beep must start from 90 ms before to 185 ms after its picture arrived")
+        XCTAssertFalse(mac.sessionClosed, "the session ended while the sound played")
+    }
+
+    /// E03-REQ-07, -08: while the tone plays the stand-in Mac stops sending sound, as the Mac
+    /// app does when Share sound is turned off. From a second after that the app plays no tone.
+    /// Five seconds after the stop the stand-in Mac sends the tone again, as when Share sound
+    /// is turned back on, and the app plays it within a second.
+    func testSoundStopsWhenTheMacStopsSendingAndComesBackWhenItSendsAgain() throws {
+        connect()
+        let start = mac.startSound(.tone)
+        waitForClock(start + 4.3)
+        let playing = try soundReading(through: start + 4)
+        XCTAssertTrue(playing.hasTone(from: start + 2, to: start + 4), "the tone did not play: \(seconds(playing, from: start, count: 4))")
+
+        let stopped = mac.stopSound()
+        waitForClock(stopped + 5)
+        let restarted = mac.startSound(.tone)
+        // The player, which got no more sound, measured only until what it had was played.
+        waitForClock(restarted + 3.3)
+        let reading = try soundReading(through: restarted + 3)
+        mac.stopSound()
+        XCTAssertTrue(reading.hasNoTone(from: stopped + 1, to: restarted),
+                      "the tone still played a second after the Mac stopped sending: \(seconds(reading, from: stopped, count: 5))")
+        XCTAssertTrue(reading.marks(from: restarted, to: restarted + 1).contains(.tone),
+                      "the tone was not back within a second: \(seconds(reading, from: restarted, count: 3))")
+        XCTAssertTrue(reading.hasTone(from: restarted + 1, to: restarted + 3),
+                      "the tone did not stay once the Mac sent it again: \(seconds(reading, from: restarted, count: 3))")
+        XCTAssertTrue(isStreaming, "the picture stopped")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E03-REQ-01, -12, -13, -15: the tone pattern runs for 10 s, then the app spends 60 s in
+    /// the background and returns, and the pattern runs 10 s more. The session is still
+    /// connected, and the app played the tone in at least 90% of the "on" seconds before,
+    /// during and after: of all of them together, of those in the background, and in all but
+    /// one at most of those before and of those after.
+    func testSoundPlaysOnThroughAMinuteInTheBackground() throws {
+        connect()
+        let start = mac.startSound(.toneOnOff)
+        waitForClock(start + 10)
+
+        // As in the background test above: Settings in front sends the app to the background.
+        XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+        let left = waitUntil(10) { self.app.state != .runningForeground }
+        let leftAt = SoundClock.now
+        XCTAssertTrue(left, "the app stayed in front after Settings was opened (state \(app.state.rawValue))")
+        waitForClock(leftAt + 60)
+        app.activate()
+        XCTAssertTrue(waitForSession(10), "the session did not survive")
+        let backAt = SoundClock.now
+
+        // Whole seconds of the pattern, so the last one judged is complete.
+        let last = Int((backAt + 10 - start).rounded(.up))
+        waitForClock(start + Double(last) + 1.5)
+        let reading = try soundReading(through: start + Double(last) + 1)
+        mac.stopSound()
+
+        // Each "on" second, by where the tenths that judge it lie.
+        var heard = ["before": 0, "during": 0, "after": 0]
+        var all = ["before": 0, "during": 0, "after": 0]
+        for second in stride(from: 0, to: last, by: 2) {
+            let began = start + Double(second)
+            let part = began + 1 <= leftAt ? "before" : began + 1 <= backAt ? "during" : "after"
+            all[part, default: 0] += 1
+            if reading.hasTone(inSecondFrom: began) { heard[part, default: 0] += 1 }
+        }
+        let heardInAll = heard.values.reduce(0, +)
+        let onSeconds = all.values.reduce(0, +)
+        print("SIMCHECK sound: the tone in \(heardInAll) of \(onSeconds) on seconds: before \(heard["before"]!) of \(all["before"]!), "
+              + "in the background \(heard["during"]!) of \(all["during"]!), after \(heard["after"]!) of \(all["after"]!)")
+        XCTAssertGreaterThanOrEqual(all["during"]!, 25, "the app was not in the background for a minute of the pattern")
+        XCTAssertGreaterThanOrEqual(Double(heardInAll), 0.9 * Double(onSeconds),
+                                    "the tone was played in too few on seconds (\(heard) of \(all)): \(seconds(reading, from: start, count: last))")
+        XCTAssertGreaterThanOrEqual(Double(heard["during"]!), 0.9 * Double(all["during"]!),
+                                    "the tone was played in too few on seconds in the background (\(heard["during"]!) of \(all["during"]!)): "
+                                    + seconds(reading, from: start, count: last))
+        // Before and after are about five on seconds each, where 90% would allow no miss at all.
+        for part in ["before", "after"] {
+            XCTAssertGreaterThan(all[part]!, 0, "no on second \(part) the minute in the background was judged")
+            XCTAssertGreaterThanOrEqual(heard[part]!, all[part]! - 1,
+                                        "the tone was played in too few on seconds \(part) the minute in the background "
+                                        + "(\(heard[part]!) of \(all[part]!)): \(seconds(reading, from: start, count: last))")
+        }
+        XCTAssertEqual(reading.category, "playback")
+        XCTAssertTrue(reading.mixes)
+        XCTAssertFalse(mac.sessionClosed, "the Mac saw the session end")
+    }
+
     // MARK: - Helpers
 
     private var pointers: [PointerEvent] {
@@ -3500,6 +3664,55 @@ final class SimulatorCheckUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    // MARK: Sound
+
+    /// Lets time pass until the clock that the test, the stand-in Mac and the phone app share
+    /// (`SoundClock`) reads `time`.
+    private func waitForClock(_ time: Double) {
+        while SoundClock.now < time {
+            RunLoop.current.run(until: Date().addingTimeInterval(min(0.2, max(0.01, time - SoundClock.now))))
+        }
+    }
+
+    /// What the phone app's player handed to the output, as the app publishes it
+    /// (`SoundReading`), once it has measured up to `time`. Fails with a plain message when the
+    /// app publishes nothing, when its clock is not the test's, and when its player handed the
+    /// output nothing up to that time.
+    private func soundReading(through time: Double, file: StaticString = #filePath, line: UInt = #line) throws -> SoundReading {
+        let view = element("sound-reading")
+        XCTAssertTrue(view.waitForExistence(timeout: 10), "the app shows no sound reading", file: file, line: line)
+        var text = ""
+        var latest: SoundReading?
+        let measured = waitUntil(10) {
+            text = view.value as? String ?? ""
+            latest = SoundReading(line: text)
+            guard let latest else { return false }
+            return Double(latest.firstWindow + latest.tone.count) * ToneProbe.window >= time
+        }
+        let attachment = XCTAttachment(string: text)
+        attachment.name = "sound reading"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let reading = try XCTUnwrap(latest, "the app's sound reading is not a line the test can read: \(text.prefix(300))",
+                                    file: file, line: line)
+        let apart = abs(reading.now - SoundClock.now)
+        XCTAssertLessThanOrEqual(apart, 2, "the app's clock and the test's are \(apart) s apart, so the test cannot tell when the app played what",
+                                 file: file, line: line)
+        let until = Double(reading.firstWindow + reading.tone.count) * ToneProbe.window
+        XCTAssertTrue(measured, "the app's player handed the output no sound up to \(time): it measured \(reading.tone.count) tenths of a second, "
+                      + "up to \(until). Its output's delay reads \(Int((reading.outputDelay * 1000).rounded())) ms; the player did not start, or it stopped.",
+                      file: file, line: line)
+        return reading
+    }
+
+    /// The marks of each second from `start`, for a failure message: one group of ten
+    /// characters a second, 1 for a tenth with the tone, 0 without, - not measured.
+    private func seconds(_ reading: SoundReading, from start: Double, count: Int) -> String {
+        (0..<count).map { second in
+            String(reading.marks(from: start + Double(second), to: start + Double(second) + 1).map(\.rawValue))
+        }.joined(separator: " ")
     }
 
     private func element(_ identifier: String) -> XCUIElement {

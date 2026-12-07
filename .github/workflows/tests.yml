@@ -69,12 +69,20 @@ jobs:
     # trackpad, scrolling, fading and keeping the current one in view, and a tap on a tile
     # asking the stand-in Mac for that desktop),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
-    # and folding (PhoneSimTests/). The Mac's side and the USB cable still need the real devices.
+    # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
+    # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
+    # the simulator's output: the tone second by second, each beep against the picture frame
+    # sent with it, the tone stopping and coming back, and a minute in the background. Nothing
+    # here listens to a speaker. The Mac's side, the USB cable and the real phone's speaker
+    # still need the real devices.
     #
     # 90 minutes. A run in which all 28 tests ran to the end took 42 minutes (run 47631138953,
     # second attempt, 2026-12-06): 16 minutes before the first test starts and 25 for the tests.
-    # The five desktop-strip tests came after that run, 33 tests in all, and no run with them
-    # has been timed yet.
+    # The five desktop-strip tests and the four sound tests came after that run, 37 tests in
+    # all, and no run with them has been timed yet. The sound tests wait on the clock for
+    # about 160 seconds between them, 85 of those in the background test. They have never run:
+    # if this runner's simulator has no sound output for the app's player to start on, or
+    # reports an output delay of about 150 ms or more, they fail and say so.
     # The limit is about twice that, because a fold the helper has to check or ask AXe for
     # again adds up to five minutes, usually well under one, and a test run again after an AXe
     # failure (at most 3 tests, twice each) adds about a minute a go, or up to ten when that go

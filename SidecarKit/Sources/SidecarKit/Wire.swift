@@ -27,6 +27,7 @@ public enum MessageType: UInt8 {
     case refused = 10        // host → client: Refusal (JSON), sent just before the host closes
     case desktops = 11       // host → client: DesktopList (JSON), the desktops of the phone's screen
     case desktopRequest = 12 // client → host: DesktopRequest (JSON), the desktop the phone asks for
+    case sound = 13          // host → client: SoundFrame, a stretch of the host's sound
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -239,6 +240,36 @@ public struct VideoFrame: Equatable {
     }
 }
 
+/// A stretch of the Mac's sound, as the Mac sends it while Share sound is on: about 20 ms at a
+/// time, one message after another with no gap between them.
+///
+/// The format is fixed and is not sent: 48 kHz, stereo, 16-bit signed whole numbers,
+/// little-endian, left then right for each moment of sound (4 bytes a moment). On the wire:
+/// `[u64 captureTime][pcm]`. A build that does not know code 13 skips it, so an older phone shows
+/// the picture and stays silent. Sound in another format, such as a compressed one, takes a new
+/// code.
+public struct SoundFrame: Equatable {
+    public static let sampleRate = 48_000
+    public static let channels = 2
+    /// One moment of sound: a 16-bit number for the left ear and one for the right.
+    public static let bytesPerSample = 4
+
+    /// When the first moment of `pcm` was captured: host clock, nanoseconds, the same clock as
+    /// `VideoFrame.captureTime`, so the phone can play the sound with the picture captured with it.
+    public var captureTime: UInt64
+    public var pcm: Data
+
+    public init(captureTime: UInt64, pcm: Data) {
+        self.captureTime = captureTime
+        self.pcm = pcm
+    }
+
+    /// How many moments of sound `pcm` holds; bytes left over at its end are not counted.
+    public var sampleCount: Int { pcm.count / Self.bytesPerSample }
+    /// How long `pcm` plays, in seconds.
+    public var duration: Double { Double(sampleCount) / Double(Self.sampleRate) }
+}
+
 public enum Message: Equatable {
     case hello(ScreenInfo)
     case screenChanged(ScreenInfo)
@@ -252,6 +283,7 @@ public enum Message: Equatable {
     case refused(Refusal)
     case desktops(DesktopList)
     case desktopRequest(DesktopRequest)
+    case sound(SoundFrame)
 }
 
 public enum WireError: Error, Equatable {
@@ -295,6 +327,9 @@ extension Message {
             return (.desktops, (try? JSONEncoder().encode(list)) ?? Data())
         case .desktopRequest(let request):
             return (.desktopRequest, (try? JSONEncoder().encode(request)) ?? Data())
+        case .sound(let f):
+            w.u64(f.captureTime); w.bytes(f.pcm)
+            return (.sound, w.data)
         }
     }
 
@@ -341,6 +376,9 @@ extension Message {
             return .desktops(try JSONDecoder().decode(DesktopList.self, from: payload))
         case .desktopRequest:
             return .desktopRequest(try JSONDecoder().decode(DesktopRequest.self, from: payload))
+        case .sound:
+            let time = try r.u64()
+            return .sound(SoundFrame(captureTime: time, pcm: r.rest()))
         }
     }
 
