@@ -4,6 +4,8 @@ import UIKit
 
 struct StreamView: UIViewRepresentable {
     let session: ClientSession
+    /// How far the picture is magnified and which part of it shows.
+    var zoom = PictureZoom()
     var onResize: (CGSize, CGFloat) -> Void
     var onThreeFingerTap: () -> Void
 
@@ -12,6 +14,7 @@ struct StreamView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: StreamUIView, context: Context) {
+        view.zoom = zoom
         view.onResize = onResize
         view.onThreeFingerTap = onThreeFingerTap
     }
@@ -20,9 +23,21 @@ struct StreamView: UIViewRepresentable {
 /// Shows the Mac's display and turns touches into pointer input:
 /// tap = click, drag = click-and-drag, two-finger tap = right click,
 /// two-finger drag = scroll, three-finger tap = show/hide controls.
+///
+/// The deck's zoom buttons magnify the picture inside this view. The view itself keeps its
+/// place and size at every level, so the size it reports for the Mac's display never changes
+/// with the zoom, and every touch is sent as the point of the picture under the finger.
 final class StreamUIView: UIView {
     var onResize: ((CGSize, CGFloat) -> Void)?
     var onThreeFingerTap: (() -> Void)?
+    /// How far the picture is magnified and which part of it shows. A change moves the picture
+    /// at once, with no animation, and sends the Mac nothing.
+    var zoom = PictureZoom() {
+        didSet {
+            guard zoom != oldValue else { return }
+            placePicture()
+        }
+    }
 
     private let session: ClientSession
     private var lastReportedSize = CGSize.zero
@@ -31,6 +46,9 @@ final class StreamUIView: UIView {
         self.session = session
         super.init(frame: .zero)
         backgroundColor = .black
+        // The magnified picture is larger than the view: it must not cover the margin around
+        // the view or the deck below it.
+        clipsToBounds = true
         // Lets the device check (PhoneUITests) find the picture and aim touches at it.
         isAccessibilityElement = true
         accessibilityIdentifier = "stream"
@@ -45,14 +63,25 @@ final class StreamUIView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        session.sink.layer.frame = bounds
-        CATransaction.commit()
+        placePicture()
         if bounds.size != lastReportedSize, bounds.width > 0 {
             lastReportedSize = bounds.size
             onResize?(bounds.size, window?.screen.scale ?? traitCollection.displayScale)
         }
+    }
+
+    /// Puts the picture where the zoom says: over the whole view at 1x, and magnified around
+    /// the part that shows otherwise. The picture's layer keeps the view's own size and is
+    /// scaled up, so the video is never laid out at four times the screen.
+    private func placePicture() {
+        let layer = session.sink.layer
+        let magnified = zoom.magnified(bounds, in: bounds)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.bounds = CGRect(origin: .zero, size: bounds.size)
+        layer.position = CGPoint(x: magnified.midX, y: magnified.midY)
+        layer.setAffineTransform(CGAffineTransform(scaleX: zoom.level, y: zoom.level))
+        CATransaction.commit()
     }
 
     private func installGestures() {
@@ -119,11 +148,12 @@ final class StreamUIView: UIView {
         session.send(ScrollEvent(dx: Float(delta.x), dy: Float(delta.y)))
     }
 
+    /// Every gesture on the picture comes through here, with one finger or two: the Mac gets
+    /// the point of the picture that is under `point`, at any zoom level.
     private func send(_ phase: PointerPhase, _ button: PointerButton, _ point: CGPoint) {
         let video = session.sink.videoRect(in: bounds)
         guard video.width > 0, video.height > 0 else { return }
-        session.send(PointerEvent(phase: phase, button: button,
-                                  x: Float((point.x - video.minX) / video.width),
-                                  y: Float((point.y - video.minY) / video.height)))
+        let place = zoom.picturePoint(under: point, view: bounds, picture: video)
+        session.send(PointerEvent(phase: phase, button: button, x: Float(place.x), y: Float(place.y)))
     }
 }

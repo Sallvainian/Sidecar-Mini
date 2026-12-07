@@ -139,7 +139,6 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, [.apps, .microphone])
         XCTAssertTrue(DeckButton.displays.hasOnState, "Displays shows on while its sheet is open")
         XCTAssertEqual(DeckButton.allCases.filter { !$0.hasOnState }, [.escape, .tab, .emoji])
-        XCTAssertFalse(ZoomButton.isWired, "zoom out and zoom in stay off until epic-picture-zoom")
     }
 
     // MARK: - Extra keys and the Zoom pair
@@ -272,6 +271,37 @@ final class DeckLayoutTests: XCTestCase {
         // On a wider deck it follows the Zoom button.
         let wide = DeckLayoutA.frames(deck: CGSize(width: 700, height: 459.5), keyboardHidden: false)
         XCTAssertEqual(wide.zoomPair.capsule, CGRect(x: 492, y: 7, width: 88, height: 38))
+    }
+
+    /// E05-REQ-02, -03: which button a touch on the pair means, by how far across it is: zoom
+    /// out on the capsule's left half, zoom in on its right, neither left or right of the
+    /// capsule. The same in layouts A, B and C, each with its own capsule.
+    func testWhichHalfOfTheZoomPairATouchIsOn() {
+        let pairs: [(name: String, pair: DeckLayoutA.ZoomPair, left: CGFloat)] = [
+            ("A", DeckLayoutA.frames(deck: duo, keyboardHidden: false).zoomPair, 429),
+            ("B", DeckLayoutB.frames(deck: duo, keyboardHidden: false).zoomPair, 501),
+            ("C", DeckLayoutC.frames(deck: duo, keyboardHidden: false).zoomPair, 485),
+            ("C, keys hidden", DeckLayoutC.frames(deck: duo, keyboardHidden: true).zoomPair, 485),
+        ]
+        for (name, pair, left) in pairs {
+            XCTAssertEqual(pair.capsule.minX, left, name)
+            // The left half: its first point, its middle and its last.
+            for x in [left, left + 22, left + 43.99] {
+                XCTAssertEqual(pair.button(at: x), .zoomOut, "\(name) at \(x)")
+            }
+            // The right half starts at the capsule's middle.
+            for x in [left + 44, left + 66, left + 87.99] {
+                XCTAssertEqual(pair.button(at: x), .zoomIn, "\(name) at \(x)")
+            }
+            // Left of the capsule and from its right edge on: neither.
+            for x in [left - 0.01, left - 40, left + 88, left + 130] {
+                XCTAssertNil(pair.button(at: x), "\(name) at \(x)")
+            }
+            // The middle of each half as drawn is that half.
+            for button in ZoomButton.allCases {
+                XCTAssertEqual(pair.buttons[button].flatMap { pair.button(at: $0.midX) }, button, "\(name) \(button)")
+            }
+        }
     }
 
     // MARK: - Saved layout

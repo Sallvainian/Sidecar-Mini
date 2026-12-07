@@ -718,10 +718,12 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(element("deck-extra").isSelected, "Extra keys reports on after a restart")
     }
 
-    /// E01-REQ-16, -17, -23, -24, -25. Zoom opens a pair over Emoji and Displays, both drawn
-    /// off. A touch on the pair changes nothing; a second tap on Zoom closes it; a touch on a
-    /// key, the trackpad or the picture closes it and still does its job; Extra keys opening and
-    /// the keyboard hiding close it.
+    /// E01-REQ-16, -17, -23, -24, -25, E05-REQ-04. Zoom opens a pair over Emoji and Displays:
+    /// at 1x zoom out is drawn off and zoom in is not. A tap on zoom in and one on zoom out
+    /// step the picture in and back out: the pair stays open, the Mac gets nothing and neither
+    /// do the buttons under the pair. A second tap on Zoom closes it; a touch on a key, the
+    /// trackpad or the picture closes it and still does its job; Extra keys opening and the
+    /// keyboard hiding close it.
     func testTheZoomPairOpensAndClosesOnATouchOutside() throws {
         connect()
         chooseLaptopLayout("On")
@@ -738,8 +740,8 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
         XCTAssertEqual(zoomOut.label, "Zoom out")
         XCTAssertEqual(zoomIn.label, "Zoom in")
-        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
-        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off at 1x")
+        XCTAssertTrue(zoomIn.isEnabled, "zoom in is drawn off at 1x")
         try keepScreenshot("zoom-pair")
 
         // An 88 × 38-pt capsule, its right edge on Zoom's left edge, over Emoji and Displays.
@@ -759,8 +761,8 @@ final class SimulatorCheckUITests: XCTestCase {
             XCTAssertTrue(capsule.minX <= frame.minX + 1 && frame.maxX <= capsule.maxX + 1, "the pair does not cover \(covered)")
         }
 
-        // A touch on the pair: it stays, the Mac gets nothing, and Emoji under zoom out sends
-        // no control-command-space.
+        // A tap on zoom in and one on zoom out, one step in and back out to 1x: the pair
+        // stays, the Mac gets nothing, and Emoji under zoom out sends no control-command-space.
         for half in [zoomIn, zoomOut] {
             half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
@@ -1164,10 +1166,12 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(keys.isEmpty, "a tap where Copy was still sent \(keys)")
     }
 
-    /// E01-REQ-16, -17, -23, -24, -25, -35 in layout B. Zoom opens an 88 × 38-pt pair directly
-    /// left of the magnifier, over the trackpad's right edge, both halves drawn off. A touch on
-    /// the pair changes nothing and does not reach the trackpad under it. A finger sliding on
-    /// the trackpad closes the pair and still moves the pointer. The pair is in the same place
+    /// E01-REQ-16, -17, -23, -24, -25, -35, E05-REQ-02, -03, -04 in layout B. Zoom opens an
+    /// 88 × 38-pt pair directly left of the magnifier, over the trackpad's right edge, with
+    /// zoom out drawn off at 1x and zoom in not. A tap on zoom in steps the picture in, so
+    /// zoom out is no longer off; a tap on zoom out steps it back, and zoom out is off again.
+    /// Neither tap reaches the Mac or the trackpad under the pair. A finger sliding on the
+    /// trackpad closes the pair and still moves the pointer. The pair is in the same place
     /// with the keys hidden, and a change of layout leaves it closed.
     func testLayoutBZoomPairOpensOverTheTrackpadAndCloses() throws {
         connect()
@@ -1185,15 +1189,18 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
         XCTAssertEqual(zoomOut.label, "Zoom out")
         XCTAssertEqual(zoomIn.label, "Zoom in")
-        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
-        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off at 1x")
+        XCTAssertTrue(zoomIn.isEnabled, "zoom in is drawn off at 1x")
         try keepScreenshot("layout-b-zoom-pair")
         let capsule = try checkLayoutBZoomPair(keysHidden: false)
 
-        // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
-        for half in [zoomIn, zoomOut] {
-            half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        // A tap on zoom in steps the picture in, and zoom out is no longer off; a tap on zoom
+        // out steps it back to 1x, and zoom out is off again. The pair stays, and neither the
+        // Mac nor the trackpad under it gets anything.
+        zoomIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { zoomOut.isEnabled }, "zoom out stayed off after a tap on zoom in")
+        zoomOut.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { !zoomOut.isEnabled }, "zoom out is not off after a tap on it took the picture back to 1x")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
         XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
@@ -1504,9 +1511,11 @@ final class SimulatorCheckUITests: XCTestCase {
     /// at the top of the trackpad, 44 × 36 pt each, in the desktops' place, and turns the icon
     /// on; each sends its own shortcut. A finger that starts in the trackpad's middle and slides
     /// up across them only moves the pointer. A second tap hides them. Zoom opens an 88 × 38-pt
-    /// pair directly left of the magnifier icon, over the trackpad; a finger sliding on the
-    /// trackpad closes it and still moves the pointer; with the keys hidden the pair follows
-    /// the icon to its new place.
+    /// pair directly left of the magnifier icon, over the trackpad, with zoom out drawn off at
+    /// 1x and zoom in not (E05-REQ-02, -03, -04): a tap on zoom in steps the picture in, so
+    /// zoom out is no longer off, and a tap on zoom out steps it back, with nothing for the Mac
+    /// or the trackpad under the pair. A finger sliding on the trackpad closes the pair and
+    /// still moves the pointer; with the keys hidden the pair follows the icon to its new place.
     ///
     /// The slide across the six keys is AXe's; with no helper running this test fails.
     func testLayoutCExtraKeysAndZoomPairShowOnTheTrackpad() throws {
@@ -1580,15 +1589,18 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(zoom.isSelected, "Zoom does not report on while its pair is open")
         XCTAssertEqual(zoomOut.label, "Zoom out")
         XCTAssertEqual(zoomIn.label, "Zoom in")
-        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off")
-        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off")
+        XCTAssertFalse(zoomOut.isEnabled, "zoom out is not drawn off at 1x")
+        XCTAssertTrue(zoomIn.isEnabled, "zoom in is drawn off at 1x")
         try keepScreenshot("layout-c-zoom-pair")
         try checkLayoutCZoomPair(keysHidden: false)
 
-        // A touch on the pair: it stays, and neither the Mac nor the trackpad under it gets anything.
-        for half in [zoomIn, zoomOut] {
-            half.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        // A tap on zoom in steps the picture in, and zoom out is no longer off; a tap on zoom
+        // out steps it back to 1x, and zoom out is off again. The pair stays, and neither the
+        // Mac nor the trackpad under it gets anything.
+        zoomIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { zoomOut.isEnabled }, "zoom out stayed off after a tap on zoom in")
+        zoomOut.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { !zoomOut.isEnabled }, "zoom out is not off after a tap on it took the picture back to 1x")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(zoomIn.exists, "a tap on zoom in closed the pair")
         XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on its pair")
@@ -2601,6 +2613,301 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(onlyPointerMoves, "the swipe on the trackpad sent more than pointer moves: \(inputMessages)")
         XCTAssertTrue(displayPicks.isEmpty, "the phone sent a pick nobody made: \(displayPicks)")
         XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    // MARK: - Zoom
+
+    // The stand-in Mac sends no picture, so none of these looks at the magnified picture
+    // itself. What they read is where a tap on the picture arrives at the Mac, which only
+    // the zoom level and the part in view decide, and which of the two zoom buttons is "off".
+
+    /// E05-REQ-01 to -08, -17, -18, with Laptop layout "On" (layout A). At 1x zoom out is off
+    /// and zoom in is not. Four taps on zoom in and four on zoom out go through 1.5x, 2x, 3x
+    /// and 4x and back: the pair stays open, zoom in is off only at 4x and zoom out only at 1x,
+    /// and the Mac is sent nothing at all, so no new screen size either. Then up again, with
+    /// a tap 2 pt inside the picture's top-left corner after each step: it arrives 0.167,
+    /// 0.25, 0.333 and 0.375 of the way across and down the picture. A tap on the "off" zoom
+    /// in at 4x changes nothing. Down again the corner tap arrives at 0.333, 0.25, 0.167 and 0.
+    ///
+    /// It needs no AXe: the taps are the test's own.
+    func testZoomStepsThroughFiveLevelsAndEachCornerTapLands() throws {
+        connect()
+        chooseLaptopLayout("On")
+        let zoom = element("deck-zoom"), zoomOut = element("deck-zoom-out"), zoomIn = element("deck-zoom-in")
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        // The deck took half the screen, so the phone tells the Mac the picture's new size.
+        // That is let through first: from here on every message is one of this test's.
+        _ = waitUntil(3) { self.mac.screens.count >= 2 }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        // E05-REQ-04, -17: at 1x zoom out is off and zoom in is not, under their own names.
+        openTheZoomPair()
+        XCTAssertEqual(zoomOut.label, "Zoom out")
+        XCTAssertEqual(zoomIn.label, "Zoom in")
+        var picture = PictureZoom()
+        checkTheZoomButtons(at: picture, "at 1x")
+
+        // E05-REQ-01 to -06: up through the four steps and down again. The pair stays open,
+        // each button is off only at its end, and the Mac gets nothing.
+        mac.clear()
+        let steps: [ZoomButton] = [.zoomIn, .zoomIn, .zoomIn, .zoomIn, .zoomOut, .zoomOut, .zoomOut, .zoomOut]
+        var levels: [CGFloat] = []
+        for button in steps {
+            element(button.identifier).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            picture.step(button)
+            levels.append(picture.level)
+            XCTAssertTrue(zoomIn.exists, "a tap on \(button.label) closed the pair")
+            XCTAssertTrue(zoom.isSelected, "Zoom stopped reporting on after a tap on \(button.label)")
+            checkTheZoomButtons(at: picture, "at \(picture.level)x, after a tap on \(button.label)")
+        }
+        XCTAssertEqual(levels, [1.5, 2, 3, 4, 3, 2, 1.5, 1])
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(mac.messages.isEmpty, "eight zoom steps sent the Mac \(mac.messages)")
+
+        // E05-REQ-08: up again, with a tap in the picture's corner after each step. A tap on
+        // the picture closes the pair, so each step opens it again first.
+        checkACornerTap(lands: 0, at: picture, "at 1x")
+        let up: [CGFloat] = [0.167, 0.25, 0.333, 0.375]
+        for share in up {
+            tapZoom(.zoomIn)
+            picture.step(.zoomIn)
+            checkTheZoomButtons(at: picture, "at \(picture.level)x on the way up")
+            checkACornerTap(lands: share, at: picture, "at \(picture.level)x on the way up")
+        }
+
+        // E05-REQ-05: at 4x zoom in is off. A tap on it leaves the pair open, sends nothing
+        // and changes nothing: the corner tap still arrives where it does at 4x.
+        XCTAssertEqual(picture.level, 4)
+        openTheZoomPair()
+        XCTAssertFalse(zoomIn.isEnabled, "zoom in is not drawn off at 4x")
+        let sent = mac.messages.count
+        zoomIn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(zoomIn.exists, "a tap on the off zoom in closed the pair")
+        XCTAssertEqual(mac.messages.count, sent, "a tap on the off zoom in sent the Mac \(mac.messages.dropFirst(sent))")
+        checkTheZoomButtons(at: picture, "after a tap on the off zoom in at 4x")
+        checkACornerTap(lands: 0.375, at: picture, "after a tap on the off zoom in at 4x")
+
+        // E05-REQ-03: down again, to the whole picture.
+        let down: [CGFloat] = [0.333, 0.25, 0.167, 0]
+        for share in down {
+            tapZoom(.zoomOut)
+            picture.step(.zoomOut)
+            checkTheZoomButtons(at: picture, "at \(picture.level)x on the way down")
+            checkACornerTap(lands: share, at: picture, "at \(picture.level)x on the way down")
+        }
+        XCTAssertEqual(picture, PictureZoom())
+
+        // E05-REQ-06: through all of it the Mac was told no screen size, and got nothing but
+        // the taps on the picture.
+        XCTAssertTrue(mac.screens.isEmpty, "the phone told the Mac a screen size while zooming: \(mac.screens)")
+        XCTAssertTrue(mac.messages.allSatisfy { if case .pointer = $0 { return true } else { return false } },
+                      "zooming and tapping the picture sent the Mac more than the taps: \(mac.messages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E05-REQ-09, with Laptop layout "On". The same slow 120-pt stroke on the trackpad moves
+    /// the Mac's pointer as far at 4x as at 1x, within 10%. The stroke is slow, 40 pt a
+    /// second, so the trackpad's acceleration adds little either time.
+    ///
+    /// It needs no AXe: the strokes are the test's own.
+    func testZoomLeavesTheTrackpadsSpeedAsItWas() throws {
+        connect()
+        chooseLaptopLayout("On")
+        let zoom = element("deck-zoom"), zoomIn = element("deck-zoom-in")
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        let pad = element("trackpad-pad")
+        XCTAssertGreaterThan(pad.frame.width, 160, "the trackpad has no room for a 120-pt stroke")
+
+        /// One stroke, 120 pt to the right through the trackpad's middle. Returns how far the
+        /// Mac was told to move its pointer.
+        func stroke(_ when: String) -> Float {
+            mac.clear()
+            let middle = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.withOffset(CGVector(dx: -60, dy: 0))
+                .press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 60, dy: 0)),
+                       withVelocity: XCUIGestureVelocity(40), thenHoldForDuration: 0.1)
+            XCTAssertTrue(waitUntil(5) { self.trackpadMoves > 40 }, "the stroke \(when) moved the pointer \(trackpadMoves) points")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            XCTAssertTrue(onlyPointerMoves, "the stroke \(when) sent more than pointer moves: \(inputMessages)")
+            return trackpadMoves
+        }
+
+        let at1x = stroke("at 1x")
+
+        // Four steps in: 4x, where zoom in is off. Zoom closes its pair again, so the second
+        // stroke starts as the first did.
+        let picture = stepIn(4)
+        checkTheZoomButtons(at: picture, "after four taps on zoom in")
+        zoom.tap()
+        XCTAssertTrue(waitUntilGone(zoomIn, 5), "a second tap on Zoom did not close the pair")
+
+        let at4x = stroke("at 4x")
+        // Still 4x after the stroke.
+        checkTheZoomButtons(at: picture, "after the stroke at 4x")
+
+        let apart = abs(at4x - at1x) / max(at1x, at4x)
+        XCTAssertLessThanOrEqual(apart, 0.10, "the same stroke moved the pointer \(at1x) points at 1x and \(at4x) at 4x")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E05-REQ-08, at 2x on the open screen with Laptop layout "On". A tap on the middle of
+    /// the picture arrives at the picture's middle, and a tap in its top-left corner a quarter
+    /// of the way across and down. A drag from the middle to the corner arrives as a press at
+    /// the middle, three or more drag points between the two and a release a quarter of the way
+    /// in. Two fingers tapping 30 pt in from the corner arrive as one right-click at the point
+    /// of the picture between them.
+    ///
+    /// The two-finger tap is AXe's; with no helper running this test fails.
+    func testZoomedAt2xATapADragAndTwoFingersLandUnderTheFinger() throws {
+        try FoldHelper.ask("ping")
+        // Upright on the open screen; later tests start open flat.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        chooseLaptopLayout("On")
+        XCTAssertTrue(element("deck-zoom").waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        try requireAXePointsMatchTheTests()
+
+        let picture = stepIn(2)
+        XCTAssertEqual(picture.level, 2)
+        checkTheZoomButtons(at: picture, "at 2x")
+        let stream = element("stream")
+        let frame = stream.frame
+        let view = CGRect(origin: .zero, size: frame.size)
+
+        // One finger on the picture's middle: the middle of the picture.
+        mac.clear()
+        stream.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(5) { self.pointers.contains { $0.phase == .up } },
+                      "the Mac did not get the tap on the picture's middle; it got \(mac.messages)")
+        let middlePresses = pointers.filter { $0.phase == .down }
+        XCTAssertEqual(middlePresses.count, 1, "the tap on the middle arrived as \(pointers.map(\.phase))")
+        if let press = middlePresses.first {
+            XCTAssertTrue(near(press, 0.5, 0.5, within: 0.015), "at 2x the tap on the middle arrived at \(press.x), \(press.y), not at 0.5, 0.5")
+        }
+
+        // One finger in the corner: a quarter of the way across and down.
+        checkACornerTap(lands: 0.25, at: picture, "at 2x")
+
+        // A drag from the middle to the corner: each point is the one under the finger.
+        let corner = CGPoint(x: Self.cornerInset, y: Self.cornerInset)
+        let end = picture.picturePoint(under: corner, view: view, picture: view)
+        mac.clear()
+        stream.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2,
+                   thenDragTo: stream.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: corner.x, dy: corner.y)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(waitUntil(5) { self.pointers.contains { $0.phase == .up } },
+                      "the Mac did not get the drag; it got \(pointers.map(\.phase))")
+        let presses = pointers.filter { $0.phase == .down }, releases = pointers.filter { $0.phase == .up }
+        let drags = pointers.filter { $0.phase == .drag }
+        XCTAssertEqual(presses.count, 1, "the drag arrived as \(pointers.map(\.phase))")
+        XCTAssertEqual(releases.count, 1, "the drag arrived as \(pointers.map(\.phase))")
+        if let press = presses.first {
+            XCTAssertTrue(near(press, 0.5, 0.5), "at 2x the drag started at \(press.x), \(press.y), not at 0.5, 0.5")
+        }
+        if let release = releases.first {
+            XCTAssertTrue(near(release, Float(end.x), Float(end.y), within: 0.02),
+                          "at 2x the drag ended at \(release.x), \(release.y), not at \(end.x), \(end.y)")
+        }
+        XCTAssertGreaterThanOrEqual(drags.count, 3, "too few drag points: \(drags.count)")
+        // On the way, every point lies between the middle and the corner, as the finger did.
+        for drag in drags {
+            XCTAssertTrue(drag.x >= 0.23 && drag.x <= 0.53 && drag.y >= 0.23 && drag.y <= 0.53,
+                          "at 2x a drag point arrived at \(drag.x), \(drag.y), outside the stretch from 0.25 to 0.5 the finger crossed")
+        }
+
+        // Two fingers, 40 pt apart, their midpoint 30 pt in from the corner: one right-click
+        // at the point of the picture between them.
+        let between = CGPoint(x: 30, y: 30)
+        let under = picture.picturePoint(under: between, view: view, picture: view)
+        mac.clear()
+        try FoldHelper.twoFingerTap(CGPoint(x: frame.minX + between.x - 20, y: frame.minY + between.y),
+                                    CGPoint(x: frame.minX + between.x + 20, y: frame.minY + between.y))
+        XCTAssertTrue(waitUntil(5) { self.pointers.contains { $0.phase == .up } },
+                      "a two-finger tap on the picture sent the Mac no click; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let rightPresses = pointers.filter { $0.phase == .down && $0.button == .right }
+        let rightReleases = pointers.filter { $0.phase == .up && $0.button == .right }
+        XCTAssertEqual(rightPresses.count, 1, "the two-finger tap arrived as \(pointers.map { "\($0.phase) \($0.button)" })")
+        XCTAssertEqual(rightReleases.count, 1, "the two-finger tap arrived as \(pointers.map { "\($0.phase) \($0.button)" })")
+        XCTAssertFalse(pointers.contains { $0.phase == .down && $0.button == .left }, "the two-finger tap also sent a left click")
+        for event in rightPresses + rightReleases {
+            XCTAssertTrue(near(event, Float(under.x), Float(under.y), within: 0.02),
+                          "at 2x the two-finger tap arrived at \(event.x), \(event.y), not at \(under.x), \(under.y) between the fingers")
+        }
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E05-REQ-10, -11, -12, bent like a laptop with Laptop layout on Auto. Three times the
+    /// picture is taken to 3x, where a tap in its corner arrives a third of the way in, and
+    /// three things bring it back to 1x, where the same tap arrives at the corner itself: the
+    /// deck going away when the phone is opened flat (and bent again, zoom out is off); the
+    /// Mac reporting another display choice; and Disconnect and connecting again.
+    ///
+    /// Connecting again comes last because it is the one step whose check needs no deck: the
+    /// tap in the corner works without one, and no test has yet shown that a screen made while
+    /// the phone is already bent is told the hinge's angle at once.
+    ///
+    /// The hinge is moved by AXe through `FoldHelper`; with no helper running this test fails.
+    func testZoomReturnsTo1xWhenTheDeckGoesOnReconnectAndOnANewDisplayChoice() throws {
+        mac.reportsDisplayChoice = .external
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        let zoom = element("deck-zoom"), zoomOut = element("deck-zoom-out")
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(zoom.waitForExistence(timeout: 10), "no deck at 90 degrees")
+        // Let the deck's 0.25 s slide finish before the picture's corner is read.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        // E05-REQ-10: the deck goes away.
+        checkACornerTap(lands: 0.333, at: stepIn(3), "at 3x, before the phone is opened flat")
+        try FoldHelper.setHinge(180)
+        try requireAppAngle(180)
+        XCTAssertTrue(waitUntilGone(zoom, 10), "the deck stayed after opening flat")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after opening flat")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        checkACornerTap(lands: 0, at: PictureZoom(), "after the deck went away")
+        // Bent again, the picture is still at 1x: zoom out is off.
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(zoom.waitForExistence(timeout: 10), "no deck at 90 degrees the second time")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        checkTheZoomButtons(at: PictureZoom(), "with the deck back after it went away at 3x")
+
+        // E05-REQ-12: the Mac reports another display choice. The pair is open, so zoom out
+        // is seen turning off.
+        checkACornerTap(lands: 0.333, at: stepIn(3), "at 3x, before the Mac reports Built-in Display")
+        openTheZoomPair()
+        XCTAssertTrue(zoomOut.isEnabled, "zoom out is drawn off at 3x")
+        mac.send(.displayChoice(DisplayChoiceReport(choice: .builtIn)))
+        XCTAssertTrue(waitUntil(5) { !zoomOut.isEnabled }, "zoom out did not turn off when the Mac reported another display choice")
+        checkTheZoomButtons(at: PictureZoom(), "after the Mac reported Built-in Display")
+        checkACornerTap(lands: 0, at: PictureZoom(), "after the Mac reported Built-in Display")
+        XCTAssertTrue(displayPicks.isEmpty, "the phone sent a pick nobody made: \(displayPicks)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+
+        // E05-REQ-11: Disconnect, and connect again.
+        checkACornerTap(lands: 0.333, at: stepIn(3), "at 3x, before Disconnect")
+        openControls()
+        app.buttons["Disconnect"].tap()
+        XCTAssertTrue(macList.waitForExistence(timeout: 5), "Disconnect did not return to the list of Macs")
+        XCTAssertTrue(waitUntil(5) { self.mac.sessionClosed }, "the Mac never saw the session end")
+        mac.clear()
+        connect()
+        // The deck is given time to come back, and the layout to settle, before the corner is
+        // read. The tap itself needs no deck.
+        let deckIsBack = zoom.waitForExistence(timeout: 5)
+        print("SIMCHECK after connecting again at 90 degrees the deck is \(deckIsBack ? "back" : "not back")")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        checkACornerTap(lands: 0, at: PictureZoom(), "after connecting again")
+        if deckIsBack { checkTheZoomButtons(at: PictureZoom(), "after connecting again") }
+        XCTAssertFalse(mac.sessionClosed, "the new session ended")
     }
 
     // MARK: - Fold
@@ -4170,6 +4477,81 @@ final class SimulatorCheckUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    // MARK: Zoom
+
+    /// How far inside the picture's top-left corner a "corner tap" lands, in points each way.
+    /// A touch on the very edge can miss the view.
+    private static let cornerInset: CGFloat = 2
+
+    /// Opens the Zoom pair, unless it is open.
+    private func openTheZoomPair(file: StaticString = #filePath, line: UInt = #line) {
+        let zoomIn = element(ZoomButton.zoomIn.identifier)
+        if zoomIn.exists { return }
+        element("deck-zoom").tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair", file: file, line: line)
+    }
+
+    /// One tap in the middle of zoom out or zoom in. The pair is opened first when a touch
+    /// somewhere else has closed it.
+    private func tapZoom(_ button: ZoomButton, file: StaticString = #filePath, line: UInt = #line) {
+        openTheZoomPair(file: file, line: line)
+        element(button.identifier).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Steps the picture in from 1x with `count` taps on zoom in. Returns the zoom the app
+    /// should then have, worked out by the same `PictureZoom` the app uses.
+    private func stepIn(_ count: Int, file: StaticString = #filePath, line: UInt = #line) -> PictureZoom {
+        var picture = PictureZoom()
+        for _ in 0..<count {
+            tapZoom(.zoomIn, file: file, line: line)
+            picture.step(.zoomIn)
+        }
+        return picture
+    }
+
+    /// Checks that each half of the Zoom pair reads "off" exactly when `picture` says it is:
+    /// zoom out at 1x, zoom in at 4x. Opens the pair when it is closed.
+    private func checkTheZoomButtons(at picture: PictureZoom, _ when: String,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        openTheZoomPair(file: file, line: line)
+        for button in ZoomButton.allCases {
+            let found = element(button.identifier), off = picture.isOff(button)
+            XCTAssertTrue(waitUntil(5) { found.isEnabled == !off },
+                          "\(button.label) is \(off ? "not drawn off" : "drawn off") \(when)", file: file, line: line)
+        }
+    }
+
+    /// Taps the picture 2 pt inside its top-left corner and checks where the Mac got the
+    /// click: at the point of the picture under the finger for `picture`, which is worked out
+    /// by `PictureZoom.picturePoint` and must itself be within 0.01 of `share`, the story's
+    /// number for that level, both across and down. The stand-in Mac sends no picture, so the
+    /// picture fills the stream view. Messages the Mac got before the tap are left alone.
+    private func checkACornerTap(lands share: CGFloat, at picture: PictureZoom, _ when: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let stream = element("stream")
+        XCTAssertTrue(stream.waitForExistence(timeout: 5), "no picture to tap \(when)", file: file, line: line)
+        let view = CGRect(origin: .zero, size: stream.frame.size)
+        let finger = CGPoint(x: Self.cornerInset, y: Self.cornerInset)
+        let expected = picture.picturePoint(under: finger, view: view, picture: view)
+        XCTAssertEqual(expected.x, share, accuracy: 0.01, "the corner tap's own place across, \(when)", file: file, line: line)
+        XCTAssertEqual(expected.y, share, accuracy: 0.01, "the corner tap's own place down, \(when)", file: file, line: line)
+
+        let before = pointers.count
+        stream.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: finger.x, dy: finger.y)).tap()
+        XCTAssertTrue(waitUntil(5) { self.pointers.dropFirst(before).contains { $0.phase == .up } },
+                      "the Mac did not get the tap in the picture's corner \(when); it got \(mac.messages)", file: file, line: line)
+        let events = pointers.dropFirst(before)
+        let presses = events.filter { $0.phase == .down }, releases = events.filter { $0.phase == .up }
+        XCTAssertEqual(presses.count, 1, "the corner tap \(when) arrived as \(events.map(\.phase))", file: file, line: line)
+        XCTAssertEqual(releases.count, 1, "the corner tap \(when) arrived as \(events.map(\.phase))", file: file, line: line)
+        for event in presses + releases {
+            XCTAssertEqual(event.button, .left, "the corner tap \(when) arrived as a \(event.button) click", file: file, line: line)
+            XCTAssertTrue(near(event, Float(expected.x), Float(expected.y), within: 0.015),
+                          "\(when) the corner tap arrived at \(event.x), \(event.y) of the picture, not at \(expected.x), \(expected.y)",
+                          file: file, line: line)
+        }
     }
 
     // MARK: Sound

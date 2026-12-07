@@ -189,3 +189,27 @@ source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every
 severity: low
 reason: Read in the code: AllDisplaysPicture.startTimer makes its timer on the queue it is given, the pipeline's capture queue. Its callback (draw) never calls MainActor.assumeIsolated, so nothing crashes, and every call into AllDisplaysPicture is on that one queue. The harm is to a later change: someone following AGENTS.md's rule to the letter would move this timer to the main queue, and draw would then run beside setFrame on two queues at once. One sentence in AGENTS.md naming the exception fixes it; a review pass may not patch AGENTS.md.
 status: open
+
+### DW-25: The four new simulator tests and the three changed Zoom-pair tests have never run, so E05-REQ-18 (the simulator check covers zoom and passes) is not yet shown.
+origin: spec-deferred 865091b7a5be
+location: PhoneSimTests/SimulatorCheckUITests.swift (the four testZoom… tests)
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: They run only on GitHub ("Phone app in the iPhone Duo simulator"); this build compiled them (TEST BUILD SUCCEEDED) and did not push. Reading them against the app code found no wrong expectation. What settles it: the GitHub simulator check on this branch once it is pushed. Their tolerances (0.015 on a corner tap, 0.02 to 0.03 on a drag) and the AXe two-finger tap on the picture are new and unproven. (declared severity: medium (unverified))
+status: open
+
+### DW-26: testZoomLeavesTheTrackpadsSpeedAsItWas may fail its 10% limit from timing alone on a slow runner.
+origin: spec-deferred 0c6d74ff8581
+location: PhoneSimTests/SimulatorCheckUITests.swift (testZoomLeavesTheTrackpadsSpeedAsItWas); SidecarKit/Sources/SidecarKit/PointerTracker.swift:24
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: Zoom never touches the trackpad code, so the two strokes differ only in when their movement callbacks arrive. PointerTracker.delta works out speed from CACurrentMediaTime gaps floored at 1/240 s: a 40 pt/s stroke delivered evenly is multiplied by about 1.07, the same movement delivered 1/240 s apart by about 1.27. By that arithmetic more than half of one stroke's callbacks would have to arrive in bursts, and none of the other's, to reach 10%. The 10% limit is the story's own (E05-REQ-09), so it was not widened. What settles it: the two distances the test prints in its first GitHub runs. (declared severity: medium (unverified))
+status: open
+
+### DW-27: When a connection the Mac starts takes a live session's place, the stream view keeps drawing and sending touches to the old, stopped session; the zoom's return to 1x on that swap is therefore
+origin: spec-deferred 19cd2db607d1
+location: Phone/StreamView.swift:12; Phone/PhoneApp.swift:268; Phone/PhoneApp.swift:601
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: Older than this change. StreamUIView holds its session as `private let session` set once in StreamView.makeUIView; updateUIView never replaces it and nothing gives StreamScreen or StreamView an `.id`, while PhoneModel.incomingStateChanged stops the old session and puts the new one in the same StreamScreen. This change only added `zoom.reset()` to the existing `.onChange(of: ObjectIdentifier(session))`. The simulator test's reconnect goes through Disconnect and the list of Macs, which builds a new StreamScreen, so it would pass without that reset. What happens on a real phone when the swap occurs is unverified; settle it by connecting from the Mac menu during a live session and touching the picture. (declared severity: medium (unverified))
+status: open

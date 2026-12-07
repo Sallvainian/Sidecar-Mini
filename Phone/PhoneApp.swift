@@ -473,6 +473,11 @@ private struct StreamScreen: View {
     @State private var showsMore = false
     /// The Displays sheet is open: the deck's Displays button opened it.
     @State private var showsDisplays = false
+    /// How far the picture is magnified, and which part of it shows. The deck's zoom out and
+    /// zoom in step it; it goes back to 1x when the deck goes away, when another session takes
+    /// this one's place and when the Mac reports another display choice. A new connection from
+    /// the list of Macs makes a new screen, which starts at 1x.
+    @State private var zoom = PictureZoom()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The keyboard and trackpad keep clear of the safe area; iOS reports no side insets on some
@@ -510,8 +515,9 @@ private struct StreamScreen: View {
             ZStack {
                 VStack(spacing: 0) {
                     // The margin keeps the Mac's corners clear of the screen's rounded corners.
-                    // The Mac display is sized to exactly this area.
-                    StreamView(session: session,
+                    // The Mac display is sized to exactly this area, at every zoom level: the
+                    // picture is magnified inside it.
+                    StreamView(session: session, zoom: zoom,
                                onResize: { model.drawableChanged(points: $0, scale: $1) },
                                onThreeFingerTap: { withAnimation { model.showsControls.toggle() } })
                         .padding(.top, margin)
@@ -521,7 +527,7 @@ private struct StreamScreen: View {
 
                     if laptop {
                         InputDeck(session: session, desktops: model.desktops, showsMore: $showsMore,
-                                  showsDisplays: $showsDisplays, extraKeysOpen: $model.extraKeysOpen)
+                                  showsDisplays: $showsDisplays, extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
                             .overlay {
                                 if showsDisplays {
                                     // Over the deck only: the Mac picture above stays live, and
@@ -581,16 +587,23 @@ private struct StreamScreen: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsDisplays)
-            // The More panel and the Displays sheet close when the deck goes away.
+            // The More panel and the Displays sheet close when the deck goes away, and the
+            // picture goes back to 1x: the zoom buttons went with the deck.
             .onChange(of: laptop) { _, shown in
                 if !shown {
                     showsMore = false
                     showsDisplays = false
+                    zoom.reset()
                 }
             }
-            // The Displays sheet belongs to the session it was opened in: it closes when
-            // another session takes this one's place.
-            .onChange(of: ObjectIdentifier(session)) { showsDisplays = false }
+            // The Displays sheet and the zoom belong to the session they were set in: the
+            // sheet closes and the picture is at 1x when another session takes this one's place.
+            .onChange(of: ObjectIdentifier(session)) {
+                showsDisplays = false
+                zoom.reset()
+            }
+            // Another display choice is another picture: it starts at 1x.
+            .onChange(of: model.displayChoice) { zoom.reset() }
             // The Mac sends the sheet's pictures only while the sheet is open: opening asks
             // for them, and closing, whatever closed it, asks it to stop.
             .onChange(of: showsDisplays) { _, open in

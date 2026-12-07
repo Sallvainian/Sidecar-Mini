@@ -123,9 +123,13 @@ struct SideButtonDeck: UIViewRepresentable {
     let onButtons: Set<DeckButton>
     let extraKeysOpen: Bool
     let zoomPairOpen: Bool
+    /// The halves of the Zoom pair that are "off" just now: zoom out at 1x, zoom in at 4x.
+    let zoomOff: Set<ZoomButton>
     /// The desktops the Mac reported; nil until it has.
     let desktops: DesktopList?
     let act: (DeckButton) -> Void
+    /// A finger lifted from zoom out or zoom in: one zoom step.
+    let stepZoom: (ZoomButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
     let closeZoomPair: () -> Void
 
@@ -150,7 +154,9 @@ struct SideButtonDeck: UIViewRepresentable {
         view.extraKeysOpen = extraKeysOpen
         view.trackpad.desktops = desktops
         view.buttons.zoomPairOpen = zoomPairOpen
+        view.buttons.zoomOff = zoomOff
         view.buttons.onAction = act
+        view.buttons.onZoomStep = stepZoom
         view.buttons.onTouchOutsideZoomPair = closeZoomPair
     }
 }

@@ -71,7 +71,14 @@ jobs:
     # opening it, its three choices, the three pictures the stand-in Mac sends, a tap on any
     # of the three asking the stand-in Mac for that choice, the blue outline following only
     # the choice the stand-in Mac reports, and, with All Displays reported, a tap on the
-    # picture arriving as a touch at the same point and a trackpad swipe as pointer moves),
+    # picture arriving as a touch at the same point and a trackpad swipe as pointer moves;
+    # and the picture's zoom: each step from 1x to 4x and back with zoom out "off" only at 1x
+    # and zoom in only at 4x, a step sending the stand-in Mac nothing, a tap, a drag and a
+    # two-finger tap on the zoomed picture arriving at the point under the finger, the
+    # trackpad as fast at 4x as at 1x, and the return to 1x when the deck goes away, on
+    # connecting again and when the stand-in Mac reports another display choice, all read
+    # from where taps arrive, because the stand-in Mac sends no picture: nothing checks how
+    # the magnified picture looks),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
     # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
@@ -85,7 +92,8 @@ jobs:
     # The five desktop-strip tests and the four sound tests came after that run, 37 tests in
     # all, and no run with them has been timed yet. The two Displays-sheet tests came after
     # those, and the All Displays test after them, 40 tests in all; these three have never run
-    # as they are now. The sound tests wait on the clock for
+    # as they are now. The four zoom tests came after those, 44 tests in all, and have never
+    # run; two of them move the hinge or touch with AXe. The sound tests wait on the clock for
     # about 160 seconds between them, 85 of those in the background test. They have never run:
     # if this runner's simulator has no sound output for the app's player to start on, or
     # reports an output delay of about 150 ms or more, they fail and say so.
@@ -111,8 +119,9 @@ jobs:
           xcodegen generate
 
       # AXe moves the simulator's hinge and turns it for the fold tests, takes the pictures of
-      # the deck, and touches its screen at exact points: taps for layout B's touch areas, and
-      # taps, swipes and two-finger taps for layout C's icons on the trackpad.
+      # the deck, and touches its screen at exact points: taps for layout B's touch areas,
+      # taps, swipes and two-finger taps for layout C's icons on the trackpad, and a two-finger
+      # tap on the zoomed picture.
       #
       # A fixed version, 2.2.0, the only one these tests have run with, so a newer AXe cannot
       # change how the check behaves without a change here. The archive and its checksum are the
