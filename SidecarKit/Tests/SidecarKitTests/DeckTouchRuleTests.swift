@@ -200,6 +200,83 @@ final class DeckTouchRuleTests: XCTestCase {
         }
     }
 
+    /// E07-REQ-21: a finger that stays on Microphone for the hold time without sliding off is
+    /// a hold: it is reported once, and lifting afterwards does nothing, so nothing listens.
+    /// A finger that lifted first tapped, as ever. One that slid off first holds nothing,
+    /// and neither does a touch on Microphone while it is "off", on any other icon, on an
+    /// extra key, on the open Zoom pair or on the trackpad.
+    func testAFingerThatStaysOnMicrophoneHoldsItAndLiftingThenDoesNothing() throws {
+        let frames = closed
+        let area = try XCTUnwrap(frames.touchAreas[.microphone])
+        let middle = CGPoint(x: area.midX, y: area.midY)
+
+        var pressed = touch(at: middle, in: frames)
+        XCTAssertFalse(pressed.held)
+        XCTAssertEqual(pressed.lift(), .action(.microphone), "a finger lifted before the hold time did not tap")
+        XCTAssertTrue(pressed.hold(), "the hold was not reported")
+        XCTAssertTrue(pressed.held)
+        XCTAssertEqual(pressed.owner, .press(.button(.microphone)), "the owner changed")
+        XCTAssertEqual(pressed.lift(), .nothing, "lifting after the hold started listening")
+        XCTAssertEqual(pressed.lift(cancelled: true), .nothing)
+        XCTAssertFalse(pressed.hold(), "the hold was reported twice")
+        XCTAssertEqual(pressed.lift(), .nothing)
+
+        // Moving about inside the icon's own area before the hold time is still a hold.
+        var moved = touch(at: middle, in: frames)
+        moved.move(to: CGPoint(x: area.minX + 1, y: area.maxY - 1), in: frames)
+        XCTAssertTrue(moved.hold())
+        XCTAssertEqual(moved.lift(), .nothing)
+        // Sliding off after the hold changes nothing: lifting still does nothing.
+        let outside = CGPoint(x: area.midX + 100, y: area.midY)
+        XCTAssertFalse(area.contains(outside))
+        let after = slide(moved, from: middle, to: outside, in: frames)
+        XCTAssertTrue(after.held)
+        XCTAssertEqual(after.lift(), .nothing)
+
+        // Slid off first: no hold, also after sliding back, and lifting does nothing.
+        var off = slide(touch(at: middle, in: frames), from: middle, to: outside, in: frames)
+        XCTAssertTrue(off.slidOff)
+        XCTAssertFalse(off.hold(), "a finger that slid off Microphone held it")
+        XCTAssertFalse(off.held)
+        XCTAssertEqual(off.lift(), .nothing)
+        var back = slide(off, from: outside, to: middle, in: frames)
+        XCTAssertFalse(back.hold(), "a finger that slid off Microphone and back held it")
+        XCTAssertEqual(back.lift(), .nothing)
+
+        // Microphone "off" just now: the touch is swallowed, and holding it opens nothing.
+        var swallowed = DeckTouchRule.Touch(startingAt: middle, in: frames, zoomPairOpen: false,
+                                            offNow: DeckButton.offNow(isStreaming: false))
+        XCTAssertEqual(swallowed.owner, .swallowed(.button(.microphone)))
+        XCTAssertFalse(swallowed.hold(), "Microphone was held while it was off")
+        XCTAssertFalse(swallowed.held)
+        XCTAssertEqual(swallowed.lift(), .nothing)
+
+        // Every other icon: no hold, and lifting does what it always did.
+        for button in DeckButton.allCases where button != .microphone {
+            let other = try XCTUnwrap(frames.touchAreas[button])
+            var started = touch(at: CGPoint(x: other.midX, y: other.midY), in: frames)
+            let lift = started.lift()
+            XCTAssertFalse(started.hold(), "\(button) was held")
+            XCTAssertFalse(started.held, "\(button)")
+            XCTAssertEqual(started.lift(), lift, "\(button): what lifting does changed after half a second")
+            if button.behaviour != .off { XCTAssertNotEqual(lift, .nothing, "\(button)") }
+        }
+
+        // An extra key, the open Zoom pair and the trackpad.
+        let key = try XCTUnwrap(open.extraKeyTouchAreas[.copy])
+        var extra = touch(at: CGPoint(x: key.midX, y: key.midY), in: open)
+        XCTAssertFalse(extra.hold())
+        XCTAssertEqual(extra.lift(), .keyUp(.extraKey(.copy)))
+        let capsule = frames.zoomPair.capsule
+        var pair = touch(at: CGPoint(x: capsule.midX, y: capsule.midY), in: frames, zoomPairOpen: true)
+        XCTAssertEqual(pair.owner, .press(.zoomPair))
+        XCTAssertFalse(pair.hold())
+        var trackpad = touch(at: CGPoint(x: 318, y: 340), in: frames)
+        XCTAssertEqual(trackpad.owner, .trackpad)
+        XCTAssertFalse(trackpad.hold())
+        XCTAssertEqual(trackpad.lift(), .nothing)
+    }
+
     /// E06-REQ-01: while the Mac's picture is not showing, Apps is "off" just now. A touch that
     /// starts on it is swallowed like one on Microphone: nothing is pressed, lifting does
     /// nothing, and it never becomes a trackpad touch, however far it slides. With the picture

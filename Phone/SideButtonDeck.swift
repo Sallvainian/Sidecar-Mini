@@ -131,6 +131,8 @@ struct SideButtonDeck: UIViewRepresentable {
     /// The desktops the Mac reported; nil until it has.
     let desktops: DesktopList?
     let act: (DeckButton) -> Void
+    /// A finger stayed on Microphone for the hold time.
+    let hold: (DeckButton) -> Void
     /// A finger lifted from zoom out or zoom in: one zoom step.
     let stepZoom: (ZoomButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
@@ -160,6 +162,7 @@ struct SideButtonDeck: UIViewRepresentable {
         view.buttons.zoomOff = zoomOff
         view.buttons.offNow = offNow
         view.buttons.onAction = act
+        view.buttons.onHold = hold
         view.buttons.onZoomStep = stepZoom
         view.buttons.onTouchOutsideZoomPair = closeZoomPair
     }

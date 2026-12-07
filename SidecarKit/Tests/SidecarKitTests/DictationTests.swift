@@ -257,6 +257,48 @@ final class DictationTests: XCTestCase {
         XCTAssertFalse(nothing.isListening)
     }
 
+    /// E07-REQ-07: what the session sent, for the dictation history: nothing before the first
+    /// phrase, then every phrase joined as it was sent, the rest a stop sends included. Words
+    /// heard and not yet sent are no part of it, and nothing joins it after the stop.
+    func testTheSentTextIsEverythingTheSessionSent() {
+        var session = DictationSession(startedAt: 0)
+        XCTAssertEqual(session.sentText, "")
+        session.heard("Hello", at: 0.2)
+        XCTAssertEqual(session.sentText, "", "words not yet sent count as sent")
+        XCTAssertEqual(session.finished("Hello there.", at: 0.4), [.send("Hello there."), .beginNewPhrase])
+        XCTAssertEqual(session.sentText, "Hello there.")
+        session.heard("how are", at: 0.7)
+        XCTAssertEqual(session.sentText, "Hello there.")
+        XCTAssertEqual(session.words, "Hello there. how are")
+        XCTAssertEqual(session.stop(at: 0.9), [.send(" how are"), .stopListening])
+        XCTAssertEqual(session.sentText, "Hello there. how are", "the stop's last words are missing")
+        XCTAssertEqual(session.heard("too late", at: 1.2), [])
+        XCTAssertEqual(session.stop(at: 1.3), [])
+        XCTAssertEqual(session.sentText, "Hello there. how are", "the sent text changed after the stop")
+
+        // A phrase the pause ended, a line break inside a phrase, and the silence stopping it.
+        var paused = DictationSession(startedAt: 0)
+        paused.heard("one\ntwo", at: 0.5)
+        XCTAssertEqual(paused.tick(at: 1.5), [.send("one\ntwo"), .beginNewPhrase])
+        XCTAssertEqual(paused.tick(at: 3.5), [.stopListening])
+        XCTAssertEqual(paused.sentText, "one\ntwo")
+
+        // A failure sends what was heard: that is sent text too.
+        var failed = DictationSession(startedAt: 0)
+        failed.heard("half a", at: 0.4)
+        XCTAssertEqual(failed.failed(at: 0.6), [.send("half a"), .stopListening])
+        XCTAssertEqual(failed.sentText, "half a")
+
+        // A session that sent nothing has no text, however it stopped.
+        var silent = DictationSession(startedAt: 0)
+        XCTAssertEqual(silent.tick(at: 3), [.stopListening])
+        XCTAssertEqual(silent.sentText, "")
+        var blank = DictationSession(startedAt: 0)
+        XCTAssertEqual(blank.finished("  ", at: 0.4), [.beginNewPhrase])
+        XCTAssertEqual(blank.stop(at: 0.5), [.stopListening])
+        XCTAssertEqual(blank.sentText, "")
+    }
+
     // MARK: - Language
 
     /// E07-REQ-25, -26, -27: the phone's language "fr" with fr-FR and fr-CA supported is

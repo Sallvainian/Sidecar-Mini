@@ -58,6 +58,10 @@ final class DictationModel: ObservableObject {
 
     /// Sends a phrase to the Mac of the session on screen. Set by `PhoneModel`.
     var send: (DictatedText) -> Void = { _ in }
+    /// Told once each time a listening session stops, whatever stopped it, with everything
+    /// that session sent the Mac (`DictationSession.sentText`); "" when it sent nothing. The
+    /// dictation history keeps it. Set by `PhoneModel`.
+    var onSessionText: (String) -> Void = { _ in }
     /// Whether the Mac's sound or the background silence is using the phone's audio session
     /// just now. Set by `PhoneModel`.
     var audioStaysInUse: () -> Bool = { false }
@@ -222,8 +226,11 @@ final class DictationModel: ObservableObject {
                 timer?.cancel()
                 timer = nil
                 recogniser.stop(audioStaysInUse: audioStaysInUse())
+                // The words not yet sent went before this action, so the text is whole.
+                let text = session?.sentText ?? ""
                 session = nil
                 isListening = false
+                onSessionText(text)
             }
         }
         let heard = session?.words ?? ""

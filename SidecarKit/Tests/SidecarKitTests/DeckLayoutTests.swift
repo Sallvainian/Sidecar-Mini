@@ -158,6 +158,16 @@ final class DeckLayoutTests: XCTestCase {
         XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift, "what Microphone does when it is not off never changes")
     }
 
+    /// E07-REQ-21: only Microphone opens something when a finger stays on it, after half a
+    /// second, iOS's own long-press time. It still acts on lift: a tap listens.
+    func testOnlyMicrophoneOpensOnAHold() {
+        XCTAssertEqual(DeckButton.holdDuration, 0.5)
+        XCTAssertEqual(DeckButton.allCases.filter(\.opensOnHold), [.microphone])
+        XCTAssertEqual(DeckButton.microphone.behaviour, .actsOnLift)
+        // No button that opens on a hold is a key: a held key repeats instead.
+        XCTAssertTrue(DeckButton.allCases.filter(\.opensOnHold).allSatisfy { $0.behaviour == .actsOnLift })
+    }
+
     // MARK: - Extra keys and the Zoom pair
 
     /// E01-REQ-35: the order, identifiers and VoiceOver labels of EXPERIENCE.md.

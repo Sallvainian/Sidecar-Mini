@@ -269,3 +269,11 @@ source_spec: `tickets/epic-dictation/tickets/story-dictate-into-the-mac-from-the
 severity: medium
 reason: Phone/Dictation.swift: endRequest() cancels the task and raises the phrase counter, so took() drops whatever the cancelled request still reports; DictationSession.tick sends the interim phrase at phrasePause. Not verifiable here: nothing of AppleRecogniser has run. Device checklist step 67 on a real iPhone settles it: speak two sentences with a pause and compare what the Mac types with what was said. If it loses text, end the request's audio and wait a short time for its final result before sending. (declared severity: medium (unverified))
 status: open
+
+### DW-35: Two older simulator tests that slide a finger off Microphone now depend on timing: if the simulator stalls for about a quarter of a second between the touch and the slide, the new half-second hold
+origin: spec-deferred c1b0d0a1261a
+location: PhoneSimTests/SimulatorCheckUITests.swift (the slide off Microphone in layout A, in testDictationMicrophoneIsOffUntilTheFirstPictureAndStopsWhenTheDeckGoes; the AXe swipe from the Microphone icon in
+source_spec: `tickets/epic-dictation/tickets/story-dictation-history-resend-delete-and-clear-plan.md`
+severity: medium
+reason: Before this change it did not matter when the finger left Microphone. Now it must leave within 0.5 s (DeckButton.holdDuration). The layout A test presses for 0.2 s and then drags slowly; the layout C test swipes 100 pt with AXe, leaving the 44 pt icon about 0.22 s after touching. Not decidable here: the simulator check runs only on GitHub. One run of the SimulatorCheck scheme there settles it: testDictationMicrophoneIsOffUntilTheFirstPictureAndStopsWhenTheDeckGoes and the layout C test that slides off Microphone pass, or fail with the history sheet open. (declared severity: medium (unverified))
+status: open

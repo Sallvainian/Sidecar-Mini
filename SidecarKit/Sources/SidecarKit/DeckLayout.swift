@@ -86,6 +86,18 @@ public enum DeckButton: String, CaseIterable, Sendable {
         behaviour == .off || offNow.contains(self)
     }
 
+    /// How long a finger stays on a button before the press is a hold: iOS's own long-press
+    /// time.
+    public static let holdDuration: TimeInterval = 0.5
+
+    /// Whether a finger that stays on the button for `holdDuration`, without sliding off,
+    /// opens something else than a tap does. Only Microphone: a hold opens the dictation
+    /// history, and lifting afterwards does not start listening. A button that is "off" takes
+    /// no touch, so it takes no hold either.
+    public var opensOnHold: Bool {
+        self == .microphone
+    }
+
     /// Whether the button turns blue while its panel or mode is active.
     public var hasOnState: Bool {
         switch self {

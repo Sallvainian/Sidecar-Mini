@@ -113,7 +113,16 @@ jobs:
     # sending the words not yet sent once, a recogniser failure doing the same, the message
     # for the microphone and the one for speech recognition switched off, and French asked
     # for on the phone and then by Apple's servers: nothing checks the real microphone,
-    # Apple's recogniser, iOS's two permission questions or that a Mac types anything),
+    # Apple's recogniser, iOS's two permission questions or that a Mac types anything; and
+    # the dictation history, with the same stand-in recogniser playing one note for each
+    # listening session: a one-second hold on Microphone opening it in layouts A, B and C
+    # with nothing listening and nothing sent, a short tap still listening, the empty
+    # history with Clear All "off", three sessions listed newest first, a tap on an entry
+    # sending the stand-in Mac that text once (message code 25) with no key and closing the
+    # sheet, the list unchanged by it, a swipe deleting one entry, Clear All asking first,
+    # Cancel keeping the entries and the confirmation emptying the list, and the list read
+    # back after the app restarts: nothing checks that a Mac types a resent entry, and the
+    # hold and the swipe are the test runner's, not a finger's),
     # Disconnect, the background, a stranger without the key, the "update this device" message,
     # folding, and the Mac's sound (PhoneSimTests/). For the sound the stand-in Mac sends a
     # 1 kHz tone as the Mac app would, and the phone app measures what its own player hands to
@@ -139,7 +148,12 @@ jobs:
     # test runner, and one restarts the app. The seven dictation tests came after those, 67
     # tests in all, and have never run: they are compiled, and what they check of dictation
     # is untested until a run here has passed them. None of them uses AXe, and between them
-    # they wait on the clock for about a minute and a half.
+    # they wait on the clock for about a minute and a half. The three dictation-history tests
+    # came after those, 70 tests in all, and have never run: they are compiled, and what they
+    # check of the history is untested until a run here has passed them. None of them
+    # touches or folds with AXe; two keep a picture that AXe takes, and fail if AXe returns
+    # none. One restarts the app twice, and between them they wait on the clock for about
+    # a minute.
     # The sound tests wait on the clock for about 160 seconds between them, 85 of those in
     # the background test. They have never run:
     # if this runner's simulator has no sound output for the app's player to start on, or

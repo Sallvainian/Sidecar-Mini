@@ -162,6 +162,13 @@ public struct DictationSession: Equatable, Sendable {
         (sent ?? "") + (DictationJoin.phrase(phrase, afterSent: sent) ?? "")
     }
 
+    /// Everything this session sent the Mac so far, the phrases joined as they were sent; ""
+    /// before the first phrase. Once the session has stopped it is the session's whole text,
+    /// which is what the dictation history keeps (`DictationHistory.add`).
+    public var sentText: String {
+        sent ?? ""
+    }
+
     /// The recogniser gave the phrase so far: the whole phrase each time, not what was added.
     /// "New words" means this text changed.
     @discardableResult

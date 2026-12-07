@@ -46,6 +46,10 @@ final class PhoneModel: ObservableObject {
     /// Edit mode changes. It is no part of a session: it is read from the phone's settings
     /// when the app starts and saved by each edit.
     @Published private(set) var myApps = MyApps.starting
+    /// The dictation history, newest first: the whole text of each listening session that
+    /// sent the Mac something. It is no part of a session: it is read from the phone's
+    /// settings when the app starts and saved by each change.
+    @Published private(set) var dictationHistory = DictationHistory()
     @Published var showsControls = false
     /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
     /// runs, through the deck going away and coming back, and starts false at each launch.
@@ -92,6 +96,9 @@ final class PhoneModel: ObservableObject {
     /// My Apps and the settings it is kept in. Read on first use, which `init` makes after
     /// the simulator check's reset.
     private lazy var savedMyApps = MyAppsSetting(store: UserDefaults.standard)
+    /// The dictation history and the settings it is kept in. Read on first use, which `init`
+    /// makes after the simulator check's reset.
+    private lazy var savedHistory = DictationHistorySetting(store: UserDefaults.standard)
     private let backgroundAudio = BackgroundAudio()
     /// Plays the Mac's sound for the session on screen, while the Mac sends any.
     let macSound = MacSoundPlayer()
@@ -128,15 +135,19 @@ final class PhoneModel: ObservableObject {
         // The same check starts each test from a fresh install's settings; the test that
         // restarts the app leaves this out, so what was saved is read back.
         if ProcessInfo.processInfo.environment["SIDECAR_TEST_RESET"] != nil {
-            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey, MyAppsSetting.key] {
+            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey, MyAppsSetting.key,
+                        DictationHistorySetting.key] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
         #endif
         // After the reset, so a test that asked for a fresh install's settings gets the
-        // starting apps.
+        // starting apps and an empty dictation history.
         myApps = savedMyApps.list
+        dictationHistory = savedHistory.history
         dictation.send = { [weak self] text in self?.session?.send(text) }
+        // Each listening session that stops hands over what it sent: the history keeps it.
+        dictation.onSessionText = { [weak self] text in self?.addToHistory(sessionText: text) }
         // Ending dictation lets the phone's audio session go only when nothing else plays.
         dictation.audioStaysInUse = { [weak self] in
             guard let self else { return false }
@@ -590,6 +601,31 @@ final class PhoneModel: ObservableObject {
         hideCouldntOpen()
     }
 
+    // MARK: - Dictation history
+
+    /// A listening session stopped, having sent the Mac `text`: it goes to the top of the
+    /// history, or nowhere when the session sent nothing. Saved at once.
+    private func addToHistory(sessionText text: String) {
+        if savedHistory.add(sessionText: text, at: Date()) { dictationHistory = savedHistory.history }
+    }
+
+    /// An entry of the history was tapped: its text goes to the Mac of the session on screen
+    /// again, as dictated text (message code 25), which the Mac types. The history stays as
+    /// it is: no entry moves and no date changes. With no session nothing is sent.
+    func resend(_ entry: DictationHistory.Entry) {
+        session?.send(entry.resent)
+    }
+
+    /// An entry of the history was swiped away. Saved at once.
+    func deleteFromHistory(_ entry: DictationHistory.Entry) {
+        if savedHistory.delete(entry.text) { dictationHistory = savedHistory.history }
+    }
+
+    /// Clear All was confirmed: the history is empty. Saved at once.
+    func clearHistory() {
+        if savedHistory.clear() { dictationHistory = savedHistory.history }
+    }
+
     func disconnect() {
         // Don't let the cable immediately reconnect what the user just closed.
         usbEnabled = false
@@ -725,6 +761,8 @@ private struct StreamScreen: View {
     /// The launcher sheet's search field has the keyboard, which grows the sheet to the top of
     /// the screen.
     @State private var launcherSearching = false
+    /// The dictation history is open: a long press on the deck's Microphone button opened it.
+    @State private var showsHistory = false
     /// How far the picture is magnified, and which part of it shows. The deck's zoom out and
     /// zoom in step it, each step putting the Mac's pointer in the part that shows, and the
     /// stream view moves that part after the pointer when the pointer leaves it. It goes back
@@ -788,6 +826,14 @@ private struct StreamScreen: View {
                     if laptop {
                         InputDeck(session: session, desktops: model.desktops, isStreaming: model.state == .streaming,
                                   isListening: dictation.isListening, onMicrophone: { dictation.toggle() },
+                                  onMicrophoneHold: {
+                                      // Listening stops first: the words not yet sent go to
+                                      // the Mac and the session's text joins the history
+                                      // that opens. A resend between two phrases of a
+                                      // running session would break their joining space.
+                                      dictation.cancel()
+                                      showsHistory = true
+                                  },
                                   showsMore: $showsMore, showsDisplays: $showsDisplays, showsLauncher: $showsLauncher,
                                   extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
                             .overlay {
@@ -805,6 +851,20 @@ private struct StreamScreen: View {
                                                   showsMore = false
                                                   withAnimation { model.showsControls = true }
                                               })
+                                        .transition(slideUp)
+                                }
+                                if showsHistory {
+                                    // Over the deck only, as the Displays sheet is: the Mac
+                                    // picture above stays live, so a text field can be
+                                    // clicked there before an entry is sent again.
+                                    DictationHistorySheet(history: model.dictationHistory,
+                                                          onResend: { entry in
+                                                              model.resend(entry)
+                                                              showsHistory = false
+                                                          },
+                                                          onDelete: { model.deleteFromHistory($0) },
+                                                          onClear: { model.clearHistory() },
+                                                          onClose: { showsHistory = false })
                                         .transition(slideUp)
                                 }
                             }
@@ -915,14 +975,16 @@ private struct StreamScreen: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsDisplays)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsHistory)
             // The launcher sheet rises, goes, and grows for the search in the same 0.25 s.
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsLauncher)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: launcherSearching)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.couldntOpenName)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dictation.isListening)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: dictation.message)
-            // The More panel, the Displays sheet and the launcher sheet close when the deck
-            // goes away, and the picture goes back to 1x: the zoom buttons went with the deck.
+            // The More panel, the Displays sheet, the launcher sheet and the dictation history
+            // close when the deck goes away, and the picture goes back to 1x: the zoom buttons
+            // went with the deck.
             // Dictation stops too, sending what it had not sent, and its permission message
             // goes: its button went with the deck.
             .onChange(of: laptop) { _, shown in
@@ -930,6 +992,7 @@ private struct StreamScreen: View {
                     showsMore = false
                     showsDisplays = false
                     showsLauncher = false
+                    showsHistory = false
                     zoom.reset()
                     dictation.cancel()
                     dictation.hideMessage()
@@ -937,18 +1000,21 @@ private struct StreamScreen: View {
             }
             // The Displays sheet, the launcher sheet and the zoom belong to the session they
             // were set in: the sheets close and the picture is at 1x when another session
-            // takes this one's place.
+            // takes this one's place. The dictation history closes with them: a tap on an
+            // entry is meant for the Mac it was opened over.
             .onChange(of: ObjectIdentifier(session)) {
                 showsDisplays = false
                 showsLauncher = false
+                showsHistory = false
                 zoom.reset()
             }
-            // The launcher sheet and dictation need the Mac's picture showing: the sheet
-            // closes and listening stops when the connection stops streaming. When the
-            // connection ends, this whole screen goes.
+            // The launcher sheet, dictation and its history need the Mac's picture showing:
+            // the sheets close and listening stops when the connection stops streaming. When
+            // the connection ends, this whole screen goes.
             .onChange(of: model.state) { _, state in
                 if state != .streaming {
                     showsLauncher = false
+                    showsHistory = false
                     dictation.cancel()
                 }
             }

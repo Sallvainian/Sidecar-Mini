@@ -76,6 +76,9 @@ public enum DeckTouchRule {
         /// The finger left the touch area of an icon that acts on lift. Sliding back does not
         /// undo it: lifting then does nothing.
         public private(set) var slidOff = false
+        /// The finger stayed on an icon that opens something on a hold (`DeckButton.opensOnHold`)
+        /// for the hold time: the hold was reported, and lifting does nothing.
+        public private(set) var held = false
 
         /// `offNow` is what is "off" at the moment the touch starts. A button that turns
         /// "off" or back on while the finger is down changes nothing for this touch.
@@ -106,6 +109,16 @@ public enum DeckTouchRule {
             if !DeckTouchRule.fingerIsOn(target, at: point, in: frames) { slidOff = true }
         }
 
+        /// The finger has been down for `DeckButton.holdDuration`. Returns whether that is a
+        /// hold to report: only the first time, for a press of an icon that opens something
+        /// on a hold, with the finger never having left that icon. A touch on an icon that is
+        /// "off", on any other icon or key, or on the trackpad is never one.
+        public mutating func hold() -> Bool {
+            guard !held, !slidOff, case .press(.button(let button)) = owner, button.opensOnHold else { return false }
+            held = true
+            return true
+        }
+
         /// What lifting the finger does. `cancelled` is the system taking the touch away.
         public func lift(cancelled: Bool = false) -> Lift {
             guard case .press(let target) = owner else { return .nothing }
@@ -118,7 +131,7 @@ public enum DeckTouchRule {
             case .button(let button):
                 switch button.behaviour {
                 case .key: return .keyUp(target)
-                case .actsOnLift: return cancelled || slidOff ? .nothing : .action(button)
+                case .actsOnLift: return cancelled || slidOff || held ? .nothing : .action(button)
                 case .off: return .nothing
                 }
             }
