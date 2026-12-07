@@ -1415,13 +1415,19 @@ final class SimulatorCheckUITests: XCTestCase {
         let microphoneIcon = element(DeckButton.microphone.identifier)
         let microphone = microphoneIcon.frame
         mac.clear()
-        try FoldHelper.swipe(from: CGPoint(x: microphone.midX, y: microphone.midY),
-                             to: CGPoint(x: microphone.midX + 100, y: microphone.midY))
+        // The slide starts 2 pt inside the icon's right edge, so the finger is off the icon
+        // with AXe's first move. A finger still on the icon after half a second holds it,
+        // which opens the dictation history over the deck, and from the icon's middle AXe
+        // takes about a quarter of a second to leave it when the machine keeps time (DW-35).
+        try FoldHelper.swipe(from: CGPoint(x: microphone.maxX - 2, y: microphone.midY),
+                             to: CGPoint(x: microphone.maxX + 98, y: microphone.midY))
         XCTAssertFalse(microphoneIcon.isSelected, "a finger that slid off Microphone turned it on")
+        XCTAssertFalse(historySheet.exists, "a finger that slid off Microphone opened the dictation history")
         try FoldHelper.tap(CGPoint(x: microphone.midX, y: microphone.midY))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(inputMessages.isEmpty, "a touch that started on Microphone sent \(inputMessages)")
         XCTAssertFalse(panelTitle.exists, "a touch on Microphone opened the More panel")
+        XCTAssertFalse(historySheet.exists, "a tap on Microphone opened the dictation history")
         XCTAssertTrue(waitUntil(10) { !microphoneIcon.isSelected }, "Microphone stayed on with nothing heard")
 
         // The empty desktop space, 8 pt below the trackpad's top between the two columns of
