@@ -193,7 +193,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the sound messages")
     }
 
-    /// INV-1 and INV-2: adding codes 11 to 24 left codes 1 to 10 as they were, each message
+    /// INV-1 and INV-2: adding codes 11 to 25 left codes 1 to 10 as they were, each message
     /// still encodes under its own code, the next code is still unknown, and the format
     /// version is still 1: both apps skip a code they do not know, so no version raise is
     /// needed.
@@ -204,6 +204,7 @@ final class WireTests: XCTestCase {
             (.desktopRequest, 12), (.sound, 13), (.displayChoice, 14), (.displayChoiceRequest, 15),
             (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18), (.pointerPosition, 19),
             (.appListRequest, 20), (.appList, 21), (.appIcon, 22), (.appOpenRequest, 23), (.appOpenResult, 24),
+            (.dictatedText, 25),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -228,12 +229,13 @@ final class WireTests: XCTestCase {
             (.appIcon(AppIcon(id: "/Applications/Safari.app", png: Data([0x89, 0x50, 0x4E, 0x47]))), .appIcon),
             (.appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app")), .appOpenRequest),
             (.appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: true)), .appOpenResult),
+            (.dictatedText(DictatedText(text: "Hello there.")), .dictatedText),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 25, payload: Data(#"{"id":1}"#.utf8)), "code 25 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 26, payload: Data(#"{"id":1}"#.utf8)), "code 26 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }
@@ -927,6 +929,129 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(try Message.decode(type: 18, payload: Data(words.utf8)), layout)
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: layout.encoded().1) as? NSDictionary)
         XCTAssertEqual(sent, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(words.utf8)) as? NSDictionary))
+    }
+
+    // MARK: - Dictated text, code 25
+
+    /// INV-1, E07-REQ-04: dictated text is a new message, code 25, the next free number. It
+    /// encodes as that code with the payload `{"text":"…"}` and decodes to exactly the text it
+    /// was given: accents, capitals, non-Latin letters, emoji, a line break and a leading
+    /// space included, letter for letter and not only to text that reads the same.
+    func testTheDictatedTextIsCode25AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.dictatedText.rawValue, 25)
+        let exact = "Ça va? Ünïcödé, 東京."
+        let texts = [exact, "one\ntwo", " how are you", "", "😀 👨‍👩‍👧‍👦 🇫🇷", "e\u{301} is not é", "one\r\ntwo\ttab",
+                     #"a "quoted" \ back / slash"#, String(repeating: "東京 ", count: 2_000)]
+        for text in texts {
+            let message = Message.dictatedText(DictatedText(text: text))
+            let (type, payload) = message.encoded()
+            XCTAssertEqual(type, .dictatedText)
+            try roundTrip(message)
+            guard case .dictatedText(let read)? = try Message.decode(type: 25, payload: payload) else {
+                return XCTFail("code 25 did not decode to dictated text")
+            }
+            // Two texts that only read the same compare equal in Swift; these are the same
+            // letter for letter.
+            XCTAssertEqual(Array(read.text.unicodeScalars), Array(text.unicodeScalars), text)
+            XCTAssertEqual(Array(read.text.utf8), Array(text.utf8), text)
+        }
+
+        // The payload is the JSON the design gives: {"text":"Ça va? Ünïcödé, 東京."}.
+        let words = #"{"text":"Ça va? Ünïcödé, 東京."}"#
+        XCTAssertEqual(try Message.decode(type: 25, payload: Data(words.utf8)), .dictatedText(DictatedText(text: exact)))
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Message.dictatedText(DictatedText(text: exact)).encoded().1) as? [String: Any])
+        XCTAssertEqual(sent["text"] as? String, exact)
+        XCTAssertEqual(sent.count, 1)
+        // A later version may add optional fields: this one skips what it does not know.
+        XCTAssertEqual(try Message.decode(type: 25, payload: Data(#"{"text":"hi","language":"fr-FR"}"#.utf8)),
+                       .dictatedText(DictatedText(text: "hi")))
+    }
+
+    /// INV-1: dictated text that is not what code 25 promises throws, like the other requests,
+    /// which ends the session as a bad hello does.
+    func testABadDictatedTextThrows() {
+        for text in ["", "text", "{}", #"{"text":7}"#, #"{"text":null}"#, #"{"words":"hi"}"#, #"{"text":"cut"#, #"["hi"]"#] {
+            XCTAssertThrowsError(try Message.decode(type: 25, payload: Data(text.utf8)), text)
+        }
+        // Bytes that are not UTF-8.
+        XCTAssertThrowsError(try Message.decode(type: 25, payload: Data([0x7B, 0x22, 0x74, 0x65, 0x78, 0x74, 0x22, 0x3A, 0x22, 0xC3, 0x28, 0x22, 0x7D])))
+    }
+
+    /// INV-1, INV-2: a build that knows the codes up to 24 reads a stream that holds dictated
+    /// text among keys, a pointer move, an app request and pictures. It does not know code 25,
+    /// so `Message.decode` gives it nil for each and it goes on with the next one: every other
+    /// message comes out, in order, and nothing else does. So an older Mac types nothing and
+    /// nothing else breaks, with no version raise.
+    func testABuildWithoutDictationReadsPastDictatedText() throws {
+        let dictated: [Message] = [
+            .dictatedText(DictatedText(text: "Hello there.")),
+            .dictatedText(DictatedText(text: " how are you")),
+            .dictatedText(DictatedText(text: "Ça va? Ünïcödé, 東京.")),
+            .dictatedText(DictatedText(text: "one\ntwo")),
+            .dictatedText(DictatedText(text: String(repeating: "long ", count: 1_000))),
+        ]
+        let others: [Message] = [
+            .key(KeyEvent(keyCode: MacKey.h, isDown: true)),
+            .key(KeyEvent(keyCode: MacKey.h, isDown: false)),
+            .relativePointer(RelativePointerEvent(kind: .move, dx: 3, dy: -2)),
+            .appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app")),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data([1, 2, 3]))),
+        ]
+        var stream = Data()
+        for (index, message) in others.enumerated() {
+            stream.append(dictated[index].framed())
+            stream.append(message.framed())
+        }
+        // Two dictated texts in a row at the end.
+        stream.append(dictated[1].framed())
+        stream.append(dictated[3].framed())
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 24.
+        var read: [Message] = []
+        var skipped: [UInt8] = []
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 24 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                skipped.append(type)
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, [25, 25, 25, 25, 25, 25, 25])
+        XCTAssertEqual(Wire.protocolVersion, 1)
+    }
+
+    /// INV-1: adding code 25 left the key message and the launcher's requests as they were,
+    /// byte for byte: dictated text is no key message and changes none.
+    func testCodes8And20To24KeepTheirBytes() throws {
+        let key = Message.key(KeyEvent(keyCode: MacKey.returnKey, isDown: true, isRepeat: true, modifiers: [.shift, .command]))
+        XCTAssertEqual(Array(key.framed()), [0, 0, 0, 5, 8, 0, 0x24, 3, 9])
+        XCTAssertEqual(try Message.decode(type: 8, payload: Data([0, 0x24, 3, 9])), key)
+        XCTAssertEqual(Array(Message.appListRequest.framed()), [0, 0, 0, 1, 20])
+        let icon = Message.appIcon(AppIcon(id: "/A", png: Data([0x89, 0x50])))
+        XCTAssertEqual(Array(icon.framed()), [0, 0, 0, 7, 22, 0, 2, 0x2F, 0x41, 0x89, 0x50])
+        XCTAssertEqual(try Message.decode(type: 22, payload: Data([0, 2, 0x2F, 0x41, 0x89, 0x50])), icon)
+        let words: [(UInt8, String, Message)] = [
+            (21, #"{"hostName":"Mac","apps":[{"id":"/Applications/Safari.app","name":"Safari"}]}"#,
+             .appList(AppList(hostName: "Mac", apps: [MacApp(id: "/Applications/Safari.app", name: "Safari")]))),
+            (23, #"{"id":"/Applications/Safari.app"}"#, .appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app"))),
+            (24, #"{"id":"/Applications/Safari.app","opened":false}"#,
+             .appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: false))),
+        ]
+        for (code, text, message) in words {
+            XCTAssertEqual(try Message.decode(type: code, payload: Data(text.utf8)), message, "code \(code)")
+            XCTAssertEqual(message.encoded().0.rawValue, code)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: message.encoded().1) as? NSDictionary, "code \(code)")
+            XCTAssertEqual(sent, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary), "code \(code)")
+        }
     }
 
     func testTruncatedPayloadThrows() {

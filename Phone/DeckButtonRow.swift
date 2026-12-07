@@ -8,7 +8,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// Every touch is tracked separately, like the keyboard's. esc and tab act as keys: down when the
 /// finger touches, repeating while it stays. Keyboard, Emoji, Zoom, Extra keys and More act when
 /// the finger lifts, and not at all if it slid off first. Buttons a later change wires are drawn
-/// faint and ignore touches.
+/// faint and ignore touches. A finger that stays on Microphone for half a second holds it
+/// (`DeckButton.opensOnHold`): the hold is reported, and lifting afterwards does nothing.
 ///
 /// Two things the row can show on top of that. The six extra keys take the desktops' room and
 /// act as keys that send only their own shortcut. The Zoom pair is a capsule over Emoji and
@@ -34,15 +35,19 @@ import UIKit.UIGestureRecognizerSubclass
 /// trackpad's until it lifts, so sliding over an icon presses nothing.
 final class DeckButtonRowView: UIView {
     var onKey: ((KeyEvent) -> Void)?
-    /// A button that acts on lift was tapped: Apps, Keyboard, Emoji, Displays, Zoom, Extra keys
-    /// or More.
+    /// A button that acts on lift was tapped: Apps, Microphone, Keyboard, Emoji, Displays, Zoom,
+    /// Extra keys or More.
     var onAction: ((DeckButton) -> Void)?
+    /// A finger stayed on a button that opens something on a hold, Microphone, for
+    /// `DeckButton.holdDuration` without sliding off. Reported once, while the finger is still
+    /// down; its lift then does nothing.
+    var onHold: ((DeckButton) -> Void)?
     /// While the Zoom pair is open, a finger touched down somewhere other than the pair and the
     /// Zoom button: a key, the trackpad, another button, the Mac picture.
     var onTouchOutsideZoomPair: (() -> Void)?
-    /// The buttons drawn blue: Apps while the launcher sheet is open, Keyboard while the keys
-    /// are hidden, Zoom while its pair is open, Extra keys while the six keys show, More while
-    /// its panel is open.
+    /// The buttons drawn blue: Apps while the launcher sheet is open, Microphone while
+    /// dictation listens, Keyboard while the keys are hidden, Zoom while its pair is open, Extra
+    /// keys while the six keys show, More while its panel is open.
     var onButtons: Set<DeckButton> = [] {
         didSet {
             guard onButtons != oldValue else { return }
@@ -83,9 +88,9 @@ final class DeckButtonRowView: UIView {
         didSet { zoomPair.off = zoomOff }
     }
     /// The buttons that are "off" just now although they are wired (`DeckButton.offNow`): Apps
-    /// while the Mac's picture is not showing. Such a button is drawn faint, and a touch that
-    /// starts on it gives no vibration and does nothing; in layout C it also never becomes a
-    /// trackpad touch.
+    /// and Microphone while the Mac's picture is not showing. Such a button is drawn faint, and
+    /// a touch that starts on it gives no vibration and does nothing; in layout C it also never
+    /// becomes a trackpad touch.
     var offNow: Set<DeckButton> = [] {
         didSet {
             guard offNow != oldValue else { return }
@@ -120,6 +125,9 @@ final class DeckButtonRowView: UIView {
         var timer: Timer?
         /// The finger slid off a button that acts on lift: lifting does nothing.
         var slidOff = false
+        /// The press was held and the hold reported: lifting does nothing. Layouts A and B
+        /// keep it here; in layout C `rule` keeps it too and is the one asked.
+        var held = false
         /// The half of the Zoom pair the touch started on, when it started on one that was
         /// not "off".
         var zoomHalf: ZoomButton?
@@ -354,7 +362,8 @@ final class DeckButtonRowView: UIView {
                 case .key(let code):
                     state.timer = press(code, modifiers: { [modifiers] in modifiers.active }, repeats: true, id: id)
                 case .actsOnLift:
-                    break
+                    // Microphone: a finger that is still on it after the hold time holds it.
+                    if button.opensOnHold { state.timer = holdTimer(id: id) }
                 }
                 views[button]?.isPressed = true
             }
@@ -387,6 +396,8 @@ final class DeckButtonRowView: UIView {
                 guard target(at: point) != state.target else { continue }
             }
             self.touches[id]?.slidOff = true
+            // A finger that slid off holds nothing.
+            if button.opensOnHold { state.timer?.invalidate() }
             views[button]?.isPressed = false
         }
     }
@@ -423,7 +434,7 @@ final class DeckButtonRowView: UIView {
                     if let rule = state.rule {
                         // Layout C: the touch rule says what lifting does.
                         if rule.lift(cancelled: cancelled) == .action(button) { onAction?(button) }
-                    } else if !cancelled, !state.slidOff {
+                    } else if !cancelled, !state.slidOff, !state.held {
                         onAction?(button)
                     }
                 case .off:
@@ -431,6 +442,35 @@ final class DeckButtonRowView: UIView {
                 }
             }
         }
+    }
+
+    /// Fires once, `DeckButton.holdDuration` after a finger touched a button that opens
+    /// something on a hold. On the main run loop, in the modes that also run while a finger
+    /// scrolls the desktop strip. `finish` cancels it when the finger lifts first.
+    private func holdTimer(id: ObjectIdentifier) -> Timer {
+        let timer = Timer(timeInterval: DeckButton.holdDuration, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.holdTimeIsUp(id) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    /// The hold time is up for a touch. With the finger still on the button it touched, the
+    /// press is a hold: the button is drawn unpressed, the hold is reported, and the lift
+    /// that follows does nothing. A finger that slid off first holds nothing.
+    private func holdTimeIsUp(_ id: ObjectIdentifier) {
+        guard var state = touches[id], case .button(let button) = state.target, button.opensOnHold,
+              !state.slidOff, !state.held else { return }
+        if var rule = state.rule {
+            // Layout C: the touch rule says whether this is a hold.
+            guard rule.hold() else { return }
+            state.rule = rule
+        }
+        state.held = true
+        state.timer = nil
+        touches[id] = state
+        views[button]?.isPressed = false
+        onHold?(button)
     }
 
     /// An extra key comes up with its own modifiers. A latched modifier was not sent with it and

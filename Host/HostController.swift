@@ -604,6 +604,9 @@ final class HostController: ObservableObject {
             sendAppList()
         case .message(.appOpenRequest(let request)):
             openApp(request)
+        case .message(.dictatedText(let dictated)):
+            // What the phone's dictation heard: typed where the text cursor is, as it is written.
+            pipeline?.injector.type(dictated.text)
         case .message:
             break
         case .closed(let error):

@@ -118,6 +118,42 @@ final class InputInjector {
         cgEvent.post(tap: .cghidEventTap)
     }
 
+    /// Dictated text from the phone (message code 25), typed into whatever app is frontmost on
+    /// the Mac, as it is written and whatever keyboard layout the Mac uses. `DictationTyping`
+    /// plans it, and this only carries the plan out: each piece of text is one key press and
+    /// release that carry the piece's characters themselves, in place of a key code for the
+    /// layout to turn into a character, and each line break is a press and release of Return.
+    /// Every event goes out with no modifier flags, so a key held on the Mac's own keyboard
+    /// cannot turn the text into a shortcut. Called on the main thread, and the events are
+    /// posted one after another in the plan's order. Public CoreGraphics calls only, under the
+    /// Accessibility permission the keys already need.
+    ///
+    /// UNVERIFIED on a real Mac: the plan is tested (`DictationTests`), posting by it is not.
+    /// That an app takes the characters from such an event, in order, with a non-US layout,
+    /// is for the user to try (device-checklist.md).
+    func type(_ text: String) {
+        for step in DictationTyping.plan(for: text) {
+            switch step {
+            case .text(let piece):
+                let units = Array(piece.utf16)
+                for isDown in [true, false] {
+                    // The key code is not used for the character: the event's own text is.
+                    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: isDown) else { continue }
+                    event.flags = []
+                    event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                    event.post(tap: .cghidEventTap)
+                }
+            case .returnKey:
+                for isDown in [true, false] {
+                    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(MacKey.returnKey),
+                                              keyDown: isDown) else { continue }
+                    event.flags = []
+                    event.post(tap: .cghidEventTap)
+                }
+            }
+        }
+    }
+
     /// Half of a volume key press, made with public AppKit and CoreGraphics calls only.
     private func postVolumeKey(_ key: VolumeKey, pressed: Bool) {
         NSEvent.otherEvent(with: .systemDefined, location: .zero,

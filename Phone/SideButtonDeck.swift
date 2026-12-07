@@ -125,11 +125,14 @@ struct SideButtonDeck: UIViewRepresentable {
     let zoomPairOpen: Bool
     /// The halves of the Zoom pair that are "off" just now: zoom out at 1x, zoom in at 4x.
     let zoomOff: Set<ZoomButton>
-    /// The buttons that are "off" just now: Apps while the Mac's picture is not showing.
+    /// The buttons that are "off" just now: Apps and Microphone while the Mac's picture is not
+    /// showing.
     let offNow: Set<DeckButton>
     /// The desktops the Mac reported; nil until it has.
     let desktops: DesktopList?
     let act: (DeckButton) -> Void
+    /// A finger stayed on Microphone for the hold time.
+    let hold: (DeckButton) -> Void
     /// A finger lifted from zoom out or zoom in: one zoom step.
     let stepZoom: (ZoomButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
@@ -159,6 +162,7 @@ struct SideButtonDeck: UIViewRepresentable {
         view.buttons.zoomOff = zoomOff
         view.buttons.offNow = offNow
         view.buttons.onAction = act
+        view.buttons.onHold = hold
         view.buttons.onZoomStep = stepZoom
         view.buttons.onTouchOutsideZoomPair = closeZoomPair
     }

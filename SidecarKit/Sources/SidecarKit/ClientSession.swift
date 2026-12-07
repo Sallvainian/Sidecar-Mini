@@ -179,6 +179,12 @@ public final class ClientSession {
         connection.send(.appOpenRequest(request))
     }
 
+    /// Asks the host to type a text where its text cursor is, as it is written. The host
+    /// answers with nothing, and a host from before this message types nothing.
+    public func send(_ text: DictatedText) {
+        connection.send(.dictatedText(text))
+    }
+
     private func handle(_ event: ChannelEvent) {
         switch event {
         case .ready:

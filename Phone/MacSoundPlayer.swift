@@ -201,9 +201,10 @@ final class MacSoundPlayer: @unchecked Sendable {
         guard now - lastFailedStart >= 1 else { return false }
         do {
             let audio = AVAudioSession.sharedInstance()
-            if audio.category != .playback || !audio.categoryOptions.contains(.mixWithOthers) {
-                try audio.setCategory(.playback, options: .mixWithOthers)
-            }
+            // Playback, mixed with other apps' sound, or recording too while dictation
+            // listens: `PhoneAudio` decides it for the whole app, so starting here never
+            // takes the microphone from dictation.
+            try PhoneAudio.setCategory()
             try audio.setActive(true)
             // What waited when iOS stopped the player is old by now.
             player.stop()

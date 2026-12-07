@@ -108,6 +108,10 @@ struct LauncherSheet: View {
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppLauncher.Identifier.sheet)
+        // The sheet's element reports the panel's own rectangle. Without this it reported one
+        // that ran on to the screen's bottom edge, 34 pt below the drawn panel on the iPhone
+        // Duo simulator. Touches are not changed by this.
+        .contentShape(.accessibility, Rectangle())
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue.minY
         }

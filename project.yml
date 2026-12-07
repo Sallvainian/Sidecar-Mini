@@ -90,6 +90,10 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         # Silent audio keeps the connection alive while the app is in the background.
         UIBackgroundModes: [audio]
+        # Dictation (the deck's Microphone button): iOS refuses the microphone and the speech
+        # recogniser to an app without these two texts, which it shows when it asks the user.
+        NSMicrophoneUsageDescription: Sidecar Mini listens through the microphone while you dictate, to type what you say on your Mac.
+        NSSpeechRecognitionUsageDescription: Sidecar Mini turns what you dictate into text and types it on your Mac. Speech is recognised on this iPhone when your language allows it, otherwise by Apple.
     entitlements:
       path: Phone/Phone.entitlements
       properties:

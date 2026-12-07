@@ -29,6 +29,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sidecar Mini finds your Mac on this network so the phone can show its extra display.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sidecar Mini listens through the microphone while you dictate, to type what you say on your Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Sidecar Mini turns what you dictate into text and types it on your Mac. Speech is recognised on this iPhone when your language allows it, otherwise by Apple.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

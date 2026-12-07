@@ -76,7 +76,7 @@ final class DeckTouchRuleTests: XCTestCase {
             }
         }
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .actsOnLift },
-                       [.apps, .keyboard, .emoji, .displays, .zoom, .extraKeys, .more])
+                       [.apps, .microphone, .keyboard, .emoji, .displays, .zoom, .extraKeys, .more])
     }
 
     /// E01-REQ-08: a finger that leaves the area of an icon that acts on lift, then lifts, does
@@ -158,30 +158,123 @@ final class DeckTouchRuleTests: XCTestCase {
         XCTAssertEqual(through.owner, .trackpad)
     }
 
-    /// E01-REQ-16: a touch that starts on an icon a later change wires is swallowed. It sends
-    /// nothing, and it never becomes a trackpad touch, however far it slides into the trackpad.
-    func testATouchThatStartsOnAnOffIconIsSwallowed() throws {
+    /// E01-REQ-16, E07-REQ-01: while the Mac's picture is not showing, Microphone is "off" just
+    /// now. A touch that starts on it is swallowed: it sends nothing, lifting starts nothing,
+    /// and it never becomes a trackpad touch, however far it slides into the trackpad. With the
+    /// picture showing the same touch presses Microphone: lifting on it starts or stops
+    /// listening, and lifting after sliding off it does nothing.
+    func testATouchThatStartsOnMicrophoneWhileItIsOffJustNowIsSwallowed() throws {
         let frames = closed
-        let off: [DeckButton] = [.microphone]
-        XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, off)
-        for button in off {
-            let area = try XCTUnwrap(frames.touchAreas[button])
-            for start in [CGPoint(x: area.midX, y: area.midY), CGPoint(x: area.minX + 1, y: area.minY + 1),
-                          CGPoint(x: area.maxX - 1, y: area.maxY - 1)] {
-                let started = touch(at: start, in: frames)
-                XCTAssertEqual(started.owner, .swallowed(.button(button)), "\(button) at \(start)")
-                XCTAssertTrue(started.sendsNothing, "\(button)")
-                XCTAssertNil(started.pressed, "\(button)")
-                XCTAssertEqual(started.lift(), .nothing, "\(button)")
-                // 100 pt into the trackpad, the story's swipe.
-                let into = CGPoint(x: start.x < 318 ? start.x + 100 : start.x - 100, y: start.y)
-                XCTAssertEqual(DeckTouchRule.owner(ofTouchStartingAt: into, in: frames, zoomPairOpen: false), .trackpad)
-                let slid = slide(started, from: start, to: into, in: frames)
-                XCTAssertEqual(slid.owner, .swallowed(.button(button)), "\(button): the touch changed owner")
-                XCTAssertTrue(slid.sendsNothing, "\(button)")
-                XCTAssertEqual(slid.lift(), .nothing, "\(button)")
-            }
+        let offNow = DeckButton.offNow(isStreaming: false)
+        XCTAssertTrue(offNow.contains(.microphone))
+        // No icon is left that a later change wires, unless Emoji ships off.
+        XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, DeckButton.emojiIsWired ? [] : [.emoji])
+        let button = DeckButton.microphone
+        let area = try XCTUnwrap(frames.touchAreas[button])
+        for start in [CGPoint(x: area.midX, y: area.midY), CGPoint(x: area.minX + 1, y: area.minY + 1),
+                      CGPoint(x: area.maxX - 1, y: area.maxY - 1)] {
+            let started = DeckTouchRule.Touch(startingAt: start, in: frames, zoomPairOpen: false, offNow: offNow)
+            XCTAssertEqual(started.owner, .swallowed(.button(button)), "at \(start)")
+            XCTAssertTrue(started.sendsNothing)
+            XCTAssertNil(started.pressed)
+            XCTAssertEqual(started.lift(), .nothing, "listening started while Microphone was off")
+            // 100 pt into the trackpad, the story's swipe.
+            let into = CGPoint(x: start.x < 318 ? start.x + 100 : start.x - 100, y: start.y)
+            XCTAssertEqual(DeckTouchRule.owner(ofTouchStartingAt: into, in: frames, zoomPairOpen: false, offNow: offNow), .trackpad)
+            let slid = slide(started, from: start, to: into, in: frames)
+            XCTAssertEqual(slid.owner, .swallowed(.button(button)), "the touch changed owner")
+            XCTAssertTrue(slid.sendsNothing)
+            XCTAssertEqual(slid.lift(), .nothing)
+
+            // The same touch while the picture shows: a press that acts on lift, and does
+            // nothing when the finger slid off first. It never moves the pointer either.
+            let streaming = DeckTouchRule.Touch(startingAt: start, in: frames, zoomPairOpen: false,
+                                                offNow: DeckButton.offNow(isStreaming: true))
+            XCTAssertEqual(streaming.owner, .press(.button(button)), "at \(start)")
+            XCTAssertFalse(streaming.sendsNothing)
+            XCTAssertEqual(streaming.lift(), .action(.microphone))
+            XCTAssertEqual(streaming.lift(cancelled: true), .nothing)
+            let slidOff = slide(streaming, from: start, to: into, in: frames)
+            XCTAssertEqual(slidOff.owner, .press(.button(button)), "a press that slid off became a trackpad touch")
+            XCTAssertEqual(slidOff.lift(), .nothing, "sliding off Microphone still started listening")
         }
+    }
+
+    /// E07-REQ-21: a finger that stays on Microphone for the hold time without sliding off is
+    /// a hold: it is reported once, and lifting afterwards does nothing, so nothing listens.
+    /// A finger that lifted first tapped, as ever. One that slid off first holds nothing,
+    /// and neither does a touch on Microphone while it is "off", on any other icon, on an
+    /// extra key, on the open Zoom pair or on the trackpad.
+    func testAFingerThatStaysOnMicrophoneHoldsItAndLiftingThenDoesNothing() throws {
+        let frames = closed
+        let area = try XCTUnwrap(frames.touchAreas[.microphone])
+        let middle = CGPoint(x: area.midX, y: area.midY)
+
+        var pressed = touch(at: middle, in: frames)
+        XCTAssertFalse(pressed.held)
+        XCTAssertEqual(pressed.lift(), .action(.microphone), "a finger lifted before the hold time did not tap")
+        XCTAssertTrue(pressed.hold(), "the hold was not reported")
+        XCTAssertTrue(pressed.held)
+        XCTAssertEqual(pressed.owner, .press(.button(.microphone)), "the owner changed")
+        XCTAssertEqual(pressed.lift(), .nothing, "lifting after the hold started listening")
+        XCTAssertEqual(pressed.lift(cancelled: true), .nothing)
+        XCTAssertFalse(pressed.hold(), "the hold was reported twice")
+        XCTAssertEqual(pressed.lift(), .nothing)
+
+        // Moving about inside the icon's own area before the hold time is still a hold.
+        var moved = touch(at: middle, in: frames)
+        moved.move(to: CGPoint(x: area.minX + 1, y: area.maxY - 1), in: frames)
+        XCTAssertTrue(moved.hold())
+        XCTAssertEqual(moved.lift(), .nothing)
+        // Sliding off after the hold changes nothing: lifting still does nothing.
+        let outside = CGPoint(x: area.midX + 100, y: area.midY)
+        XCTAssertFalse(area.contains(outside))
+        let after = slide(moved, from: middle, to: outside, in: frames)
+        XCTAssertTrue(after.held)
+        XCTAssertEqual(after.lift(), .nothing)
+
+        // Slid off first: no hold, also after sliding back, and lifting does nothing.
+        var off = slide(touch(at: middle, in: frames), from: middle, to: outside, in: frames)
+        XCTAssertTrue(off.slidOff)
+        XCTAssertFalse(off.hold(), "a finger that slid off Microphone held it")
+        XCTAssertFalse(off.held)
+        XCTAssertEqual(off.lift(), .nothing)
+        var back = slide(off, from: outside, to: middle, in: frames)
+        XCTAssertFalse(back.hold(), "a finger that slid off Microphone and back held it")
+        XCTAssertEqual(back.lift(), .nothing)
+
+        // Microphone "off" just now: the touch is swallowed, and holding it opens nothing.
+        var swallowed = DeckTouchRule.Touch(startingAt: middle, in: frames, zoomPairOpen: false,
+                                            offNow: DeckButton.offNow(isStreaming: false))
+        XCTAssertEqual(swallowed.owner, .swallowed(.button(.microphone)))
+        XCTAssertFalse(swallowed.hold(), "Microphone was held while it was off")
+        XCTAssertFalse(swallowed.held)
+        XCTAssertEqual(swallowed.lift(), .nothing)
+
+        // Every other icon: no hold, and lifting does what it always did.
+        for button in DeckButton.allCases where button != .microphone {
+            let other = try XCTUnwrap(frames.touchAreas[button])
+            var started = touch(at: CGPoint(x: other.midX, y: other.midY), in: frames)
+            let lift = started.lift()
+            XCTAssertFalse(started.hold(), "\(button) was held")
+            XCTAssertFalse(started.held, "\(button)")
+            XCTAssertEqual(started.lift(), lift, "\(button): what lifting does changed after half a second")
+            if button.behaviour != .off { XCTAssertNotEqual(lift, .nothing, "\(button)") }
+        }
+
+        // An extra key, the open Zoom pair and the trackpad.
+        let key = try XCTUnwrap(open.extraKeyTouchAreas[.copy])
+        var extra = touch(at: CGPoint(x: key.midX, y: key.midY), in: open)
+        XCTAssertFalse(extra.hold())
+        XCTAssertEqual(extra.lift(), .keyUp(.extraKey(.copy)))
+        let capsule = frames.zoomPair.capsule
+        var pair = touch(at: CGPoint(x: capsule.midX, y: capsule.midY), in: frames, zoomPairOpen: true)
+        XCTAssertEqual(pair.owner, .press(.zoomPair))
+        XCTAssertFalse(pair.hold())
+        var trackpad = touch(at: CGPoint(x: 318, y: 340), in: frames)
+        XCTAssertEqual(trackpad.owner, .trackpad)
+        XCTAssertFalse(trackpad.hold())
+        XCTAssertEqual(trackpad.lift(), .nothing)
     }
 
     /// E06-REQ-01: while the Mac's picture is not showing, Apps is "off" just now. A touch that
@@ -214,7 +307,7 @@ final class DeckTouchRuleTests: XCTestCase {
             XCTAssertEqual(touch(at: start, in: frames).owner, .press(.button(.apps)), "nothing is off unless it is said to be")
         }
         // Every other icon is owned as it is with nothing off just now.
-        for button in DeckButton.allCases where button != .apps {
+        for button in DeckButton.allCases where !offNow.contains(button) {
             let other = try XCTUnwrap(frames.touchAreas[button])
             let point = CGPoint(x: other.midX, y: other.midY)
             XCTAssertEqual(DeckTouchRule.owner(ofTouchStartingAt: point, in: frames, zoomPairOpen: false, offNow: offNow),

@@ -65,19 +65,18 @@ public enum DeckButton: String, CaseIterable, Sendable {
         switch self {
         case .escape: .key(MacKey.escape)
         case .tab: .key(MacKey.tab)
-        case .apps, .keyboard, .displays, .zoom, .extraKeys, .more: .actsOnLift
+        case .apps, .microphone, .keyboard, .displays, .zoom, .extraKeys, .more: .actsOnLift
         case .emoji: Self.emojiIsWired ? .actsOnLift : .off
-        case .microphone: .off
         }
     }
 
-    /// The buttons that are "off" just now although they are wired: Apps, while the Mac's
-    /// picture is not showing (connecting, waiting for the first picture, or the connection
-    /// gone), because there is no Mac to ask for its apps then. `behaviour` cannot say this: it
-    /// never changes. The phone hands this set to its deck views, as it hands them which half
-    /// of the Zoom pair is "off".
+    /// The buttons that are "off" just now although they are wired: Apps and Microphone, while
+    /// the Mac's picture is not showing (connecting, waiting for the first picture, or the
+    /// connection gone), because there is no Mac then to ask for its apps or to type what is
+    /// dictated. `behaviour` cannot say this: it never changes. The phone hands this set to its
+    /// deck views, as it hands them which half of the Zoom pair is "off".
     public static func offNow(isStreaming: Bool) -> Set<DeckButton> {
-        isStreaming ? [] : [.apps]
+        isStreaming ? [] : [.apps, .microphone]
     }
 
     /// Whether the button is drawn faint and ignores touches now: one not built yet
@@ -85,6 +84,18 @@ public enum DeckButton: String, CaseIterable, Sendable {
     /// nothing on lift.
     public func isOff(offNow: Set<DeckButton> = []) -> Bool {
         behaviour == .off || offNow.contains(self)
+    }
+
+    /// How long a finger stays on a button before the press is a hold: iOS's own long-press
+    /// time.
+    public static let holdDuration: TimeInterval = 0.5
+
+    /// Whether a finger that stays on the button for `holdDuration`, without sliding off,
+    /// opens something else than a tap does. Only Microphone: a hold opens the dictation
+    /// history, and lifting afterwards does not start listening. A button that is "off" takes
+    /// no touch, so it takes no hold either.
+    public var opensOnHold: Bool {
+        self == .microphone
     }
 
     /// Whether the button turns blue while its panel or mode is active.

@@ -39,6 +39,7 @@ public enum MessageType: UInt8 {
     case appIcon = 22        // host → client: AppIcon, one app's icon
     case appOpenRequest = 23 // client → host: AppOpenRequest (JSON), the app the phone asks the Mac to open
     case appOpenResult = 24  // host → client: AppOpenResult (JSON), whether that app was opened
+    case dictatedText = 25   // client → host: DictatedText (JSON), text the Mac types as it is written
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -383,6 +384,23 @@ public struct AppOpenResult: Codable, Equatable, Sendable {
     }
 }
 
+/// Text the phone asks the Mac to type where its text cursor is, character for character: sent
+/// for each phrase the phone's dictation hears (`DictationSession`).
+///
+/// On the wire: `{"text":"Ça va? Ünïcödé, 東京."}`, as UTF-8. The text is typed as it is
+/// written, whatever keyboard layout the Mac uses, and a line break in it is a press of
+/// Return (`DictationTyping`). The key message (code 8) cannot carry it: that one sends key
+/// codes, which the Mac's layout turns into characters. The Mac answers with nothing. A build
+/// that knows this message decodes it strictly, so later versions may only add optional
+/// fields. A build that does not know code 25 skips it and types nothing.
+public struct DictatedText: Codable, Equatable, Sendable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
 public enum PointerPhase: UInt8 {
     case hover = 0, down = 1, drag = 2, up = 3
 }
@@ -560,6 +578,7 @@ public enum Message: Equatable {
     case appIcon(AppIcon)
     case appOpenRequest(AppOpenRequest)
     case appOpenResult(AppOpenResult)
+    case dictatedText(DictatedText)
 }
 
 public enum WireError: Error, Equatable {
@@ -636,6 +655,8 @@ extension Message {
             return (.appOpenRequest, (try? JSONEncoder().encode(request)) ?? Data())
         case .appOpenResult(let result):
             return (.appOpenResult, (try? JSONEncoder().encode(result)) ?? Data())
+        case .dictatedText(let text):
+            return (.dictatedText, (try? JSONEncoder().encode(text)) ?? Data())
         }
     }
 
@@ -711,6 +732,8 @@ extension Message {
             return .appOpenRequest(try JSONDecoder().decode(AppOpenRequest.self, from: payload))
         case .appOpenResult:
             return .appOpenResult(try JSONDecoder().decode(AppOpenResult.self, from: payload))
+        case .dictatedText:
+            return .dictatedText(try JSONDecoder().decode(DictatedText.self, from: payload))
         }
     }
 
