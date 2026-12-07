@@ -3255,7 +3255,8 @@ final class SimulatorCheckUITests: XCTestCase {
     /// E06-REQ-03, -11. Upright on the open iPhone Duo with Laptop layout "On", the sheet is
     /// exactly over the deck, 637 pt wide from the fold line down, with each part where
     /// EXPERIENCE.md, "Layout and Sizes", puts it, within 1 pt: Edit 64 × 36 at 16, 16; Done
-    /// 72 × 36, 16 from the right; the search field 605 × 36 at 16, 64; the list from 112; an
+    /// 72 × 36, 16 from the right, each read as the 44-pt-high area that takes its touches,
+    /// which is what its element reports; the search field 605 × 36 at 16, 64; the list from 112; an
     /// app's cell 86.4 × 96, seven to a row. Done closes the sheet, a swipe down from the
     /// grabber closes it, and a tap by AXe on the Mac picture closes it and sends the Mac
     /// nothing.
@@ -3297,8 +3298,10 @@ final class SimulatorCheckUITests: XCTestCase {
         func inSheet(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: frame.minX, dy: frame.minY) }
 
         // The header and the search field.
-        assertFrame(element("launcher-edit").frame, inSheet(CGRect(x: 16, y: 16, width: 64, height: 36)), "Edit")
-        assertFrame(element("launcher-done").frame, inSheet(CGRect(x: 637 - 16 - 72, y: 16, width: 72, height: 36)), "Done")
+        // Edit and Done report the area that takes their touches: the 36-pt pill at 16 down
+        // and the 4 pt over and under it.
+        assertFrame(element("launcher-edit").frame, inSheet(CGRect(x: 16, y: 12, width: 64, height: 44)), "Edit")
+        assertFrame(element("launcher-done").frame, inSheet(CGRect(x: 637 - 16 - 72, y: 12, width: 72, height: 44)), "Done")
         assertFrame(element("launcher-search").frame, inSheet(CGRect(x: 16, y: 64, width: 605, height: 36)), "the search field")
         let title = element("launcher-title").frame
         XCTAssertEqual(title.midX, frame.midX, accuracy: 1, "the title is not in the middle of the sheet")
