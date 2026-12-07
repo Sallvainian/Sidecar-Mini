@@ -4451,8 +4451,9 @@ final class SimulatorCheckUITests: XCTestCase {
     /// session it finishes "Ça va? Ünïcödé, 東京." and in a third "one", a line break, "two":
     /// the Mac receives each exactly, letter for letter, the line break inside the text.
     ///
-    /// It needs no AXe.
+    /// AXe opens the phone, to reach More; the taps are the test runner's.
     func testDictationSendsEachPhraseExactlyWithTheJoiningSpaceInLayoutB() throws {
+        try unfoldToReachMore()
         connect()
         showLayoutB()
         let microphone = microphone
@@ -4490,8 +4491,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// first on, the icon stops reporting selected, the bubble is gone, and nothing more
     /// arrives although the script has words left.
     ///
-    /// It needs no AXe: the icons take the taps XCUITest sends, as in the other layout C tests.
+    /// AXe opens the phone, to reach More. The icons take the taps XCUITest sends, as in the
+    /// other layout C tests.
     func testDictationASecondTapSendsTheRestOnceAndHidesTheBubbleInLayoutC() throws {
+        try unfoldToReachMore()
         connect()
         showLayoutC()
         let microphone = microphone, bubble = dictationBubble
@@ -4641,8 +4644,9 @@ final class SimulatorCheckUITests: XCTestCase {
     /// still arriving, listening stops and the stand-in Mac receives the words not yet sent
     /// once. Back with the deck, Microphone does not report selected.
     ///
-    /// It needs no AXe.
+    /// AXe opens the phone, to reach More; the touches are the test runner's.
     func testDictationMicrophoneIsOffUntilTheFirstPictureAndStopsWhenTheDeckGoes() throws {
+        try unfoldToReachMore()
         mac.holdsFirstPicture = true
         tapMac()
         let waiting = app.staticTexts["Waiting for the Mac…"]
@@ -4843,9 +4847,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// open; after another restart the history is still empty. Nothing is sent to the
     /// stand-in Mac by any of it.
     ///
-    /// It needs no AXe: the swipe is the test runner's. The picture it keeps is AXe's, when
-    /// the helper is running.
+    /// AXe opens the phone, to reach More, and takes the picture the test keeps. The swipe is
+    /// the test runner's.
     func testDictationHistoryDeletesOneEntryAsksBeforeClearAllAndIsKeptOverARestart() throws {
+        try unfoldToReachMore()
         showTheDeckForDictation()
         let sheet = historySheet
         let clearAll = element(DictationHistory.Identifier.clear), empty = element(DictationHistory.Identifier.empty)
@@ -4935,8 +4940,10 @@ final class SimulatorCheckUITests: XCTestCase {
     /// move either. A short tap on the icon afterwards still listens: the Mac receives
     /// "tapped note", which is then first in the history.
     ///
-    /// It needs no AXe: the icons take the touches XCUITest sends, as in the other layout C tests.
+    /// AXe opens the phone, to reach More. The icons take the touches XCUITest sends, as in the
+    /// other layout C tests.
     func testDictationHistoryOpensOnALongPressInLayoutsBAndC() throws {
+        try unfoldToReachMore()
         connect()
         showLayoutB()
         let microphone = microphone, bubble = dictationBubble, sheet = historySheet
@@ -8019,6 +8026,18 @@ final class SimulatorCheckUITests: XCTestCase {
         let sent = dictatedTexts
         XCTAssertEqual(sent.map { Array($0.utf8) }, expected.map { Array($0.utf8) },
                        "\(when): the Mac received \(sent), not \(expected)", file: file, line: line)
+    }
+
+    /// The start of the dictation tests that tap the deck's More button, for layout B or C or
+    /// for the controls: the phone open flat with the fold across, as `testTheMorePanel` and
+    /// the tests that measure layouts B and C start. The check begins on the phone's cover
+    /// screen, and there More took no tap in GitHub run 47821250610: the deck was 366 pt
+    /// wide and its ten buttons take 420 pt, so More lay outside the deck (it reported 396
+    /// to 436 pt across, the deck's row 16 to 382). The phone stays open for the tests that
+    /// follow. AXe opens it, so the helper must be running.
+    private func unfoldToReachMore() throws {
+        try FoldHelper.ask("ping")
+        try unfoldWithTheFoldAcross()
     }
 
     /// The start of the dictation tests in layout A: connected, with Laptop layout "On", and

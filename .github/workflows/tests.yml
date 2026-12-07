@@ -147,11 +147,13 @@ jobs:
     # One of them moves the hinge and taps with AXe, one drags apps and the list with the
     # test runner, and one restarts the app. The seven dictation tests came after those, 67
     # tests in all, and have never run: they are compiled, and what they check of dictation
-    # is untested until a run here has passed them. None of them uses AXe, and between them
+    # is untested until a run here has passed them. Three of them open the phone with AXe, to
+    # reach the deck's More button, and none touches with it; between them
     # they wait on the clock for about a minute and a half. The three dictation-history tests
     # came after those, 70 tests in all, and have never run: they are compiled, and what they
-    # check of the history is untested until a run here has passed them. None of them
-    # touches or folds with AXe; two keep a picture that AXe takes, and fail if AXe returns
+    # check of the history is untested until a run here has passed them. Two of them open
+    # the phone with AXe, to reach More, and none touches with it; two keep a picture that
+    # AXe takes, and fail if AXe returns
     # none. One restarts the app twice, and between them they wait on the clock for about
     # a minute.
     # The sound tests wait on the clock for about 160 seconds between them, 85 of those in
