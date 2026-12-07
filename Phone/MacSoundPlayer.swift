@@ -248,13 +248,17 @@ final class MacSoundPlayer: @unchecked Sendable {
     /// Five minutes of tenths of a second.
     private static let mostWindows = 3000
 
-    /// Guards the four properties below, which the output's own thread, `queue` and the main
+    /// Guards the six properties below, which the output's own thread, `queue` and the main
     /// queue touch.
     private let measureLock = NSLock()
     private var probe: ToneProbe?
     private var frames: [SoundReading.Frame] = []
     private var measuredOutputDelay = 0.0
     private var isMeasuring = false
+    /// How many moments of sound a second the output was last handed; 0 before the first.
+    private var measuredRate = 0.0
+    /// The same as the mixer gave it before the engine started.
+    private var rateBeforeStart = 0.0
 
     /// Listens to what the player's mixer hands to the output. Called on `queue`, once.
     private func measureOutput() {
@@ -267,11 +271,17 @@ final class MacSoundPlayer: @unchecked Sendable {
         }
         measureLock.withLock {
             isMeasuring = true
-            probe = ToneProbe(sampleRate: format.sampleRate)
+            rateBeforeStart = format.sampleRate
         }
-        mixer.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
-            guard let self, let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return }
-            let length = Double(buffer.frameLength) / format.sampleRate
+        // The tap takes the mixer's sound as it comes, and the probe is told the rate of each
+        // stretch it is handed. The mixer's format as read here, before the engine has
+        // started, is not used for either: on GitHub's simulator every tenth of a second read
+        // "no tone" while the tone's starts were found, about two seconds apart as sent (run
+        // 47722540309), which is what a probe told another rate than its sound's reads.
+        mixer.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, when in
+            let rate = buffer.format.sampleRate
+            guard let self, let channels = buffer.floatChannelData, buffer.frameLength > 0, rate > 0 else { return }
+            let length = Double(buffer.frameLength) / rate
             // The moment the output is handed this sound, on the phone's clock. Without one
             // from the player: it has just been handed over.
             let now = SoundClock.now
@@ -281,11 +291,19 @@ final class MacSoundPlayer: @unchecked Sendable {
                 if abs(stamped - now) < 1 { time = stamped }
             }
             let samples = UnsafeBufferPointer(start: channels[0], count: Int(buffer.frameLength))
-            self.measureLock.withLock { self.probe?.add(samples, at: time) }
+            self.measureLock.withLock {
+                // A probe measures one rate: an output that changes its rate starts a new one.
+                if self.probe?.sampleRate != rate { self.probe = ToneProbe(sampleRate: rate) }
+                self.measuredRate = rate
+                self.probe?.add(samples, at: time)
+            }
         }
     }
 
-    /// The line the simulator check reads (`SoundReading`).
+    /// The line the simulator check reads (`SoundReading`), and after it, for whoever reads a
+    /// failed run, the rate of the sound the output was handed and the rate the mixer gave
+    /// before the engine started: `rate=48000;before=44100;`. `SoundReading` passes over a
+    /// part it does not know.
     func reading() -> String {
         let audio = AVAudioSession.sharedInstance()
         let category = audio.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "").lowercased()
@@ -297,6 +315,7 @@ final class MacSoundPlayer: @unchecked Sendable {
             return SoundReading(now: SoundClock.now, category: category, mixes: mixes, outputDelay: measuredOutputDelay,
                                 firstWindow: first, tone: String(kept.map(\.rawValue)), frames: frames,
                                 onsets: (probe?.onsets ?? []).suffix(Self.mostOnsets).map { $0 + measuredOutputDelay }).line
+                + "rate=\(Int(measuredRate.rounded()));before=\(Int(rateBeforeStart.rounded()));"
         }
     }
     #endif
