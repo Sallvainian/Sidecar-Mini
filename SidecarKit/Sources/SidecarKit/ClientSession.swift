@@ -33,6 +33,15 @@ public final class ClientSession {
     public private(set) var desktops: DesktopList?
     /// Called on the main queue with each desktop list the host sends, after `desktops` is set.
     public var onDesktops: ((DesktopList) -> Void)?
+    /// Called on the session's own queue, not the main queue, with each stretch of the host's
+    /// sound as it arrives. This class plays nothing: the iPhone app sets this to play the
+    /// sound, and the Mac test viewer leaves it unset, because the Mac already plays it. Set it
+    /// before `start`.
+    public var onSound: ((SoundFrame) -> Void)?
+    /// Called on the session's own queue, not the main queue, with the capture time of each
+    /// picture as it arrives, shown or skipped (`setPaused`): the iPhone app times the sound
+    /// against the picture, in the background too. Set it before `start`.
+    public var onPicture: ((UInt64) -> Void)?
 
     private let queue = DispatchQueue(label: "sidecarmini.client", qos: .userInteractive)
     private let connection: FramedConnection
@@ -124,8 +133,11 @@ public final class ClientSession {
         case .message(.videoFormat(let format)):
             sink.setFormat(format)
         case .message(.videoFrame(let frame)):
+            onPicture?(frame.captureTime)
             if !paused { sink.enqueue(frame) }
             if state == .waitingForVideo { state = .streaming }
+        case .message(.sound(let frame)):
+            onSound?(frame)
         case .message(.refused(let refusal)):
             state = .refused(refusal)
         case .message(.desktops(let list)):
