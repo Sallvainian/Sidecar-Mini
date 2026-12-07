@@ -65,10 +65,26 @@ public enum DeckButton: String, CaseIterable, Sendable {
         switch self {
         case .escape: .key(MacKey.escape)
         case .tab: .key(MacKey.tab)
-        case .keyboard, .displays, .zoom, .extraKeys, .more: .actsOnLift
+        case .apps, .keyboard, .displays, .zoom, .extraKeys, .more: .actsOnLift
         case .emoji: Self.emojiIsWired ? .actsOnLift : .off
-        case .apps, .microphone: .off
+        case .microphone: .off
         }
+    }
+
+    /// The buttons that are "off" just now although they are wired: Apps, while the Mac's
+    /// picture is not showing (connecting, waiting for the first picture, or the connection
+    /// gone), because there is no Mac to ask for its apps then. `behaviour` cannot say this: it
+    /// never changes. The phone hands this set to its deck views, as it hands them which half
+    /// of the Zoom pair is "off".
+    public static func offNow(isStreaming: Bool) -> Set<DeckButton> {
+        isStreaming ? [] : [.apps]
+    }
+
+    /// Whether the button is drawn faint and ignores touches now: one not built yet
+    /// (`behaviour` is `.off`), or one of `offNow`. An "off" button gives no vibration and does
+    /// nothing on lift.
+    public func isOff(offNow: Set<DeckButton> = []) -> Bool {
+        behaviour == .off || offNow.contains(self)
     }
 
     /// Whether the button turns blue while its panel or mode is active.

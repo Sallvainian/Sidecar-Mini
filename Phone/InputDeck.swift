@@ -39,11 +39,16 @@ struct InputDeck: View {
     /// The desktops of the screen this phone shows, as the Mac last reported them; nil until
     /// it has, and then the desktops' room in each layout stays empty.
     let desktops: DesktopList?
+    /// Whether the Mac's picture is showing. While it is not, Apps is "off": faint, and a touch
+    /// on it does nothing.
+    let isStreaming: Bool
     /// Whether the More panel is open; the More button opens it and shows blue while it is.
     @Binding var showsMore: Bool
     /// Whether the Displays sheet is open; the Displays button opens it and shows blue while
     /// it is.
     @Binding var showsDisplays: Bool
+    /// Whether the launcher sheet is open; the Apps button opens it and shows blue while it is.
+    @Binding var showsLauncher: Bool
     /// Whether the six extra keys show. Kept by the app's model, so it outlives the deck going
     /// away and ends with the app.
     @Binding var extraKeysOpen: Bool
@@ -75,6 +80,7 @@ struct InputDeck: View {
                                swipeEnabled: swipeEnabled,
                                onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysOpen),
                                extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen, zoomOff: zoomOff,
+                               offNow: DeckButton.offNow(isStreaming: isStreaming),
                                desktops: desktops, act: act,
                                stepZoom: { zoom.step($0, pointer: session.pointerPosition) },
                                closeZoomPair: { zoomPairOpen = false })
@@ -113,6 +119,7 @@ struct InputDeck: View {
             DeckButtonRowRepresentable(session: session, modifiers: modifiers.state,
                                        onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysShow),
                                        extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen, zoomOff: zoomOff,
+                                       offNow: DeckButton.offNow(isStreaming: isStreaming),
                                        desktops: desktops,
                                        act: { button in
                                            if button == .extraKeys, !extraKeysFit { return }
@@ -154,12 +161,25 @@ struct InputDeck: View {
         if extraKeys { on.insert(.extraKeys) }
         if showsMore { on.insert(.more) }
         if showsDisplays { on.insert(.displays) }
+        if showsLauncher { on.insert(.apps) }
         return on
     }
 
-    /// A finger lifted from Keyboard, Emoji, Displays, Zoom, Extra keys or More.
+    /// A finger lifted from Apps, Keyboard, Emoji, Displays, Zoom, Extra keys or More.
     private func act(_ button: DeckButton) {
         switch button {
+        case .apps:
+            // Nothing opens while the Mac's picture is not showing: Apps is "off" then.
+            guard isStreaming else { return }
+            if showsLauncher {
+                showsLauncher = false
+            } else {
+                // One panel at a time: opening the launcher closes the Zoom pair and the More
+                // panel. The extra keys stay as they are.
+                zoomPairOpen = false
+                showsMore = false
+                showsLauncher = true
+            }
         case .keyboard:
             mode = mode == .keyboard ? .trackpad : .keyboard
         case .zoom:
@@ -197,6 +217,8 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     let zoomPairOpen: Bool
     /// The halves of the Zoom pair that are "off" just now.
     let zoomOff: Set<ZoomButton>
+    /// The buttons that are "off" just now: Apps while the Mac's picture is not showing.
+    let offNow: Set<DeckButton>
     let desktops: DesktopList?
     let act: (DeckButton) -> Void
     /// A finger lifted from zoom out or zoom in: one zoom step.
@@ -216,6 +238,7 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
         view.extraKeysOpen = extraKeysOpen
         view.zoomPairOpen = zoomPairOpen
         view.zoomOff = zoomOff
+        view.offNow = offNow
         view.desktops = desktops
         view.onAction = act
         view.onZoomStep = stepZoom

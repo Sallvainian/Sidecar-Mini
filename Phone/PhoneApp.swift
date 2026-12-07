@@ -27,6 +27,25 @@ final class PhoneModel: ObservableObject {
     /// The Displays sheet's pictures, as the Mac of the session on screen last sent them, by
     /// the choice each belongs under; empty until it has, and again when the session ends.
     @Published private(set) var displayPictures: [DisplayChoice: UIImage] = [:]
+    /// The Mac's apps for the launcher sheet that is open now: the list its Mac sent in answer
+    /// to this opening's request, or to Try Again. Nil until one arrives, and again when the
+    /// sheet closes: each opening starts empty.
+    @Published private(set) var launcherApps: [MacApp]?
+    /// What the launcher sheet's list area shows now: nothing yet, the spinner, "sent no apps",
+    /// the list, or "has no apps" (`AppLauncher.listArea`).
+    @Published private(set) var launcherArea = AppLauncher.ListArea.nothing
+    /// The app icons the Mac of the session on screen has sent, by the app's id. Kept for the
+    /// session, so a second opening of the sheet shows them at once; empty when it ends.
+    @Published private(set) var appIcons: [String: UIImage] = [:]
+    /// The name of the Mac of the session on screen, for the launcher sheet's title; nil when
+    /// the phone knows none (`AppLauncher.macName`).
+    @Published private(set) var macName: String?
+    /// The name of the app in the "Couldn't open …" note; nil while there is no note.
+    @Published private(set) var couldntOpenName: String?
+    /// My Apps, the launcher sheet's top section: one list for every Mac, which the sheet's
+    /// Edit mode changes. It is no part of a session: it is read from the phone's settings
+    /// when the app starts and saved by each edit.
+    @Published private(set) var myApps = MyApps.starting
     @Published var showsControls = false
     /// Whether the laptop deck shows its six extra keys. Not saved: it lasts as long as the app
     /// runs, through the deck going away and coming back, and starts false at each launch.
@@ -52,6 +71,27 @@ final class PhoneModel: ObservableObject {
     /// which key is its own (see `Trust.candidateKeys`).
     private var keysLeftToTry: (host: DiscoveredHost, keys: [HostKey])?
     private var resizeTask: Task<Void, Never>?
+    /// Whether the launcher sheet is open: an app list that arrives while it is closed is not
+    /// kept.
+    private var launcherIsOpen = false
+    /// When the phone last asked the Mac for its apps (the system's uptime), and whether that
+    /// was Try Again.
+    private var launcherAsked: (at: TimeInterval, again: Bool)?
+    /// Looks at the list area again at the moments it changes by itself.
+    private var launcherTimer: Task<Void, Never>?
+    /// The Mac's name as its newest app list gave it, this session.
+    private var listMacName: String?
+    /// The name in the key this session was dialled with; nil for a connection the Mac opened.
+    private var dialledKeyName: String?
+    private var sessionOpenedByMac = false
+    /// The names of the apps the phone asked this Mac to open and has no answer for yet, by id,
+    /// so a "could not open" answer can name the app after the sheet has closed.
+    private var openAsked: [String: String] = [:]
+    private var note = AppLauncherNote()
+    private var noteTimer: Task<Void, Never>?
+    /// My Apps and the settings it is kept in. Read on first use, which `init` makes after
+    /// the simulator check's reset.
+    private lazy var savedMyApps = MyAppsSetting(store: UserDefaults.standard)
     private let backgroundAudio = BackgroundAudio()
     /// Plays the Mac's sound for the session on screen, while the Mac sends any.
     let macSound = MacSoundPlayer()
@@ -84,11 +124,14 @@ final class PhoneModel: ObservableObject {
         // The same check starts each test from a fresh install's settings; the test that
         // restarts the app leaves this out, so what was saved is read back.
         if ProcessInfo.processInfo.environment["SIDECAR_TEST_RESET"] != nil {
-            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey] {
+            for key in ["laptopMode", "deckMode", DeckLayoutChoice.storageKey, Self.threeFingerSwipeKey, MyAppsSetting.key] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
         #endif
+        // After the reset, so a test that asked for a fresh install's settings gets the
+        // starting apps.
+        myApps = savedMyApps.list
         refreshKeys()
         startUSBListener()
         startWiFiListener()
@@ -131,6 +174,7 @@ final class PhoneModel: ObservableObject {
         trustedMacCount = latest.count
         guard latest != keys else { return }
         keys = latest
+        refreshMacName()
         // Both listeners check these keys during the TLS handshake, so restart them.
         wifiListener?.cancel()
         wifiListener = nil
@@ -150,7 +194,7 @@ final class PhoneModel: ObservableObject {
             return
         }
         let first = candidates.removeFirst()
-        begin(ClientSession(endpoint: host.endpoint, key: first, screen: currentScreen()))
+        begin(ClientSession(endpoint: host.endpoint, key: first, screen: currentScreen()), dialledWith: first)
         keysLeftToTry = candidates.isEmpty ? nil : (host, candidates)
     }
 
@@ -165,7 +209,7 @@ final class PhoneModel: ObservableObject {
             return
         }
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(trimmed), port: NWEndpoint.Port(rawValue: Wire.defaultPort)!)
-        begin(ClientSession(endpoint: endpoint, key: key, screen: currentScreen()))
+        begin(ClientSession(endpoint: endpoint, key: key, screen: currentScreen()), dialledWith: key)
     }
 
     private static func missingKeyMessage(_ macName: String) -> String {
@@ -236,6 +280,7 @@ final class PhoneModel: ObservableObject {
             }
         }
         followDisplays(of: candidate)
+        followLauncher(of: candidate)
         // Both are called on the session's own queue. The player takes them only from the
         // session it was told is on screen (`follow`).
         let macSound = macSound
@@ -273,6 +318,12 @@ final class PhoneModel: ObservableObject {
             // once the sheet asks this Mac for them.
             displayChoice = candidate.displayChoice
             displayPictures = [:]
+            // The launcher starts over with the new Mac. Nothing was dialled, so its name can
+            // only come from its app list or from the one key this phone knows.
+            resetLauncher()
+            dialledKeyName = nil
+            sessionOpenedByMac = true
+            refreshMacName()
             state = newState
             showsControls = false
             trustProblem = nil
@@ -304,7 +355,9 @@ final class PhoneModel: ObservableObject {
 
     // MARK: - Session
 
-    private func begin(_ newSession: ClientSession) {
+    /// `key` is the key the session was dialled with, whose name is the Mac's until its app
+    /// list gives one.
+    private func begin(_ newSession: ClientSession, dialledWith key: HostKey) {
         keysLeftToTry = nil
         session?.stop()
         newSession.onStateChange = { [weak self, weak newSession] state in
@@ -320,6 +373,7 @@ final class PhoneModel: ObservableObject {
             }
         }
         followDisplays(of: newSession)
+        followLauncher(of: newSession)
         // Both are called on the session's own queue, as in `accept`.
         let macSound = macSound
         let id = ObjectIdentifier(newSession)
@@ -330,6 +384,10 @@ final class PhoneModel: ObservableObject {
         desktops = nil
         displayChoice = nil
         displayPictures = [:]
+        resetLauncher()
+        dialledKeyName = key.hostName
+        sessionOpenedByMac = false
+        refreshMacName()
         state = .connecting
         showsControls = false
         trustProblem = nil
@@ -356,6 +414,160 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    // MARK: - Launcher
+
+    /// Takes the app list, the icons and the open results a session's Mac sends, once that
+    /// session is the one on screen.
+    private func followLauncher(of followed: ClientSession) {
+        followed.onAppList = { [weak self, weak followed] list in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                self.listMacName = list.hostName
+                self.refreshMacName()
+                // A list that arrives with the sheet closed is not kept: the next opening asks
+                // again and shows the answer to that.
+                guard self.launcherIsOpen else { return }
+                self.launcherApps = list.apps
+                self.refreshLauncherArea()
+            }
+        }
+        followed.onAppIcon = { [weak self, weak followed] icon in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                // Bytes that are no picture leave the grey square in place.
+                guard let image = UIImage(data: icon.png) else { return }
+                self.appIcons[icon.id] = image
+            }
+        }
+        followed.onAppOpenResult = { [weak self, weak followed] result in
+            MainActor.assumeIsolated {
+                guard let self, let followed, followed === self.session else { return }
+                let name = self.openAsked.removeValue(forKey: result.id) ?? AppLauncher.name(forID: result.id)
+                // The phone shows nothing when the app opened: it is there on the Mac's picture.
+                if !result.opened { self.showCouldntOpen(name) }
+            }
+        }
+    }
+
+    /// The launcher sheet opened: it starts empty and asks the Mac for its apps.
+    func launcherOpened() {
+        launcherIsOpen = true
+        launcherApps = nil
+        askForApps(again: false)
+    }
+
+    /// Try Again: asks the Mac once more. The spinner shows at once and a new wait starts.
+    func askForAppsAgain() {
+        guard launcherIsOpen else { return }
+        askForApps(again: true)
+    }
+
+    /// The launcher sheet closed, whatever closed it. The icons stay for the session.
+    func launcherClosed() {
+        launcherIsOpen = false
+        launcherApps = nil
+        launcherAsked = nil
+        launcherTimer?.cancel()
+        launcherTimer = nil
+        launcherArea = .nothing
+    }
+
+    /// An app in the sheet was tapped: asks the Mac to open it, or bring it forward.
+    func open(_ app: MacApp) {
+        guard let session else { return }
+        openAsked[app.id] = app.name
+        session.send(AppOpenRequest(id: app.id))
+    }
+
+    /// A minus badge in the sheet's Edit mode was tapped: the app leaves My Apps. Saved at once.
+    func removeFromMyApps(_ app: MacApp) {
+        savedMyApps.remove(app, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
+    /// A plus badge was tapped: the app joins the end of My Apps. Saved at once.
+    func addToMyApps(_ app: MacApp) {
+        savedMyApps.add(app, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
+    /// An app dragged in My Apps was let go over `place`, counted from 0 among the apps My
+    /// Apps shows for this Mac. Saved at once.
+    func moveInMyApps(_ app: MacApp, to place: Int) {
+        savedMyApps.move(app, to: place, in: launcherApps ?? [])
+        myApps = savedMyApps.list
+    }
+
+    /// The "Couldn't open" note was tapped: it goes at once.
+    func hideCouldntOpen() {
+        note.hide()
+        noteTimer?.cancel()
+        noteTimer = nil
+        couldntOpenName = nil
+    }
+
+    private func askForApps(again: Bool) {
+        guard let session else { return }
+        session.sendAppListRequest()
+        let asked = ProcessInfo.processInfo.systemUptime
+        launcherAsked = (asked, again)
+        refreshLauncherArea()
+        launcherTimer?.cancel()
+        launcherTimer = Task { [weak self] in
+            // The list area changes by itself when the spinner is due and when the Mac has
+            // taken too long: look again just after each of those moments.
+            for time in AppLauncher.changeTimes(askedAgain: again) {
+                let left = asked + time - ProcessInfo.processInfo.systemUptime + 0.01
+                if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+                guard !Task.isCancelled else { return }
+                self?.refreshLauncherArea()
+            }
+        }
+    }
+
+    private func refreshLauncherArea() {
+        guard launcherIsOpen, let asked = launcherAsked else {
+            launcherArea = .nothing
+            return
+        }
+        let area = AppLauncher.listArea(apps: launcherApps, sinceAsking: ProcessInfo.processInfo.systemUptime - asked.at,
+                                        askedAgain: asked.again)
+        if area != launcherArea { launcherArea = area }
+    }
+
+    private func refreshMacName() {
+        let name = session == nil ? nil : AppLauncher.macName(listName: listMacName, dialledKeyName: dialledKeyName,
+                                                              connectionOpenedByMac: sessionOpenedByMac,
+                                                              knownKeyNames: keys.map(\.hostName))
+        if name != macName { macName = name }
+    }
+
+    /// Shows "Couldn't open <name>" for `AppLauncherNote.duration`; a note already showing is
+    /// replaced and its time starts again. VoiceOver reads it out.
+    private func showCouldntOpen(_ name: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        note.failed(name: name, at: now)
+        couldntOpenName = name
+        UIAccessibility.post(notification: .announcement, argument: AppLauncher.couldntOpen(name: name))
+        noteTimer?.cancel()
+        noteTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(AppLauncherNote.duration))
+            guard !Task.isCancelled, let self else { return }
+            if self.note.shown(at: ProcessInfo.processInfo.systemUptime + 0.01) == nil { self.hideCouldntOpen() }
+        }
+    }
+
+    /// Everything the launcher holds for one session: the list, the icons, the Mac's name from
+    /// its list, the requests not yet answered and the note. Called when a session starts and
+    /// when it ends.
+    private func resetLauncher() {
+        launcherClosed()
+        appIcons = [:]
+        listMacName = nil
+        openAsked = [:]
+        hideCouldntOpen()
+    }
+
     func disconnect() {
         // Don't let the cable immediately reconnect what the user just closed.
         usbEnabled = false
@@ -379,7 +591,7 @@ final class PhoneModel: ObservableObject {
     private func stateChanged(_ newState: ClientSession.State) {
         // That key wasn't this Mac's. Its list entry didn't say which is, so try the next one.
         if newState == .authenticationFailed, let (host, rest) = keysLeftToTry, let next = rest.first {
-            begin(ClientSession(endpoint: host.endpoint, key: next, screen: currentScreen()))
+            begin(ClientSession(endpoint: host.endpoint, key: next, screen: currentScreen()), dialledWith: next)
             keysLeftToTry = rest.count > 1 ? (host, Array(rest.dropFirst())) : nil
             return
         }
@@ -394,6 +606,8 @@ final class PhoneModel: ObservableObject {
             desktops = nil
             displayChoice = nil
             displayPictures = [:]
+            resetLauncher()
+            refreshMacName()
             macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -404,6 +618,8 @@ final class PhoneModel: ObservableObject {
             desktops = nil
             displayChoice = nil
             displayPictures = [:]
+            resetLauncher()
+            refreshMacName()
             macSound.stop()
             backgroundAudio.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -473,6 +689,11 @@ private struct StreamScreen: View {
     @State private var showsMore = false
     /// The Displays sheet is open: the deck's Displays button opened it.
     @State private var showsDisplays = false
+    /// The launcher sheet is open: the deck's Apps button opened it.
+    @State private var showsLauncher = false
+    /// The launcher sheet's search field has the keyboard, which grows the sheet to the top of
+    /// the screen.
+    @State private var launcherSearching = false
     /// How far the picture is magnified, and which part of it shows. The deck's zoom out and
     /// zoom in step it, each step putting the Mac's pointer in the part that shows, and the
     /// stream view moves that part after the pointer when the pointer leaves it. It goes back
@@ -496,6 +717,9 @@ private struct StreamScreen: View {
         GeometryReader { safeArea in
             fullScreen(deck: deckInsets(safeArea.safeAreaInsets))
         }
+        // The iPhone keyboard, which the launcher's search field raises, is no part of those
+        // insets: the deck keeps its size and the launcher sheet runs on behind the keyboard.
+        .ignoresSafeArea(.keyboard)
         .background(HingeReader(monitor: hinge))
         #if targetEnvironment(simulator)
         // Only when the simulator check asked for it; see `MacSoundPlayer.isMeasured`.
@@ -529,8 +753,9 @@ private struct StreamScreen: View {
                         .frame(height: laptop ? half : geometry.size.height)
 
                     if laptop {
-                        InputDeck(session: session, desktops: model.desktops, showsMore: $showsMore,
-                                  showsDisplays: $showsDisplays, extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
+                        InputDeck(session: session, desktops: model.desktops, isStreaming: model.state == .streaming,
+                                  showsMore: $showsMore, showsDisplays: $showsDisplays, showsLauncher: $showsLauncher,
+                                  extraKeysOpen: $model.extraKeysOpen, zoom: $zoom)
                             .overlay {
                                 if showsDisplays {
                                     // Over the deck only: the Mac picture above stays live, and
@@ -570,6 +795,50 @@ private struct StreamScreen: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
 
+                if laptop, showsLauncher {
+                    // While the launcher sheet is open, a tap on the Mac picture closes it and
+                    // goes no further: the Mac gets no click.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { showsLauncher = false }
+                        .accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, maxHeight: half)
+                        .frame(maxHeight: .infinity, alignment: .top)
+
+                    // Not in the deck's overlay, as the More panel is, because it grows above
+                    // the deck while searching: its sides and bottom are the deck's, and its
+                    // top is the fold line, or 60 pt from the screen's top while the search
+                    // field has the keyboard.
+                    LauncherSheet(macName: model.macName, area: model.launcherArea, apps: model.launcherApps ?? [],
+                                  icons: model.appIcons, myApps: model.myApps, isSearching: $launcherSearching,
+                                  onOpen: { app in
+                                      model.open(app)
+                                      showsLauncher = false
+                                  },
+                                  onTryAgain: { model.askForAppsAgain() },
+                                  onClose: { showsLauncher = false },
+                                  onRemove: { model.removeFromMyApps($0) },
+                                  onAdd: { model.addToMyApps($0) },
+                                  onMove: { model.moveInMyApps($0, to: $1) })
+                        .padding(.leading, deck.leading)
+                        .padding(.trailing, deck.trailing)
+                        .padding(.bottom, deck.bottom)
+                        .padding(.top, LauncherSheetLayout.sheetTop(foldLine: half, isSearching: launcherSearching))
+                        .transition(slideUp)
+                }
+
+                if let name = model.couldntOpenName {
+                    // Over the Mac picture, its bottom 12 pt above the fold line. Only the
+                    // note itself takes a touch; every other touch goes to what is under it.
+                    LauncherNoteView(name: name, onTap: { model.hideCouldntOpen() })
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity,
+                               maxHeight: max(0, half - LauncherSheetLayout.noteAboveFold + LauncherNoteView.touchMargin),
+                               alignment: .bottom)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
+                }
+
                 // The deck has its own More button, so the floating one shows only without the
                 // deck, or on a phone too narrow for the deck's button row, where More is cut off.
                 if model.state == .streaming, !model.showsControls, !laptop || !rowFits {
@@ -590,20 +859,44 @@ private struct StreamScreen: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: laptop)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsMore)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsDisplays)
-            // The More panel and the Displays sheet close when the deck goes away, and the
-            // picture goes back to 1x: the zoom buttons went with the deck.
+            // The launcher sheet rises, goes, and grows for the search in the same 0.25 s.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsLauncher)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: launcherSearching)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.couldntOpenName)
+            // The More panel, the Displays sheet and the launcher sheet close when the deck
+            // goes away, and the picture goes back to 1x: the zoom buttons went with the deck.
             .onChange(of: laptop) { _, shown in
                 if !shown {
                     showsMore = false
                     showsDisplays = false
+                    showsLauncher = false
                     zoom.reset()
                 }
             }
-            // The Displays sheet and the zoom belong to the session they were set in: the
-            // sheet closes and the picture is at 1x when another session takes this one's place.
+            // The Displays sheet, the launcher sheet and the zoom belong to the session they
+            // were set in: the sheets close and the picture is at 1x when another session
+            // takes this one's place.
             .onChange(of: ObjectIdentifier(session)) {
                 showsDisplays = false
+                showsLauncher = false
                 zoom.reset()
+            }
+            // The launcher sheet needs the Mac's picture showing: it closes when the
+            // connection stops streaming. When the connection ends, this whole screen goes.
+            .onChange(of: model.state) { _, state in
+                if state != .streaming { showsLauncher = false }
+            }
+            // Opening asks the Mac for its apps; closing, whatever closed the sheet, empties
+            // the list and the search field for the next opening.
+            .onChange(of: showsLauncher) { _, open in
+                if open {
+                    model.launcherOpened()
+                } else {
+                    // The search field gives the keyboard up with the sheet.
+                    LauncherSheet.endSearch()
+                    launcherSearching = false
+                    model.launcherClosed()
+                }
             }
             // Another display choice is another picture: it starts at 1x.
             .onChange(of: model.displayChoice) { zoom.reset() }

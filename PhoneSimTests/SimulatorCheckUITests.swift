@@ -259,9 +259,9 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-01, -02, -03, -05, -16, -18, -35. With Laptop layout "On" and fresh settings,
     /// layout A shows: the button row, the keyboard and the small trackpad from top to bottom,
-    /// and no floating … button. The buttons not built yet (Apps and Microphone) are faint,
-    /// send nothing and open nothing; Displays is not one of them. With "Off" the deck goes and
-    /// the floating … comes back.
+    /// and no floating … button. The button not built yet (Microphone) is faint, sends nothing
+    /// and opens nothing; Displays and Apps are not such buttons (what Apps opens is the
+    /// `testLauncher…` tests'). With "Off" the deck goes and the floating … comes back.
     func testLayoutAShowsWithLaptopLayoutOnAndGoesWithOff() throws {
         connect()
         chooseLaptopLayout("On")
@@ -286,8 +286,9 @@ final class SimulatorCheckUITests: XCTestCase {
 
         // Unwired buttons and the empty desktop space: nothing reaches the Mac, nothing opens.
         XCTAssertTrue(element(DeckButton.displays.identifier).isEnabled, "the Displays button is drawn off")
+        XCTAssertTrue(element(DeckButton.apps.identifier).isEnabled, "the Apps button is drawn off while the picture shows")
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone]
+        let off: [DeckButton] = [.microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -1018,8 +1019,8 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-12, -13, -16, -35 in layout B. The ten buttons carry the same identifiers and
     /// VoiceOver labels as in A. tab goes down with a latched ⌘ and uses the latch up; esc
-    /// repeats while held; Emoji sends control-command-space; Apps and Microphone are faint,
-    /// send nothing and open nothing. Displays opens its sheet here as in layout A.
+    /// repeats while held; Emoji sends control-command-space; Microphone is faint, sends
+    /// nothing and opens nothing. Displays opens its sheet here as in layout A.
     func testLayoutBEscTabEmojiAndTheButtonsNotBuiltYet() {
         connect()
         showLayoutB()
@@ -1077,9 +1078,9 @@ final class SimulatorCheckUITests: XCTestCase {
             XCTAssertTrue(keys.isEmpty, "Emoji is off but sent \(keys)")
         }
 
-        // The buttons not built yet: nothing reaches the Mac, nothing opens.
+        // The button not built yet: nothing reaches the Mac, nothing opens.
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone]
+        let off: [DeckButton] = [.microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -1087,7 +1088,7 @@ final class SimulatorCheckUITests: XCTestCase {
             found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "the buttons not built yet sent \(inputMessages)")
+        XCTAssertTrue(inputMessages.isEmpty, "the button not built yet sent \(inputMessages)")
         XCTAssertFalse(panelTitle.exists, "a button not built yet opened the More panel")
         XCTAssertTrue(a.exists, "a button not built yet hid the keys")
         for button in off {
@@ -1256,8 +1257,8 @@ final class SimulatorCheckUITests: XCTestCase {
     /// panel, the deck has no button row and nothing beside the trackpad: the keyboard, 202 pt
     /// tall with rows of 46, above a trackpad 625 pt wide with five icons along each side, each
     /// with a 44 × 44 touch area 12 pt in from the trackpad's edge, each part where
-    /// EXPERIENCE.md puts it. An icon is a plain picture with no box. The icons not built yet
-    /// send nothing. The Keyboard icon swaps the keys for the big trackpad with its icons and
+    /// EXPERIENCE.md puts it. An icon is a plain picture with no box. The icon not built yet
+    /// (Microphone) sends nothing. The Keyboard icon swaps the keys for the big trackpad with its icons and
     /// Click and Right-click below, and turns system blue.
     ///
     /// The hinge is moved and the pictures are taken by AXe through `FoldHelper`; with no helper
@@ -1293,9 +1294,9 @@ final class SimulatorCheckUITests: XCTestCase {
         let blueBefore = try bluePixels(inPicture: before, in: middle(of: keyboardIcon.frame, side: 23), screen: screen, turn: turn)
         XCTAssertEqual(blueBefore, 0, "the Keyboard icon reads blue with the keys showing")
 
-        // The icons not built yet: faint, and a tap reaches neither the Mac nor the trackpad.
+        // The icon not built yet: faint, and a tap reaches neither the Mac nor the trackpad.
         mac.clear()
-        let off: [DeckButton] = [.apps, .microphone]
+        let off: [DeckButton] = [.microphone]
         for button in off {
             XCTAssertEqual(button.behaviour, .off)
             let found = element(button.identifier)
@@ -1303,7 +1304,7 @@ final class SimulatorCheckUITests: XCTestCase {
             found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "the icons not built yet sent \(inputMessages)")
+        XCTAssertTrue(inputMessages.isEmpty, "the icon not built yet sent \(inputMessages)")
         XCTAssertFalse(panelTitle.exists, "an icon not built yet opened the More panel")
         XCTAssertTrue(h.exists, "an icon not built yet hid the keys")
         for button in off {
@@ -1340,8 +1341,8 @@ final class SimulatorCheckUITests: XCTestCase {
 
     /// E01-REQ-08, -09, -16, -18. AXe touches the screen at exact points. A tap 2 pt inside
     /// esc's touch area is esc; 2 pt outside it is a trackpad click. A finger that starts on the
-    /// trackpad and slides across esc only moves the pointer. A tap on Apps, and a finger that
-    /// starts on Apps and slides into the trackpad, send nothing at all. A tap in the empty
+    /// trackpad and slides across esc only moves the pointer. A tap on Microphone, and a finger
+    /// that starts on Microphone and slides into the trackpad, send nothing at all. A tap in the empty
     /// desktop space is one click, and two fingers between the icons one right-click. A finger
     /// that slides off More before lifting does not open the panel.
     ///
@@ -1393,15 +1394,16 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertTrue(keys.isEmpty, "a slide that started on the trackpad pressed a key on its way: \(keys)")
         XCTAssertTrue(onlyPointerMoves, "a slide across esc sent more than pointer moves: \(inputMessages)")
 
-        // Apps is not built yet. A tap on it, and a finger that starts on it and slides 100 pt
-        // into the trackpad, send nothing: no click and no pointer move.
-        let apps = element("deck-apps").frame
+        // Microphone is not built yet. A tap on it, and a finger that starts on it and slides
+        // 100 pt into the trackpad, send nothing: no click and no pointer move.
+        let microphone = element(DeckButton.microphone.identifier).frame
         mac.clear()
-        try FoldHelper.tap(CGPoint(x: apps.midX, y: apps.midY))
-        try FoldHelper.swipe(from: CGPoint(x: apps.midX, y: apps.midY), to: CGPoint(x: apps.midX + 100, y: apps.midY))
+        try FoldHelper.tap(CGPoint(x: microphone.midX, y: microphone.midY))
+        try FoldHelper.swipe(from: CGPoint(x: microphone.midX, y: microphone.midY),
+                             to: CGPoint(x: microphone.midX + 100, y: microphone.midY))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        XCTAssertTrue(inputMessages.isEmpty, "a touch that started on Apps sent \(inputMessages)")
-        XCTAssertFalse(panelTitle.exists, "a touch on Apps opened the More panel")
+        XCTAssertTrue(inputMessages.isEmpty, "a touch that started on Microphone sent \(inputMessages)")
+        XCTAssertFalse(panelTitle.exists, "a touch on Microphone opened the More panel")
 
         // The empty desktop space, 8 pt below the trackpad's top between the two columns of
         // icons. Nothing is drawn there yet, so a tap in its middle is a trackpad tap: one click.
@@ -3052,6 +3054,1249 @@ final class SimulatorCheckUITests: XCTestCase {
         XCTAssertFalse(mac.sessionClosed, "the session ended")
     }
 
+    // MARK: - Launcher
+
+    // The stand-in Mac answers the launcher's messages only as a test sets it to
+    // (`StandInMac.launcher`): a set list of twenty apps, at once, late or not until the test
+    // says, icons when the test says, and "opened" or "could not open" for each app asked
+    // for. That the real Mac finds its apps, draws their icons, opens one and puts its window
+    // on the phone's screen is untested here. The four tests of Edit mode change My Apps,
+    // which the app keeps in its settings: each test starts with those cleared (`setUp`), and
+    // the one that restarts the app leaves the clearing out for the restart.
+
+    /// The names of the stand-in Mac's twenty apps as All Apps shows them: A to Z, upper and
+    /// lower case counting as the same, with the two apps named "Tool" side by side.
+    private static let twentyNamesAToZ = [
+        "App Store", "Books", "Broken App", "Calculator", "Calendar", "Finder", "iTerm", "Mail", "Maps", "Messages",
+        "Music", "Notes", "Photos", "Preview", "Safari", "TextEdit", "Tool", "Tool", "Weather", "Xcode",
+    ]
+    /// The identifiers that go with them: the second "Tool" ends in `-2`.
+    private static let twentyIdentifiersAToZ = [
+        "allapp-App Store", "allapp-Books", "allapp-Broken App", "allapp-Calculator", "allapp-Calendar", "allapp-Finder",
+        "allapp-iTerm", "allapp-Mail", "allapp-Maps", "allapp-Messages", "allapp-Music", "allapp-Notes", "allapp-Photos",
+        "allapp-Preview", "allapp-Safari", "allapp-TextEdit", "allapp-Tool", "allapp-Tool-2", "allapp-Weather", "allapp-Xcode",
+    ]
+    /// The starting apps of My Apps that are among the twenty, in My Apps' order: seven of the
+    /// eight, as the twenty hold no Google Chrome.
+    private static let sevenStartingNames = ["Finder", "Safari", "Mail", "Messages", "Notes", "Calendar", "Photos"]
+    /// How many app cells the sheet holds for the twenty apps: seven in My Apps, twenty in All Apps.
+    private static let cellsForTwentyApps = 27
+    /// My Apps after the edits two of the tests make: Notes removed, Books added, Photos
+    /// dragged to the first place.
+    private static let myAppsAfterTheEdits = ["Photos", "Finder", "Safari", "Mail", "Messages", "Calendar", "Books"]
+
+    /// E06-REQ-01. While the Mac has sent no picture the session is not streaming: the Apps
+    /// button reports itself not enabled, and a tap on it opens nothing and asks the Mac for
+    /// nothing. With the first picture Apps is enabled. With the Zoom pair open, a tap on Apps
+    /// raises the launcher sheet, asks the Mac once for its apps and reports Apps selected, and
+    /// the pair is gone. With the More panel open, which covers the deck, a tap at Apps' place
+    /// opens nothing.
+    ///
+    /// It needs no AXe.
+    func testLauncherAppsIsOffUntilTheFirstPictureThenOpensTheSheet() throws {
+        mac.holdsFirstPicture = true
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        tapMac()
+        let waiting = app.staticTexts["Waiting for the Mac…"]
+        XCTAssertTrue(waiting.waitForExistence(timeout: 20), "the phone is not waiting for the Mac's first picture")
+        // While the session is not streaming the controls are on screen, in its middle. Laptop
+        // layout "On" brings the deck up beside them: Apps is at the deck's left end.
+        app.segmentedControls.firstMatch.buttons["On"].tap()
+        let apps = element(DeckButton.apps.identifier), sheet = launcherSheet
+        XCTAssertTrue(apps.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertEqual(apps.label, "Apps")
+        XCTAssertFalse(apps.isEnabled, "the Apps button is not drawn off while the Mac's picture is not showing")
+        apps.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(sheet.exists, "a tap on Apps opened the launcher sheet while the Mac's picture was not showing")
+        XCTAssertTrue(mac.appListRequestTimes.isEmpty, "a tap on Apps asked the Mac for its apps while Apps was off")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on Apps while it was off sent \(inputMessages)")
+        XCTAssertFalse(apps.isSelected, "the Apps button reports on while it is off")
+        XCTAssertTrue(waiting.exists, "the phone stopped waiting for the Mac's first picture before it was sent")
+
+        // The first picture: the session is streaming and Apps is no longer off.
+        mac.sendFirstPicture()
+        XCTAssertTrue(waitForSession(10), "no session after the Mac's first picture")
+        XCTAssertTrue(waitUntil(5) { apps.isEnabled }, "the Apps button stayed off with the Mac's picture showing")
+        XCTAssertFalse(sheet.exists, "the launcher sheet opened by itself")
+        XCTAssertTrue(mac.appListRequestTimes.isEmpty, "the phone asked the Mac for its apps with no sheet open")
+
+        // With the Zoom pair open, a tap on Apps opens the sheet and the pair is gone.
+        let zoom = element("deck-zoom"), zoomIn = element(ZoomButton.zoomIn.identifier)
+        zoom.tap()
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5), "Zoom did not open its pair")
+        mac.clear()
+        apps.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "a tap on Apps did not open the launcher sheet")
+        XCTAssertTrue(waitUntil(5) { !zoomIn.exists }, "the Zoom pair stayed open when the launcher sheet opened")
+        XCTAssertFalse(zoom.isSelected, "Zoom still reports on with the launcher sheet open")
+        XCTAssertTrue(apps.isSelected, "the Apps button does not report on with its sheet open")
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 1 },
+                      "opening the launcher sheet did not ask the Mac for its apps; it got \(mac.messages)")
+        XCTAssertTrue(element("stream").exists, "the picture is gone while the launcher sheet is open")
+        XCTAssertFalse(panelTitle.exists, "the Apps button opened the More panel")
+        XCTAssertFalse(displaysTitle.exists, "the Apps button opened the Displays sheet")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "one opening asked the Mac for its apps more than once")
+        XCTAssertTrue(inputMessages.isEmpty, "opening the launcher sheet sent \(inputMessages)")
+        closeTheLauncher()
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on with its sheet closed")
+        XCTAssertTrue(element("key-h").exists, "the deck did not come back")
+
+        // The More panel covers the whole deck: a tap at Apps' place reaches the panel, and
+        // no launcher sheet opens.
+        deckMore.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 5), "More did not open the panel")
+        apps.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(sheet.exists, "a tap at Apps' place opened the launcher sheet with the More panel open")
+        XCTAssertTrue(panelTitle.exists, "a tap at Apps' place closed the More panel")
+        XCTAssertFalse(apps.isSelected, "the Apps button reports on with the More panel open")
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "a tap at Apps' place asked the Mac for its apps with the More panel open")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-02, -03, -04, -06, -15, -22, -23. The stand-in Mac sends its name and twenty
+    /// apps, out of A-to-Z order and without Google Chrome. The sheet shows `launcher-title`
+    /// reading "Apps on" and that name, `launcher-edit` enabled and not selected, `launcher-done` and
+    /// `launcher-search` with the placeholder "Search apps"; My Apps above All Apps; in My
+    /// Apps the seven starting apps the Mac has, in the starting order, with no place kept for
+    /// Google Chrome; and in All Apps all twenty, A to Z whatever the case of their first
+    /// letter, seven to a row. Each app's label is its name and its identifier `myapp-<name>`
+    /// or `allapp-<name>`; the second app named "Tool" is `allapp-Tool-2`. Opening asked the
+    /// Mac for its apps once, and none of the sheet's messages shows.
+    ///
+    /// It needs no AXe; the picture it keeps is AXe's, when the helper is running.
+    func testLauncherShowsTheHeaderAndBothSectionsInOrder() throws {
+        let twenty = StandInMac.twentyApps
+        XCTAssertEqual(twenty.count, 20)
+        XCTAssertFalse(twenty.contains { $0.name == "Google Chrome" })
+        XCTAssertNotEqual(twenty.map(\.name), Self.twentyNamesAToZ, "the stand-in Mac's list is in A-to-Z order already")
+        XCTAssertEqual(AppLauncher.cells(of: .allApps, in: twenty).map(\.identifier), Self.twentyIdentifiersAToZ)
+        mac.launcher = .init(apps: twenty, hostName: mac.name)
+        showTheDeckForTheLauncher()
+        mac.clear()
+        openTheLauncher()
+        let sheet = launcherSheet, stream = element("stream")
+        XCTAssertTrue(waitUntil(5) { !self.mac.appListRequestTimes.isEmpty },
+                      "opening the launcher sheet did not ask the Mac for its apps; it got \(mac.messages)")
+        let shown = waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        try keepScreenshot("launcher-sheet")
+
+        // E06-REQ-02: the header.
+        let title = element("launcher-title"), edit = element("launcher-edit"), done = element("launcher-done")
+        let search = element("launcher-search")
+        XCTAssertTrue(title.exists, "no launcher-title")
+        XCTAssertEqual(title.label, "Apps on \(mac.name)", "the title")
+        XCTAssertTrue(edit.exists, "no launcher-edit")
+        XCTAssertEqual(edit.label, "Edit")
+        XCTAssertTrue(edit.isEnabled, "Edit is drawn off with the list showing")
+        XCTAssertFalse(edit.isSelected, "Edit reports on outside Edit mode")
+        XCTAssertTrue(done.exists, "no launcher-done")
+        XCTAssertEqual(done.label, "Done")
+        XCTAssertTrue(done.isEnabled, "Done is drawn off")
+        XCTAssertTrue(search.exists, "no launcher-search")
+        XCTAssertEqual(search.placeholderValue, "Search apps", "the search field's placeholder")
+        XCTAssertTrue(search.isEnabled, "the search field is off with the list showing")
+        XCTAssertTrue(element(DeckButton.apps.identifier).isSelected, "the Apps button does not report on with its sheet open")
+        XCTAssertTrue(stream.exists, "the picture is gone while the launcher sheet is open")
+        XCTAssertLessThanOrEqual(stream.frame.maxY, sheet.frame.minY + 1, "the launcher sheet covers the picture")
+
+        // E06-REQ-22, -23, -15: My Apps holds the seven starting apps the Mac has, in order.
+        let mine = inReadingOrder(shown.filter { $0.identifier.hasPrefix("myapp-") })
+        XCTAssertEqual(mine.map(\.identifier), Self.sevenStartingNames.map { "myapp-\($0)" }, "My Apps")
+        XCTAssertEqual(mine.map(\.label), Self.sevenStartingNames, "the labels in My Apps")
+        XCTAssertFalse(element("myapp-Google Chrome").exists, "My Apps shows Google Chrome, which the Mac does not have")
+        XCTAssertEqual(Set(mine.map { $0.frame.minY.rounded() }).count, 1, "the seven apps of My Apps are not in one row: \(mine.map(\.frame))")
+        for (left, right) in zip(mine, mine.dropFirst()) {
+            XCTAssertEqual(right.frame.minX, left.frame.maxX, accuracy: 1, "a gap in My Apps between \(left.label) and \(right.label)")
+        }
+
+        // E06-REQ-06, -15: All Apps holds all twenty, A to Z, seven to a row.
+        let all = inReadingOrder(shown.filter { $0.identifier.hasPrefix("allapp-") })
+        XCTAssertEqual(all.map(\.identifier), Self.twentyIdentifiersAToZ, "All Apps")
+        XCTAssertEqual(all.map(\.label), Self.twentyNamesAToZ, "the labels in All Apps")
+        XCTAssertEqual(Set(all.prefix(7).map { $0.frame.minY.rounded() }).count, 1, "the first seven of All Apps are not in one row")
+        if all.count == 20 {
+            XCTAssertGreaterThan(all[7].frame.minY, all[6].frame.minY + 1, "the eighth app of All Apps is not in a second row")
+            XCTAssertEqual(all[7].frame.minX, all[0].frame.minX, accuracy: 1, "the second row of All Apps does not start under the first")
+        }
+
+        // E06-REQ-03: My Apps above All Apps, each with its title.
+        let myTitle = element("launcher-my-apps"), allTitle = element("launcher-all-apps")
+        XCTAssertTrue(myTitle.exists, "no launcher-my-apps")
+        XCTAssertTrue(allTitle.exists, "no launcher-all-apps")
+        XCTAssertEqual(myTitle.label, "My Apps")
+        XCTAssertEqual(allTitle.label, "All Apps")
+        let myTop = myTitle.frame.minY, allTop = allTitle.frame.minY
+        XCTAssertLessThan(myTop, allTop, "My Apps is not above All Apps")
+        XCTAssertTrue(mine.allSatisfy { $0.frame.minY >= myTop && $0.frame.maxY <= allTop + 1 },
+                      "My Apps' apps are not between its title and All Apps' title")
+        XCTAssertTrue(all.allSatisfy { $0.frame.minY >= allTop }, "All Apps' apps are not below its title")
+
+        // None of the sheet's messages shows, and nothing but the one request went to the Mac.
+        for message in ["launcher-loading", "launcher-no-answer", "launcher-retry", "launcher-mac-empty", "launcher-no-match",
+                        "launcher-my-apps-empty", "launcher-search-clear", "launcher-couldnt-open"] {
+            XCTAssertFalse(element(message).exists, "\(message) shows with the list in the sheet")
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "one opening asked the Mac for its apps more than once")
+        XCTAssertTrue(appOpenRequests.isEmpty, "the phone asked the Mac to open an app nobody tapped: \(appOpenRequests)")
+        XCTAssertTrue(inputMessages.isEmpty, "opening the launcher sheet sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-03, -11. Upright on the open iPhone Duo with Laptop layout "On", the sheet is
+    /// exactly over the deck, 637 pt wide from the fold line down, with each part where
+    /// EXPERIENCE.md, "Layout and Sizes", puts it, within 1 pt: Edit 64 × 36 at 16, 16; Done
+    /// 72 × 36, 16 from the right; the search field 605 × 36 at 16, 64; the list from 112; an
+    /// app's cell 86.4 × 96, seven to a row. Done closes the sheet, a swipe down from the
+    /// grabber closes it, and a tap by AXe on the Mac picture closes it and sends the Mac
+    /// nothing.
+    ///
+    /// The simulator keeps 34 pt free at the bottom for the home bar where the design assumes
+    /// 16, so the deck and the sheet are shorter by the difference, as `checkLayoutAFrames`
+    /// allows. An icon's 52 × 52 is not read here: an icon is no element of its own.
+    ///
+    /// AXe unfolds the phone, taps the picture at an exact point and takes the picture; with
+    /// no helper running this test fails. That AXe's points are the test's is shown first, by
+    /// a tap on key h.
+    func testLauncherHasTheDesignSizesAndClosesThreeWays() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        try showTheDeckUprightForTheStrip()
+        try requireAXePointsMatchTheTests()
+        let apps = element(DeckButton.apps.identifier), stream = element("stream")
+        let sheet = launcherSheet
+        let deck = deckOnScreen()
+
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        // Let the sheet's 0.25 s rise finish before it is measured.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let shown = waitForApps(Self.cellsForTwentyApps, "once the sheet has risen")
+        try keepScreenshot("launcher-sheet-sizes")
+
+        // The sheet: over the deck, the picture in view above it.
+        let window = app.windows.firstMatch.frame
+        assertFrame(window, CGRect(x: 0, y: 0, width: 669, height: 951), "the screen")
+        let frame = sheet.frame
+        let kept = window.height - frame.maxY
+        print("SIMCHECK the phone keeps \(kept) pt free under the launcher sheet; the design assumes 16")
+        XCTAssertGreaterThanOrEqual(kept, 15, "the launcher sheet comes closer than 16 pt to the bottom")
+        XCTAssertLessThanOrEqual(kept, 35, "more room under the launcher sheet than a home bar needs")
+        let shorter = max(0, kept - 16)
+        assertFrame(frame, CGRect(x: 16, y: 475.5, width: 637, height: 459.5 - shorter), "the launcher sheet on the iPhone Duo")
+        assertFrame(frame, CGRect(origin: deck.origin, size: deck.size), "the launcher sheet, which should be exactly over the deck")
+        XCTAssertLessThanOrEqual(stream.frame.maxY, frame.minY + 1, "the launcher sheet covers the picture")
+        func inSheet(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: frame.minX, dy: frame.minY) }
+
+        // The header and the search field.
+        assertFrame(element("launcher-edit").frame, inSheet(CGRect(x: 16, y: 16, width: 64, height: 36)), "Edit")
+        assertFrame(element("launcher-done").frame, inSheet(CGRect(x: 637 - 16 - 72, y: 16, width: 72, height: 36)), "Done")
+        assertFrame(element("launcher-search").frame, inSheet(CGRect(x: 16, y: 64, width: 605, height: 36)), "the search field")
+        let title = element("launcher-title").frame
+        XCTAssertEqual(title.midX, frame.midX, accuracy: 1, "the title is not in the middle of the sheet")
+        XCTAssertLessThanOrEqual(title.width, 438, "the title is wider than 437 pt")
+        XCTAssertGreaterThanOrEqual(title.minY, frame.minY + 15, "the title is not on Edit's line")
+        XCTAssertLessThanOrEqual(title.maxY, frame.minY + 53, "the title is not on Edit's line")
+
+        // The list from 112 down: My Apps' title, 28 pt, then its apps, seven cells of
+        // 86.4 × 96 in a row from 16 pt in; 8 pt; All Apps' title, 28 pt, then its apps.
+        XCTAssertGreaterThanOrEqual(element("launcher-my-apps").frame.minY, frame.minY + 111, "My Apps' title starts above the list's top, 112")
+        let mine = inReadingOrder(shown.filter { $0.identifier.hasPrefix("myapp-") })
+        let all = inReadingOrder(shown.filter { $0.identifier.hasPrefix("allapp-") })
+        XCTAssertEqual(mine.count, 7, "My Apps")
+        XCTAssertEqual(all.count, 20, "All Apps")
+        let myGridTop: CGFloat = 112 + 28
+        let allGridTop = myGridTop + 96 + 8 + 28
+        for (index, cell) in mine.enumerated() {
+            let place = CGRect(x: 16 + CGFloat(index) * 605 / 7, y: myGridTop, width: 605 / 7, height: 96)
+            assertFrame(cell.frame, inSheet(place), "\(cell.identifier), cell \(index + 1) of My Apps")
+        }
+        XCTAssertEqual(605.0 / 7, 86.4, accuracy: 0.05, "a cell's width")
+        for (index, cell) in all.prefix(7).enumerated() {
+            let place = CGRect(x: 16 + CGFloat(index) * 605 / 7, y: allGridTop, width: 605 / 7, height: 96)
+            assertFrame(cell.frame, inSheet(place), "\(cell.identifier), cell \(index + 1) of All Apps")
+        }
+        if all.count > 7 {
+            // The eighth starts the second row. Its row runs below the sheet's bottom edge,
+            // so only where it starts is read.
+            XCTAssertEqual(all[7].frame.minX, frame.minX + 16, accuracy: 1, "the eighth app of All Apps does not start the second row")
+            XCTAssertEqual(all[7].frame.minY, frame.minY + allGridTop + 96, accuracy: 1, "the second row of All Apps is not 96 pt below the first")
+        }
+
+        // E06-REQ-11: Done closes the sheet.
+        closeTheLauncher()
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on after Done")
+        XCTAssertTrue(element("key-h").exists, "the deck did not come back after Done")
+
+        // A swipe down that starts on the grabber closes it.
+        openTheLauncher()
+        let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
+        grabber.press(forDuration: 0.05, thenDragTo: grabber.withOffset(CGVector(dx: 0, dy: 200)))
+        XCTAssertTrue(waitUntilGone(sheet, 5), "a swipe down from the grabber did not close the launcher sheet")
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on after the swipe down")
+
+        // A tap by AXe on the Mac picture, at its middle, closes it, and the Mac gets no
+        // click. AXe taps a place on the screen, whatever is there: a tap that went to the
+        // picture under the sheet's tap catcher would reach the Mac as a click.
+        openTheLauncher()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        mac.clear()
+        let picture = stream.frame
+        XCTAssertLessThan(picture.midY, sheet.frame.minY, "the middle of the picture is under the launcher sheet")
+        try FoldHelper.tap(CGPoint(x: picture.midX, y: picture.midY))
+        XCTAssertTrue(waitUntilGone(sheet, 5), "a tap on the picture did not close the launcher sheet")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(inputMessages.isEmpty, "the tap that closed the launcher sheet reached the Mac: \(inputMessages)")
+        XCTAssertTrue(appOpenRequests.isEmpty, "closing the launcher sheet asked the Mac to open an app: \(appOpenRequests)")
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on after the tap on the picture")
+        XCTAssertTrue(element("key-h").exists, "the deck did not come back after the tap on the picture")
+        XCTAssertEqual(mac.appListRequestTimes.count, 3, "not one request for the Mac's apps for each of the three openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-02, -13. With a key that carries no name and a list that carries none, the
+    /// phone knows no name for the Mac: the title reads "Apps on Mac". That list is empty, so
+    /// the sheet shows `launcher-mac-empty` and no Try Again, also once the 5 s of the
+    /// no-answer rule are over: an empty list is an answer. When the Mac then sends a list
+    /// with a name, the title reads "Apps on" and that name, and an empty list that carries
+    /// the name puts it in its line.
+    ///
+    /// The app takes the stand-in Mac's key when it launches, so this test stops the stand-in
+    /// that `setUp` started and launches the app again with one whose key has an empty name.
+    /// It needs no AXe; the picture it keeps is AXe's, when the helper is running.
+    func testLauncherSaysAppsOnMacWithNoNameAndSaysWhenTheMacHasNoApps() throws {
+        app.terminate()
+        mac.stop()
+        mac = StandInMac(keyHasName: false)
+        XCTAssertEqual(mac.key.hostName, "")
+        try mac.start()
+        mac.launcher = .init(apps: [], hostName: nil)
+        app.launchEnvironment = mac.launchEnvironment.merging(["SIDECAR_TEST_RESET": "1"]) { $1 }
+        app.launch()
+        showTheDeckForTheLauncher()
+        let title = element("launcher-title"), empty = element("launcher-mac-empty")
+        let retry = element("launcher-retry"), noAnswer = element("launcher-no-answer")
+
+        // No name anywhere, and no apps.
+        openTheLauncher()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), "no line for a Mac that sent an empty list")
+        XCTAssertEqual(title.label, "Apps on Mac", "the title with no name known for the Mac")
+        XCTAssertEqual(empty.label, "The Mac has no apps in its Applications folders.")
+        XCTAssertFalse(retry.exists, "Try Again shows for an empty list")
+        XCTAssertFalse(noAnswer.exists, "the no-answer line shows for a Mac that answered")
+        XCTAssertFalse(element("launcher-loading").exists, "Loading apps… shows for a Mac that answered")
+        XCTAssertFalse(element("launcher-my-apps").exists, "My Apps shows for an empty list")
+        XCTAssertFalse(element("launcher-all-apps").exists, "All Apps shows for an empty list")
+        XCTAssertEqual(appsInTheLauncher()?.count, 0, "apps show for an empty list")
+        XCTAssertFalse(element("launcher-search").isEnabled, "the search field is not off with no list to search")
+        XCTAssertFalse(element("launcher-edit").isEnabled, "Edit is not drawn off")
+        XCTAssertTrue(element("launcher-done").isEnabled, "Done is drawn off")
+        try keepScreenshot("launcher-mac-empty")
+        // An empty list is an answer: the 5 s pass and nothing changes.
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "one opening asked the Mac for its apps \(mac.appListRequestTimes.count) times")
+        if let asked = mac.appListRequestTimes.first { wait(until: asked.addingTimeInterval(6.5)) }
+        XCTAssertTrue(empty.exists, "the empty-list line went by itself")
+        XCTAssertFalse(noAnswer.exists, "the no-answer line took the empty-list line's place")
+        XCTAssertFalse(retry.exists, "Try Again shows for an empty list after 5 s")
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "the phone asked again by itself")
+        closeTheLauncher()
+
+        // A list with a name: the title takes it.
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: "Studio Mac")
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps and its name")
+        XCTAssertTrue(waitUntil(5) { title.label == "Apps on Studio Mac" }, "the title reads \"\(title.label)\" after a list named Studio Mac")
+        XCTAssertFalse(empty.exists, "the empty-list line shows with twenty apps")
+        closeTheLauncher()
+
+        // An empty list that carries the name: the line names the Mac.
+        mac.launcher = .init(apps: [], hostName: "Studio Mac")
+        openTheLauncher()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5), "no line for a Mac that sent an empty list the second time")
+        XCTAssertEqual(empty.label, "Studio Mac has no apps in its Applications folders.")
+        XCTAssertEqual(title.label, "Apps on Studio Mac")
+        XCTAssertFalse(retry.exists, "Try Again shows for an empty list")
+        XCTAssertEqual(mac.appListRequestTimes.count, 3, "not one request for the Mac's apps for each of the three openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-04. With a Mac that answers at once, `launcher-loading` is not seen in the first
+    /// second after the sheet opens, and the list is there. With a Mac that has not answered,
+    /// `launcher-loading` reads "Loading apps…", the search field and Edit are off and no app
+    /// shows; when the answer comes, 2 s after the request, the list takes its place.
+    ///
+    /// The late answer is sent by the test, 2 s after the stand-in Mac got the request, or as
+    /// soon as the test has seen "Loading apps…" if that took longer: a stand-in that answered
+    /// by itself after 2 s would leave the test 1.7 s to catch the line in.
+    ///
+    /// It needs no AXe.
+    func testLauncherShowsLoadingOnlyWhileTheMacHasNotAnswered() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        showTheDeckForTheLauncher()
+        let loading = element("launcher-loading"), calculator = element("allapp-Calculator")
+        let search = element("launcher-search")
+
+        // At once: no "Loading apps…" in the first second.
+        openTheLauncher()
+        let firstSecond = Date().addingTimeInterval(1)
+        repeat {
+            XCTAssertFalse(loading.exists, "Loading apps… shows with a Mac that answers at once")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < firstSecond
+        XCTAssertTrue(calculator.exists, "no list from a Mac that answers at once")
+        XCTAssertTrue(search.isEnabled, "the search field is off with the list showing")
+        closeTheLauncher()
+
+        // Not yet: "Loading apps…", and then the list.
+        mac.launcher?.delay = nil
+        openTheLauncher()
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 2 },
+                      "opening the launcher sheet again did not ask the Mac for its apps")
+        let asked = mac.appListRequestTimes[1]
+        XCTAssertTrue(waitUntil(3) { loading.exists },
+                      "no Loading apps… \(Date().timeIntervalSince(asked)) s after the request, with no answer from the Mac")
+        XCTAssertEqual(loading.label, "Loading apps…")
+        XCTAssertFalse(calculator.exists, "apps show before the Mac sent any")
+        XCTAssertFalse(search.isEnabled, "the search field is not off while the Mac has not answered")
+        XCTAssertFalse(element("launcher-edit").isEnabled, "Edit is not off while the Mac has not answered")
+        XCTAssertFalse(element("launcher-no-answer").exists, "the no-answer line shows before 5 s are over")
+        wait(until: asked.addingTimeInterval(2))
+        print("SIMCHECK the stand-in Mac answers \(Date().timeIntervalSince(asked)) s after the request")
+        mac.sendAppList()
+        XCTAssertTrue(waitUntil(5) { calculator.exists }, "the list did not take the place of Loading apps…")
+        XCTAssertFalse(loading.exists, "Loading apps… stayed with the list showing")
+        XCTAssertTrue(search.isEnabled, "the search field stayed off with the list showing")
+        waitForApps(Self.cellsForTwentyApps, "after the late answer")
+        XCTAssertEqual(mac.appListRequestTimes.count, 2, "not one request for the Mac's apps for each of the two openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-05, -08, -15, -24. The names come before the icons: with no icon sent, every
+    /// one of the twenty `allapp-` cells is there, each showing its grey square, and a tap on
+    /// Calculator sends the Mac one open request naming Calculator and closes the sheet. Opened
+    /// again, the Mac sends its icons 2 s after the names, and every cell then shows its icon.
+    /// Opened a third time, the icons are there at once, with none sent again: they are kept
+    /// for the session.
+    ///
+    /// Whether a cell shows its icon or the grey square the app says itself: simulator builds
+    /// write it into the cell's accessibility value (`AppLauncher.iconReading`). How an icon
+    /// looks is in the picture this test keeps, which is AXe's, when the helper is running.
+    /// It needs no AXe.
+    func testLauncherListsEveryAppBeforeItsIconAndATapAsksTheMacToOpenIt() throws {
+        let twenty = StandInMac.twentyApps
+        mac.launcher = .init(apps: twenty, hostName: mac.name, opens: true)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet
+        let grey = AppLauncher.iconReading(hasIcon: false), icon = AppLauncher.iconReading(hasIcon: true)
+
+        // Names only: every app is there, with its grey square.
+        mac.clear()
+        openTheLauncher()
+        var shown = waitForApps(Self.cellsForTwentyApps, "before any icon was sent")
+        XCTAssertEqual(mac.iconsSent, 0)
+        XCTAssertEqual(Set(shown.map(\.identifier).filter { $0.hasPrefix("allapp-") }), Set(Self.twentyIdentifiersAToZ),
+                       "not every app of the Mac is in All Apps before its icon arrived")
+        XCTAssertTrue(shown.allSatisfy { $0.reading == grey },
+                      "apps show something else than the grey square before any icon was sent: \(shown.filter { $0.reading != grey })")
+
+        // A tap on an app whose icon has not arrived: one open request, and the sheet closes.
+        tapApp("allapp-Calculator")
+        XCTAssertTrue(waitUntilGone(sheet, 5), "a tap on an app did not close the launcher sheet")
+        XCTAssertTrue(waitUntil(5) { !self.appOpenRequests.isEmpty }, "a tap on Calculator sent the Mac no open request; it got \(mac.messages)")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(appOpenRequests, ["/System/Applications/Calculator.app"], "the tap on Calculator")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on Calculator also sent \(inputMessages)")
+        XCTAssertFalse(element(DeckButton.apps.identifier).isSelected, "the Apps button still reports on")
+        XCTAssertFalse(element("launcher-couldnt-open").exists, "a note shows though the Mac answered that the app opened")
+
+        // Opened again: the names, and 2 s after them the icons.
+        openTheLauncher()
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 2 }, "opening the launcher sheet again did not ask the Mac for its apps")
+        shown = waitForApps(Self.cellsForTwentyApps, "opened again, before any icon was sent")
+        XCTAssertTrue(shown.allSatisfy { $0.reading == grey }, "apps show an icon the Mac never sent: \(shown.filter { $0.reading != grey })")
+        wait(until: mac.appListRequestTimes[1].addingTimeInterval(2))
+        mac.sendIcons()
+        let arrived = waitUntil(10) {
+            shown = self.appsInTheLauncher() ?? []
+            return shown.count == Self.cellsForTwentyApps && shown.allSatisfy { $0.reading == icon }
+        }
+        XCTAssertTrue(arrived, "these apps do not show the icon the Mac sent: \(shown.filter { $0.reading != icon }.map(\.identifier))")
+        XCTAssertEqual(mac.iconsSent, twenty.count)
+        try keepScreenshot("launcher-icons")
+        closeTheLauncher()
+
+        // Opened a third time: the icons of this session are there with the names.
+        openTheLauncher()
+        shown = waitForApps(Self.cellsForTwentyApps, "opened a third time")
+        XCTAssertTrue(shown.allSatisfy { $0.reading == icon },
+                      "these apps lost the icon the Mac sent earlier this session: \(shown.filter { $0.reading != icon }.map(\.identifier))")
+        XCTAssertEqual(mac.iconsSent, twenty.count, "the stand-in Mac sent icons a second time")
+        XCTAssertEqual(appOpenRequests, ["/System/Applications/Calculator.app"], "opening the sheet asked the Mac to open an app")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-07. A tap on the search field gives it the keyboard and raises the sheet's top
+    /// to 60 pt from the top of the screen. "calc" leaves only Calculator: All Apps shows it
+    /// alone and My Apps, which has no match, is gone with its title. The clear button brings
+    /// every app back and the sheet stays raised. "zzz" matches nothing: no app and no section
+    /// shows, and `launcher-no-match` reads "No apps match “zzz”." The clear button brings
+    /// every app back again. Closed and opened again, the sheet is back at the deck's size
+    /// with the field empty.
+    ///
+    /// The sheet's height follows the field having the keyboard, which the app knows from
+    /// the field itself: whether the simulator draws its own keyboard makes no difference.
+    /// It needs no AXe; the pictures it keeps are AXe's, when the helper is running.
+    func testLauncherSearchNarrowsBothSectionsWithTheSheetRaised() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet, search = element("launcher-search"), clear = element("launcher-search-clear")
+        let noMatch = element("launcher-no-match")
+        let myTitle = element("launcher-my-apps"), allTitle = element("launcher-all-apps")
+        mac.clear()
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "before searching")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let restTop = sheet.frame.minY
+        XCTAssertGreaterThan(restTop, 61, "the sheet is at the top of the screen before the search field was tapped")
+        XCTAssertFalse(clear.exists, "the clear button shows with the field empty")
+
+        // The field takes the keyboard: the sheet's top goes to 60 pt.
+        search.tap()
+        XCTAssertTrue(waitUntil(5) { abs(sheet.frame.minY - 60) <= 1 },
+                      "with the search field in use the sheet's top is \(sheet.frame.minY) pt from the top of the screen, not 60")
+
+        // "calc": Calculator alone, and My Apps hides.
+        search.typeText("calc")
+        let shown = waitForApps(1, "searching for calc")
+        XCTAssertEqual(shown.map(\.identifier), ["allapp-Calculator"], "searching for calc")
+        XCTAssertEqual(shown.map(\.label), ["Calculator"])
+        XCTAssertFalse(myTitle.exists, "My Apps keeps its title with no app that matches calc")
+        XCTAssertTrue(allTitle.exists, "All Apps lost its title with one app that matches calc")
+        XCTAssertFalse(noMatch.exists, "the no-match line shows with one app that matches")
+        XCTAssertTrue(clear.exists, "no clear button with text in the field")
+        XCTAssertEqual(sheet.frame.minY, 60, accuracy: 1, "the sheet's top while searching")
+        try keepScreenshot("launcher-search-calc")
+
+        // The clear button: every app is back, and the sheet stays raised.
+        clear.tap()
+        waitForApps(Self.cellsForTwentyApps, "after the clear button")
+        XCTAssertTrue(myTitle.exists, "My Apps did not come back after the clear button")
+        XCTAssertFalse(clear.exists, "the clear button stayed with the field empty")
+        XCTAssertEqual(sheet.frame.minY, 60, accuracy: 1, "the sheet's top after the clear button, with the keyboard still the field's")
+
+        // "zzz": nothing matches.
+        search.typeText("zzz")
+        XCTAssertTrue(noMatch.waitForExistence(timeout: 5), "no line saying that no app matches zzz")
+        XCTAssertEqual(noMatch.label, "No apps match \u{201C}zzz\u{201D}.")
+        waitForApps(0, "searching for zzz")
+        XCTAssertFalse(myTitle.exists, "My Apps keeps its title with no app that matches zzz")
+        XCTAssertFalse(allTitle.exists, "All Apps keeps its title with no app that matches zzz")
+        try keepScreenshot("launcher-search-no-match")
+
+        clear.tap()
+        waitForApps(Self.cellsForTwentyApps, "after the clear button the second time")
+        XCTAssertFalse(noMatch.exists, "the no-match line stayed with every app back")
+        XCTAssertTrue(appOpenRequests.isEmpty, "searching asked the Mac to open an app: \(appOpenRequests)")
+        XCTAssertTrue(inputMessages.isEmpty, "typing in the search field reached the Mac: \(inputMessages)")
+
+        // Closed while searching and opened again: the deck's size, and an empty field.
+        closeTheLauncher()
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "opened again after searching")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(sheet.frame.minY, restTop, accuracy: 1, "the sheet did not open at the deck's size after a search")
+        XCTAssertFalse(clear.exists, "the search field kept its text over a closing")
+        XCTAssertEqual(mac.appListRequestTimes.count, 2, "not one request for the Mac's apps for each of the two openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-13. The stand-in Mac gets the request and sends nothing, as a Mac from before
+    /// the launcher does. Up to 4.5 s after the request `launcher-no-answer` is not there; by
+    /// 6.5 s it is, reading the Mac's name (from its key) and "sent no apps.", with the hint
+    /// under it and `launcher-retry`. The phone does not ask again by itself. Try Again sends
+    /// a second request, which the stand-in answers, and the list takes the message's place.
+    /// Opened again with a stand-in that answers 7 s after the request, the message shows and
+    /// the late list then takes its place, with no further request.
+    ///
+    /// Times are counted from the moment the stand-in Mac got the request. It needs no AXe;
+    /// the picture it keeps is AXe's, when the helper is running.
+    func testLauncherSaysTheMacSentNoAppsAfterFiveSecondsAndTryAgainAsksAgain() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name, delay: nil)
+        showTheDeckForTheLauncher()
+        let noAnswer = element("launcher-no-answer"), retry = element("launcher-retry")
+
+        // Silence: nothing at 4.5 s, the message by 6.5 s.
+        openTheLauncher()
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 1 }, "opening the launcher sheet did not ask the Mac for its apps")
+        let asked = mac.appListRequestTimes[0]
+        // A look counts only if it was over before the 5 s were: a slow one that began
+        // before them may have seen the screen after them.
+        var looks = 0
+        while Date() < asked.addingTimeInterval(4.5) {
+            let there = noAnswer.exists
+            let seconds = Date().timeIntervalSince(asked)
+            if seconds < 4.9 {
+                XCTAssertFalse(there, "the no-answer line shows \(seconds) s after the request, before the 5 s are over")
+                looks += 1
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertGreaterThan(looks, 0, "the test never looked at the sheet before the 5 s were over, so it cannot tell when the line came")
+        XCTAssertTrue(waitUntil(max(0.1, asked.addingTimeInterval(6.5).timeIntervalSinceNow)) { noAnswer.exists },
+                      "no line saying the Mac sent no apps 6.5 s after the request")
+        XCTAssertEqual(noAnswer.label, "\(mac.name) sent no apps.")
+        XCTAssertTrue(app.staticTexts["Its Sidecar Mini may need an update."].exists, "no hint under the no-answer line")
+        XCTAssertTrue(retry.exists, "no Try Again with the no-answer line")
+        XCTAssertEqual(retry.label, "Try Again")
+        XCTAssertFalse(element("launcher-loading").exists, "Loading apps… stayed with the no-answer line")
+        XCTAssertFalse(element("launcher-mac-empty").exists, "the empty-list line shows for a Mac that did not answer")
+        XCTAssertEqual(appsInTheLauncher()?.count, 0, "apps show though the Mac sent none")
+        XCTAssertFalse(element("launcher-search").isEnabled, "the search field is not off with no list to search")
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "the phone asked again by itself")
+        try keepScreenshot("launcher-no-answer")
+
+        // Try Again: a second request, and its answer fills the list.
+        mac.launcher?.delay = 0
+        retry.tap()
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 2 }, "Try Again did not ask the Mac again")
+        waitForApps(Self.cellsForTwentyApps, "after Try Again")
+        XCTAssertFalse(noAnswer.exists, "the no-answer line stayed with the list showing")
+        XCTAssertFalse(retry.exists, "Try Again stayed with the list showing")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(mac.appListRequestTimes.count, 2, "Try Again asked the Mac more than once")
+        closeTheLauncher()
+
+        // An answer 7 s after the request: the message, then the list in its place.
+        mac.launcher?.delay = 7
+        openTheLauncher()
+        XCTAssertTrue(waitUntil(5) { self.mac.appListRequestTimes.count == 3 }, "opening the launcher sheet again did not ask the Mac for its apps")
+        let late = mac.appListRequestTimes[2]
+        XCTAssertTrue(waitUntil(max(0.1, late.addingTimeInterval(6.5).timeIntervalSinceNow)) { noAnswer.exists },
+                      "no line saying the Mac sent no apps 6.5 s after the request, with the answer still 0.5 s away")
+        let calculator = element("allapp-Calculator")
+        XCTAssertTrue(waitUntil(max(0.1, late.addingTimeInterval(11).timeIntervalSinceNow)) { calculator.exists },
+                      "the list that came 7 s after the request did not show")
+        XCTAssertFalse(noAnswer.exists, "the no-answer line stayed when the late list arrived")
+        XCTAssertFalse(retry.exists, "Try Again stayed when the late list arrived")
+        waitForApps(Self.cellsForTwentyApps, "after the late list")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(mac.appListRequestTimes.count, 3, "the late list came with a request nobody made")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-14. The sheet closes when the deck goes away and when the connection ends:
+    /// when AXe opens the bent phone flat with Laptop layout on "Auto"; when Laptop layout is
+    /// set to "Off"; and when the stand-in Mac drops the connection, which returns the phone
+    /// to its list of Macs.
+    ///
+    /// With the sheet open no finger reaches the Laptop layout setting: the sheet covers the
+    /// deck's More button and the picture above it only closes the sheet. So for "Off" the
+    /// controls are opened first and stay open, in the middle of the screen, while Apps at
+    /// the deck's left end opens the sheet beside them.
+    ///
+    /// The hinge is moved by AXe through `FoldHelper`; with no helper running this test fails.
+    func testLauncherClosesWhenTheDeckGoesAndWhenTheConnectionEnds() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        try FoldHelper.ask("ping")
+        // Later tests start with the phone open flat, whatever happens here.
+        addTeardownBlock { _ = try? FoldHelper.setHinge("open") }
+        try unfoldWithTheFoldAcross()
+        connect()
+        let apps = element(DeckButton.apps.identifier), sheet = launcherSheet
+        let layout = app.segmentedControls.firstMatch
+
+        // Laptop layout "Auto", bent like a laptop, then opened flat.
+        try FoldHelper.setHinge(90)
+        try requireAppAngle(90)
+        XCTAssertTrue(apps.waitForExistence(timeout: 10), "no deck at 90 degrees")
+        // Let the deck's 0.25 s slide finish.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "at 90 degrees")
+        try FoldHelper.setHinge(180)
+        try requireAppAngle(180)
+        XCTAssertTrue(waitUntil(10) { !sheet.exists }, "the launcher sheet stayed after the phone was opened flat")
+        XCTAssertTrue(showControls.waitForExistence(timeout: 5), "no floating … button after opening flat")
+        XCTAssertFalse(apps.exists, "the deck stayed after opening flat")
+
+        // Laptop layout "On" brings the deck back with the sheet still closed; then "Off".
+        openControls()
+        layout.buttons["On"].tap()
+        XCTAssertTrue(apps.waitForExistence(timeout: 5), "no deck with Laptop layout on")
+        XCTAssertFalse(sheet.exists, "the launcher sheet came back with the deck")
+        XCTAssertFalse(apps.isSelected, "the Apps button reports on with its sheet closed")
+        apps.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the Apps button did not open the launcher sheet beside the controls")
+        layout.buttons["Off"].tap()
+        XCTAssertTrue(waitUntil(5) { !sheet.exists }, "the launcher sheet stayed with Laptop layout off")
+        XCTAssertFalse(apps.exists, "the deck stayed with Laptop layout off")
+
+        // The connection ends: the stand-in Mac goes, with the sheet open.
+        layout.buttons["On"].tap()
+        app.buttons["Hide"].tap()
+        XCTAssertTrue(apps.waitForExistence(timeout: 5), "no deck with Laptop layout on again")
+        XCTAssertFalse(sheet.exists, "the launcher sheet came back with the deck the second time")
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "before the Mac went")
+        XCTAssertFalse(mac.sessionClosed, "the session ended before the stand-in Mac dropped it")
+        mac.dropConnection()
+        XCTAssertTrue(macList.waitForExistence(timeout: 10), "the phone did not return to its list of Macs when the Mac went")
+        XCTAssertFalse(sheet.exists, "the launcher sheet stayed after the connection ended")
+        XCTAssertFalse(element("launcher-couldnt-open").exists, "a note shows after the connection ended")
+        XCTAssertEqual(mac.appListRequestTimes.count, 3, "not one request for the Mac's apps for each of the three openings")
+        XCTAssertTrue(appOpenRequests.isEmpty, "the sheet closing asked the Mac to open an app: \(appOpenRequests)")
+    }
+
+    /// E06-REQ-25. The stand-in Mac answers "could not open" for Broken App: the sheet has
+    /// closed, and `launcher-couldnt-open` reads "Couldn't open Broken App" in a capsule over
+    /// the bottom of the Mac picture. It is there 3 s after the answer and gone by 5.5 s. Asked
+    /// again, a tap on the note hides it at once, and the Mac gets no click from that tap.
+    /// With a stand-in that answers "opened", no note shows in the 5 s after the answer.
+    ///
+    /// Times are counted from the moment the stand-in Mac sent its answer. It needs no AXe.
+    func testLauncherSaysCouldntOpenForFourSecondsAndNothingWhenTheAppOpened() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name, opens: false)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet, note = element("launcher-couldnt-open")
+        let broken = "/Applications/Broken App.app", calculator = "/System/Applications/Calculator.app"
+
+        // "Could not open": the note, for 4 s.
+        mac.clear()
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "before the first tap")
+        tapApp("allapp-Broken App")
+        XCTAssertTrue(waitUntil(5) { self.mac.openResultTimes.count == 1 }, "the Mac was not asked to open Broken App; it got \(mac.messages)")
+        let answered = mac.openResultTimes[0]
+        XCTAssertTrue(note.waitForExistence(timeout: 2), "no note after the Mac answered that it could not open the app")
+        XCTAssertEqual(note.label, "Couldn't open Broken App")
+        let place = note.frame
+        wait(until: answered.addingTimeInterval(3))
+        XCTAssertTrue(note.exists, "the note went before it had shown for 3 s (looked \(Date().timeIntervalSince(answered)) s after the answer)")
+        wait(until: answered.addingTimeInterval(5.5))
+        XCTAssertFalse(note.exists, "the note is still there 5.5 s after the Mac's answer")
+        // Where it was: a 40-pt capsule, 48 with the 4 pt of touch area around it, in the
+        // middle of the screen's width, its bottom 12 pt above the fold line, where the
+        // picture's room ends.
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(place.height, 48, accuracy: 1, "the note's height with its touch area")
+        XCTAssertEqual(place.midX, window.midX, accuracy: 1, "the note is not in the middle of the screen's width")
+        XCTAssertEqual(window.midY - place.maxY, 8, accuracy: 1, "the note's capsule does not end 12 pt above the fold line")
+        XCTAssertFalse(sheet.exists, "the launcher sheet stayed open after the tap on an app")
+        XCTAssertTrue(element("key-h").exists, "the deck changed when the Mac could not open the app")
+        XCTAssertEqual(appOpenRequests, [broken], "the tap on Broken App")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on Broken App also sent \(inputMessages)")
+
+        // Asked again: a tap on the note hides it at once. To tell the tap from the 4 s
+        // running out, the tap has to land within 3 s of the Mac's answer; a go in which the
+        // simulator was slower than that proves nothing and is made again, up to three times.
+        var answers = 1
+        var hiddenByTheTap = false
+        while !hiddenByTheTap, answers < 4 {
+            openTheLauncher()
+            waitForApps(Self.cellsForTwentyApps, "before a tap on the note")
+            mac.clear()
+            tapApp("allapp-Broken App")
+            answers += 1
+            XCTAssertTrue(waitUntil(5) { self.mac.openResultTimes.count == answers }, "the Mac was not asked to open Broken App again; it got \(mac.messages)")
+            let again = mac.openResultTimes[answers - 1]
+            XCTAssertTrue(note.waitForExistence(timeout: 2), "no note after the Mac answered again that it could not open the app")
+            let middle = note.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.midX, dy: middle.midY)).tap()
+            let tapped = Date().timeIntervalSince(again)
+            if tapped < 3 {
+                let gone = waitUntil(max(0.1, 3.4 - tapped)) { !note.exists }
+                XCTAssertTrue(gone, "a tap on the note \(tapped) s after the Mac's answer did not hide it: it was still there \(Date().timeIntervalSince(again)) s after the answer")
+                hiddenByTheTap = true
+            } else {
+                print("SIMCHECK the tap on the note landed \(tapped) s after the Mac's answer, too late to tell it from the 4 s: again")
+                wait(until: again.addingTimeInterval(5.5))
+            }
+        }
+        XCTAssertTrue(hiddenByTheTap, "in three goes no tap on the note landed within 3 s of the Mac's answer, so the test cannot tell the tap from the 4 s running out")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(appOpenRequests, [broken], "the last tap on Broken App")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on the note reached the Mac: \(inputMessages)")
+
+        // "Opened": no note at all.
+        mac.launcher?.opens = true
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "before the tap on Calculator")
+        mac.clear()
+        tapApp("allapp-Calculator")
+        XCTAssertTrue(waitUntil(5) { self.mac.openResultTimes.count == answers + 1 }, "the Mac was not asked to open Calculator; it got \(mac.messages)")
+        let opened = mac.openResultTimes[answers]
+        XCTAssertTrue(waitUntil(5) { !sheet.exists }, "the launcher sheet stayed open after the tap on Calculator")
+        while Date() < opened.addingTimeInterval(5) {
+            XCTAssertFalse(note.exists, "a note shows though the Mac answered that the app opened")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        XCTAssertEqual(appOpenRequests, [calculator], "the tap on Calculator")
+        XCTAssertTrue(inputMessages.isEmpty, "the tap on Calculator also sent \(inputMessages)")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-02, -03, -15, -17. With the list showing, `launcher-edit` is enabled and not
+    /// selected and no app has a badge. A tap on it starts Edit mode: it reports selected,
+    /// each of the seven apps of My Apps has `myapp-remove-<name>`, a button labelled "Remove
+    /// <name> from My Apps", each of the thirteen apps of All Apps that are not in My Apps has
+    /// `allapp-add-<name>`, a button labelled "Add <name> to My Apps" (the second "Tool" has
+    /// `allapp-add-Tool-2`), and each of the other seven has `allapp-added-<name>`, labelled
+    /// "<name> is in My Apps" and no button. Every app's own label is still its name. The two
+    /// kinds of button take touches 44 × 44 around the badge, where the design puts it.
+    ///
+    /// In Edit mode a tap on an app opens nothing: AXe taps the middle of Safari's icon in My
+    /// Apps, a point this test first shows to lie outside every badge on the screen, and a tap
+    /// lands on the middle of Calculator's cell in All Apps. The stand-in Mac gets no open
+    /// request, the sheet stays, and My Apps is the same seven. A tap on the tick
+    /// `allapp-added-Safari` changes nothing either.
+    ///
+    /// AXe unfolds the phone and taps the icon at an exact point; with no helper running this
+    /// test fails. That AXe's points are the test's is shown first, by a tap on key h.
+    func testLauncherEditShowsABadgeOnEveryAppAndATapOnAnAppOpensNothing() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name, opens: true)
+        try showTheDeckUprightForTheStrip()
+        try requireAXePointsMatchTheTests()
+        let sheet = launcherSheet, edit = element("launcher-edit")
+        openTheLauncher()
+        let before = waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        // Let the sheet's 0.25 s rise finish before anything is measured or touched.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        // E06-REQ-02: outside Edit mode Edit is enabled and not selected, and no badge shows.
+        XCTAssertTrue(edit.isEnabled, "Edit is drawn off with the list showing")
+        XCTAssertFalse(edit.isSelected, "Edit reports on before it was tapped")
+        XCTAssertEqual(badgesInTheLauncher()?.map(\.identifier), [], "badges show outside Edit mode")
+
+        // E06-REQ-02, -17, -15: a tap on Edit, and every app has its badge.
+        startEditing()
+        let badges = waitForBadges(Self.cellsForTwentyApps, "in Edit mode")
+        XCTAssertEqual(edit.label, "Edit")
+        var expected: [String: String] = [:]
+        var buttons: Set<String> = []
+        for name in Self.sevenStartingNames {
+            expected["myapp-remove-\(name)"] = "Remove \(name) from My Apps"
+            buttons.insert("myapp-remove-\(name)")
+        }
+        for (identifier, name) in zip(Self.twentyIdentifiersAToZ, Self.twentyNamesAToZ) {
+            // The app's name as its cell's identifier has it: "Tool-2" for the second "Tool".
+            let counted = String(identifier.dropFirst("allapp-".count))
+            if Self.sevenStartingNames.contains(name) {
+                expected["allapp-added-\(counted)"] = "\(name) is in My Apps"
+            } else {
+                expected["allapp-add-\(counted)"] = "Add \(name) to My Apps"
+                buttons.insert("allapp-add-\(counted)")
+            }
+        }
+        XCTAssertEqual(expected.count, 27)
+        XCTAssertEqual(buttons.count, 20, "seven minus badges and thirteen plus badges")
+        XCTAssertEqual(Dictionary(badges.map { ($0.identifier, $0.label) }, uniquingKeysWith: { first, _ in first }), expected,
+                       "the badges and their labels in Edit mode")
+        XCTAssertEqual(Set(badges.filter(\.isButton).map(\.identifier)), buttons,
+                       "the minus and plus badges are buttons, and the ticks are not")
+        XCTAssertTrue(element("allapp-add-Tool").exists && element("allapp-add-Tool-2").exists, "each of the two apps named Tool has its own plus")
+        // Each app's own cell is as it was: its identifier, and its label the name alone.
+        let during = waitForApps(Self.cellsForTwentyApps, "in Edit mode")
+        XCTAssertEqual(inReadingOrder(during).map(\.identifier), inReadingOrder(before).map(\.identifier), "the apps changed when Edit mode began")
+        XCTAssertEqual(inReadingOrder(during).map(\.label), inReadingOrder(before).map(\.label), "an app's label is not its name in Edit mode")
+        XCTAssertTrue(sheet.exists, "the launcher sheet closed when Edit mode began")
+        try keepScreenshot("launcher-edit")
+
+        // A minus and a plus take touches 44 × 44 around the badge, which is on the icon's
+        // top-left corner.
+        let safari = element("myapp-Safari").frame, minus = element("myapp-remove-Safari").frame
+        assertFrame(minus, LauncherSheetLayout.badgeTouchFrame(cellWidth: safari.width).offsetBy(dx: safari.minX, dy: safari.minY),
+                    "the touch area of Safari's minus badge")
+        let books = element("allapp-Books").frame, plus = element("allapp-add-Books").frame
+        assertFrame(plus, LauncherSheetLayout.badgeTouchFrame(cellWidth: books.width).offsetBy(dx: books.minX, dy: books.minY),
+                    "the touch area of Books' plus badge")
+
+        // E06-REQ-03: AXe taps the middle of Safari's icon in My Apps. The point is outside
+        // every badge on the screen, Safari's own minus first of all.
+        let icon = CGPoint(x: safari.midX, y: safari.minY + LauncherSheetLayout.iconTop + LauncherSheetLayout.iconSide / 2)
+        XCTAssertFalse(minus.contains(icon), "the middle of Safari's icon \(icon) is inside its minus badge \(minus): the tap would prove nothing")
+        let around = badges.filter { $0.frame.contains(icon) }
+        XCTAssertEqual(around.map(\.identifier), [], "the middle of Safari's icon \(icon) is inside a badge")
+        XCTAssertTrue(safari.contains(icon), "the point \(icon) is not on Safari's cell \(safari)")
+        mac.clear()
+        try FoldHelper.tap(icon)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(appOpenRequests.isEmpty, "a tap on Safari's icon in Edit mode asked the Mac to open \(appOpenRequests)")
+        XCTAssertTrue(sheet.exists, "a tap on Safari's icon in Edit mode closed the launcher sheet")
+        XCTAssertTrue(edit.isSelected, "a tap on Safari's icon ended Edit mode")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.sevenStartingNames, "a tap on Safari's icon in Edit mode changed My Apps")
+        XCTAssertTrue(inputMessages.isEmpty, "a tap on Safari's icon in Edit mode sent the Mac \(inputMessages)")
+
+        // The same for an app in All Apps: a tap on the middle of its cell, below its badge.
+        let calculator = element("allapp-Calculator").frame
+        XCTAssertFalse(element("allapp-add-Calculator").frame.contains(CGPoint(x: calculator.midX, y: calculator.midY)),
+                       "the middle of Calculator's cell is inside its plus badge")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: calculator.midX, dy: calculator.midY)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertTrue(appOpenRequests.isEmpty, "a tap on Calculator in Edit mode asked the Mac to open \(appOpenRequests)")
+        XCTAssertTrue(sheet.exists, "a tap on Calculator in Edit mode closed the launcher sheet")
+        XCTAssertFalse(element("myapp-Calculator").exists, "a tap on Calculator's cell, away from its plus, added it to My Apps")
+
+        // E06-REQ-17: the tick is no button. A tap on it changes nothing.
+        let tick = showInTheLauncher("allapp-added-Safari")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: tick.midX, dy: tick.midY)).tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(myAppsInTheLauncher(), Self.sevenStartingNames, "a tap on Safari's tick changed My Apps")
+        XCTAssertTrue(element("allapp-added-Safari").exists, "Safari's tick went when it was tapped")
+        XCTAssertFalse(element("allapp-add-Safari").exists, "a tap on Safari's tick turned it into a plus")
+        XCTAssertEqual(badgesInTheLauncher()?.count, Self.cellsForTwentyApps, "the badges changed")
+        XCTAssertTrue(appOpenRequests.isEmpty, "a tap on the tick asked the Mac to open \(appOpenRequests)")
+        XCTAssertTrue(inputMessages.isEmpty, "the taps in Edit mode sent the Mac \(inputMessages)")
+        XCTAssertTrue(sheet.exists, "the launcher sheet closed")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-07, -18, -19, -20. In Edit mode a tap on `myapp-remove-Notes` takes Notes out
+    /// of My Apps and `allapp-add-Notes` takes the place of `allapp-added-Notes`; a tap on
+    /// `allapp-add-Books` puts Books last in My Apps and `allapp-added-Books` takes the place
+    /// of `allapp-add-Books`. `myapp-Photos`, pressed at a point of its icon that lies inside
+    /// the frame of its minus, `myapp-remove-Photos`, and dragged to the first cell of My
+    /// Apps, is first, with the other apps in the order they had, and is still in My Apps:
+    /// that touch moved the app and did not tap the minus. `myapp-Mail`, dragged until the
+    /// finger lifts over a cell of All Apps, is back in its old place. A finger that begins on
+    /// the middle of Mail's cell and drags 120 pt straight up leaves `launcher-all-apps` where
+    /// it was, within 1 pt, and My Apps as it was: the list did not scroll. The test first
+    /// shows that the same drag begun on an app of All Apps does move `launcher-all-apps`, and
+    /// scrolls the list back. With "calc" in the search field the sheet shows only
+    /// Calculator, with its plus. With "a" in the field a drag from `myapp-Safari` to another
+    /// cell of My Apps moves nothing, and the order is the same once the field is cleared. No
+    /// drag and no tap asks the Mac to open an app.
+    ///
+    /// The drags are the test runner's own, from one point of the screen to another, with a
+    /// press before the finger moves: half a second, and a tenth of a second for the two
+    /// drags straight up. It needs no AXe; the picture it keeps is AXe's, when the helper is
+    /// running.
+    func testLauncherEditRemovesAddsAndDragsAppsInMyApps() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name, opens: true)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet, search = element("launcher-search"), clear = element("launcher-search-clear")
+        mac.clear()
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        startEditing()
+        waitForBadges(Self.cellsForTwentyApps, "in Edit mode")
+        waitForMyApps(Self.sevenStartingNames, "before any edit")
+
+        // E06-REQ-18: the minus on Notes.
+        XCTAssertTrue(element("allapp-added-Notes").exists, "no tick on Notes in All Apps while it is in My Apps")
+        element("myapp-remove-Notes").tap()
+        waitForMyApps(["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos"], "after the minus on Notes")
+        XCTAssertFalse(element("myapp-Notes").exists, "Notes stayed in My Apps")
+        XCTAssertTrue(waitUntil(5) { self.element("allapp-add-Notes").exists }, "no plus on Notes in All Apps after it left My Apps")
+        XCTAssertFalse(element("allapp-added-Notes").exists, "Notes kept its tick after it left My Apps")
+        XCTAssertFalse(element("myapp-remove-Notes").exists, "Notes' minus stayed")
+        XCTAssertTrue(element("allapp-Notes").exists, "Notes left All Apps too")
+
+        // E06-REQ-19: the plus on Books.
+        XCTAssertFalse(element("myapp-Books").exists, "Books is in My Apps before it was added")
+        element("allapp-add-Books").tap()
+        waitForMyApps(["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos", "Books"], "after the plus on Books")
+        XCTAssertTrue(waitUntil(5) { self.element("allapp-added-Books").exists }, "no tick on Books in All Apps after it joined My Apps")
+        XCTAssertFalse(element("allapp-add-Books").exists, "Books kept its plus after it joined My Apps")
+        XCTAssertTrue(element("myapp-remove-Books").exists, "no minus on Books in My Apps")
+        waitForBadges(Self.cellsForTwentyApps, "with Books in Notes' stead in My Apps")
+        // Let the 0.2 s of the change finish before the cells are measured for the drags.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        // E06-REQ-20: Photos, pressed on the part of its icon that its minus takes touches
+        // on and dragged to the first cell, is first, and is still in My Apps: the touch
+        // moved the app and did not tap the minus.
+        var cells = myAppCellsInTheLauncher()
+        XCTAssertEqual(cells.map(\.label), ["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos", "Books"], "My Apps before the drag")
+        guard cells.count == 7 else { return }
+        let photos = cells[5].frame, photosMinus = element("myapp-remove-Photos").frame
+        let photosIcon = CGRect(x: photos.midX - LauncherSheetLayout.iconSide / 2, y: photos.minY + LauncherSheetLayout.iconTop,
+                                width: LauncherSheetLayout.iconSide, height: LauncherSheetLayout.iconSide)
+        let underTheMinus = photosIcon.intersection(photosMinus)
+        XCTAssertGreaterThan(min(underTheMinus.width, underTheMinus.height), 16,
+                             "Photos' minus \(photosMinus) covers too little of its icon \(photosIcon) for a drag to begin there")
+        let onTheIconUnderTheMinus = centre(underTheMinus)
+        XCTAssertTrue(photosMinus.contains(onTheIconUnderTheMinus), "the point \(onTheIconUnderTheMinus) is not inside Photos' minus \(photosMinus)")
+        XCTAssertTrue(photosIcon.contains(onTheIconUnderTheMinus), "the point \(onTheIconUnderTheMinus) is not on Photos' icon \(photosIcon)")
+        drag(from: onTheIconUnderTheMinus, to: centre(cells[0].frame))
+        waitForMyApps(Self.myAppsAfterTheEdits, "after Photos was dragged to the first cell from under its minus")
+        XCTAssertTrue(element("myapp-Photos").exists, "the drag that began under Photos' minus took Photos out of My Apps")
+        XCTAssertTrue(element("myapp-remove-Photos").exists, "Photos lost its minus")
+        XCTAssertTrue(element("allapp-added-Photos").exists, "Photos lost its tick in All Apps: the drag that began under its minus removed it")
+        XCTAssertFalse(element("allapp-add-Photos").exists, "Photos has a plus in All Apps: the drag that began under its minus removed it")
+        XCTAssertTrue(sheet.exists, "the drag closed the launcher sheet")
+        XCTAssertTrue(element("launcher-edit").isSelected, "the drag ended Edit mode")
+        try keepScreenshot("launcher-edit-reordered")
+
+        // E06-REQ-20: Mail, let go over a cell of All Apps, is back in its old place.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        cells = myAppCellsInTheLauncher()
+        XCTAssertEqual(cells.map(\.label), Self.myAppsAfterTheEdits, "My Apps before the drag out of it")
+        guard cells.count == 7 else { return }
+        let appStore = element("allapp-App Store").frame
+        XCTAssertGreaterThan(appStore.minY, cells[3].frame.maxY, "All Apps' first cell is not below My Apps")
+        // 20 pt down in that cell, which the sheet shows whichever way up the phone is.
+        drag(from: centre(cells[3].frame), to: CGPoint(x: appStore.midX, y: appStore.minY + 20))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "Mail, let go over All Apps, is not back in its old place")
+        XCTAssertFalse(element("myapp-App Store").exists, "a drag onto App Store put it into My Apps")
+        waitForBadges(Self.cellsForTwentyApps, "after the two drags")
+
+        // E06-REQ-20: a drag that begins on an app of My Apps does not scroll the list. First
+        // the same drag, 120 pt straight up, begun on an app of All Apps: that one does
+        // scroll the list, and All Apps' title goes up with it. Without this the check that
+        // follows would pass on a list that cannot scroll at all.
+        let allAppsTitle = element("launcher-all-apps")
+        let titleAtRest = allAppsTitle.frame
+        // 20 pt down in All Apps' first app, which the sheet shows whichever way up the
+        // phone is, and right of the middle, clear of its plus.
+        let firstOfAllApps = element("allapp-App Store").frame
+        let onAllApps = CGPoint(x: firstOfAllApps.midX + 16, y: firstOfAllApps.minY + 20)
+        XCTAssertLessThan(onAllApps.y, sheet.frame.maxY - 4, "the sheet does not show the top of All Apps' first app")
+        XCTAssertFalse(element("allapp-add-App Store").frame.contains(onAllApps), "the point \(onAllApps) is on App Store's plus")
+        drag(from: onAllApps, to: CGPoint(x: onAllApps.x, y: onAllApps.y - 120), pressFor: 0.1)
+        XCTAssertTrue(waitUntil(5) { allAppsTitle.frame.minY < titleAtRest.minY - 40 },
+                      "a drag 120 pt straight up that began on an app of All Apps did not scroll the list: All Apps' title went from \(titleAtRest.minY) to \(allAppsTitle.frame.minY). The same drag on an app of My Apps would prove nothing")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "scrolling the list changed My Apps")
+        scrollTheLauncherBack(to: titleAtRest)
+
+        // Now the same drag from the middle of Mail's cell in My Apps: the list stays where
+        // it is, and Mail, let go over the sheet's header, is back in its place.
+        cells = myAppCellsInTheLauncher()
+        XCTAssertEqual(cells.map(\.label), Self.myAppsAfterTheEdits, "My Apps before the drag straight up")
+        guard cells.count == 7 else { return }
+        let onMail = centre(cells[3].frame)
+        drag(from: onMail, to: CGPoint(x: onMail.x, y: onMail.y - 120), pressFor: 0.1)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(allAppsTitle.frame.minY, titleAtRest.minY, accuracy: 1,
+                       "a drag 120 pt straight up that began on Mail in My Apps scrolled the list: All Apps' title went from \(titleAtRest.minY) to \(allAppsTitle.frame.minY)")
+        XCTAssertEqual(allAppsTitle.frame.minX, titleAtRest.minX, accuracy: 1, "All Apps' title moved sideways")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "a drag straight up from Mail, let go outside My Apps, changed My Apps")
+        XCTAssertTrue(sheet.exists, "the drag straight up closed the launcher sheet")
+        XCTAssertTrue(element("launcher-edit").isSelected, "the drag straight up ended Edit mode")
+        waitForBadges(Self.cellsForTwentyApps, "after the drags straight up")
+
+        // E06-REQ-07: "calc" in Edit mode leaves Calculator alone, with its plus.
+        search.tap()
+        search.typeText("calc")
+        let found = waitForApps(1, "searching for calc in Edit mode")
+        XCTAssertEqual(found.map(\.identifier), ["allapp-Calculator"], "searching for calc in Edit mode")
+        let foundBadges = waitForBadges(1, "searching for calc in Edit mode")
+        XCTAssertEqual(foundBadges.map(\.identifier), ["allapp-add-Calculator"], "the badge of the one app that matches calc")
+        XCTAssertEqual(foundBadges.map(\.label), ["Add Calculator to My Apps"])
+        XCTAssertFalse(element("launcher-my-apps").exists, "My Apps keeps its title with no app that matches calc")
+        XCTAssertFalse(element("launcher-my-apps-empty").exists, "the hint for an empty My Apps shows while searching")
+        XCTAssertTrue(element("launcher-edit").isSelected, "typing in the search field ended Edit mode")
+        try keepScreenshot("launcher-edit-search")
+        clear.tap()
+        waitForApps(Self.cellsForTwentyApps, "after the clear button")
+
+        // E06-REQ-20: with "a" in the field, a drag in My Apps moves nothing.
+        search.tap()
+        search.typeText("a")
+        let withA = ["Safari", "Mail", "Messages", "Calendar"]
+        waitForMyApps(withA, "searching for a")
+        // Let the sheet's rise to the top of the screen finish before the cells are measured.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        cells = myAppCellsInTheLauncher()
+        XCTAssertEqual(cells.map(\.label), withA, "My Apps while searching for a")
+        guard cells.count == 4 else { return }
+        XCTAssertTrue(cells.allSatisfy { self.element("myapp-remove-\($0.label)").exists }, "the apps of My Apps lost their minus while searching")
+        drag(from: centre(cells[0].frame), to: centre(cells[3].frame))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(myAppsInTheLauncher(), withA, "a drag moved an app in My Apps while the search field held text")
+        XCTAssertTrue(clear.waitForExistence(timeout: 5), "no clear button with text in the field")
+        clear.tap()
+        waitForApps(Self.cellsForTwentyApps, "after the clear button the second time")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "the drag while searching changed My Apps' order")
+
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(sheet.exists, "the launcher sheet closed")
+        XCTAssertTrue(appOpenRequests.isEmpty, "editing My Apps asked the Mac to open \(appOpenRequests)")
+        XCTAssertTrue(inputMessages.isEmpty, "editing My Apps sent the Mac \(inputMessages)")
+        XCTAssertEqual(mac.appListRequestTimes.count, 1, "editing My Apps asked the Mac for its apps again")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-03, -11, -21. A tap on `launcher-done` in Edit mode ends Edit mode: the badges
+    /// go, `launcher-edit` reports not selected and the sheet stays open. A tap on
+    /// `launcher-edit` in Edit mode does the same. Outside Edit mode `launcher-done` closes
+    /// the sheet. A swipe down from the grabber in Edit mode closes the sheet too, and the
+    /// next opening shows no badge and My Apps as it was edited: without Notes, which the
+    /// test removed before the swipe. With every app of My Apps removed,
+    /// `launcher-my-apps-empty` reads "Tap + on an app below to add it here.", My Apps keeps
+    /// its title and every app of All Apps has a plus; when Done ends Edit mode it reads "Tap
+    /// Edit to add apps here."
+    ///
+    /// It needs no AXe; the pictures it keeps are AXe's, when the helper is running.
+    func testLauncherDoneAndEditEndEditModeAndAnEmptyMyAppsSaysHowToFillIt() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet, edit = element("launcher-edit"), done = element("launcher-done")
+        let apps = element(DeckButton.apps.identifier)
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        // E06-REQ-21: Done in Edit mode ends Edit mode, and the sheet stays.
+        startEditing()
+        waitForBadges(Self.cellsForTwentyApps, "in Edit mode")
+        done.tap()
+        waitForBadges(0, "after Done in Edit mode")
+        XCTAssertFalse(edit.isSelected, "Edit still reports on after Done")
+        XCTAssertTrue(edit.isEnabled, "Edit is drawn off after Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(sheet.exists, "Done in Edit mode closed the launcher sheet")
+        XCTAssertTrue(apps.isSelected, "the Apps button does not report on with its sheet still open")
+        waitForApps(Self.cellsForTwentyApps, "after Done in Edit mode")
+
+        // E06-REQ-21: so does a tap on Edit itself.
+        startEditing()
+        waitForBadges(Self.cellsForTwentyApps, "in Edit mode the second time")
+        edit.tap()
+        waitForBadges(0, "after a tap on Edit in Edit mode")
+        XCTAssertFalse(edit.isSelected, "Edit still reports on after it was tapped in Edit mode")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(sheet.exists, "a tap on Edit in Edit mode closed the launcher sheet")
+
+        // E06-REQ-11: outside Edit mode Done closes the sheet.
+        closeTheLauncher()
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on after Done")
+
+        // E06-REQ-11: a swipe down from the grabber in Edit mode closes the sheet, and the
+        // next opening is outside Edit mode with the edit kept.
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "opened again")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(edit.isSelected, "the sheet opened in Edit mode")
+        startEditing()
+        element("myapp-remove-Notes").tap()
+        let withoutNotes = ["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos"]
+        waitForMyApps(withoutNotes, "after the minus on Notes")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
+        grabber.press(forDuration: 0.05, thenDragTo: grabber.withOffset(CGVector(dx: 0, dy: 200)))
+        XCTAssertTrue(waitUntilGone(sheet, 5), "a swipe down from the grabber did not close the launcher sheet in Edit mode")
+        XCTAssertFalse(apps.isSelected, "the Apps button still reports on after the swipe down")
+        openTheLauncher()
+        waitForApps(26, "opened after the swipe down, with Notes out of My Apps")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(edit.isSelected, "the sheet opened in Edit mode after it was closed in Edit mode")
+        XCTAssertEqual(badgesInTheLauncher()?.map(\.identifier), [], "badges show on the opening after the sheet was closed in Edit mode")
+        XCTAssertEqual(myAppsInTheLauncher(), withoutNotes, "the edit made before the swipe down was not kept")
+        XCTAssertFalse(element("launcher-my-apps-empty").exists, "the hint for an empty My Apps shows with six apps in it")
+
+        // E06-REQ-03: every app of My Apps removed.
+        startEditing()
+        for (index, name) in withoutNotes.enumerated() {
+            let minus = element("myapp-remove-\(name)")
+            XCTAssertTrue(minus.waitForExistence(timeout: 5), "no minus on \(name)")
+            minus.tap()
+            waitForMyApps(Array(withoutNotes.dropFirst(index + 1)), "after the minus on \(name)")
+            // Let the others close up before the next one is tapped.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        let hint = element("launcher-my-apps-empty")
+        XCTAssertTrue(hint.waitForExistence(timeout: 5), "no hint in My Apps with every app removed")
+        XCTAssertEqual(hint.label, "Tap + on an app below to add it here.", "the hint in Edit mode")
+        XCTAssertTrue(element("launcher-my-apps").exists, "My Apps lost its title with no app in it")
+        XCTAssertTrue(element("launcher-all-apps").exists, "All Apps lost its title")
+        let plusses = waitForBadges(20, "with My Apps empty")
+        XCTAssertTrue(plusses.allSatisfy { $0.identifier.hasPrefix("allapp-add-") }, "not every app of All Apps has a plus with My Apps empty: \(plusses)")
+        waitForApps(20, "with My Apps empty")
+        try keepScreenshot("launcher-edit-empty")
+
+        done.tap()
+        XCTAssertTrue(waitUntil(5) { hint.exists && hint.label == "Tap Edit to add apps here." },
+                      "the hint outside Edit mode reads \"\(hint.exists ? hint.label : "nothing")\"")
+        XCTAssertFalse(edit.isSelected, "Edit still reports on after Done")
+        XCTAssertTrue(element("launcher-my-apps").exists, "My Apps lost its title with no app in it, outside Edit mode")
+        waitForBadges(0, "after Done with My Apps empty")
+        XCTAssertTrue(sheet.exists, "Done in Edit mode closed the launcher sheet")
+        try keepScreenshot("launcher-my-apps-empty")
+        XCTAssertTrue(appOpenRequests.isEmpty, "editing My Apps asked the Mac to open \(appOpenRequests)")
+        XCTAssertEqual(mac.appListRequestTimes.count, 3, "not one request for the Mac's apps for each of the three openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
+    /// E06-REQ-12, -16. The test removes Notes, adds Books, drags Photos to the first cell and
+    /// taps Done, which ends Edit mode and leaves the sheet open. It then terminates the app
+    /// with the sheet still open and launches it again without the reset: My Apps reads
+    /// Photos, Finder, Safari, Mail, Messages, Calendar, Books, from the `myapp-` cells left
+    /// to right, outside Edit mode. Before it clears the stand-in Mac's record for the new
+    /// session, it waits until the stand-in has seen the old one end. When the stand-in
+    /// Mac's next list leaves out Books, `myapp-Books` is absent and the other six are in
+    /// their order; when a later list holds Books again, `myapp-Books` is last again.
+    ///
+    /// It needs no AXe.
+    func testLauncherMyAppsIsKeptOverARestartAndHidesAnAppTheMacDoesNotList() throws {
+        mac.launcher = .init(apps: StandInMac.twentyApps, hostName: mac.name)
+        showTheDeckForTheLauncher()
+        let sheet = launcherSheet, edit = element("launcher-edit")
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with the Mac's twenty apps")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        waitForMyApps(Self.sevenStartingNames, "on a phone whose My Apps was never changed")
+
+        // The three edits, and Done.
+        startEditing()
+        element("myapp-remove-Notes").tap()
+        waitForMyApps(["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos"], "after the minus on Notes")
+        element("allapp-add-Books").tap()
+        waitForMyApps(["Finder", "Safari", "Mail", "Messages", "Calendar", "Photos", "Books"], "after the plus on Books")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let cells = myAppCellsInTheLauncher()
+        XCTAssertEqual(cells.count, 7, "My Apps before the drag: \(cells)")
+        guard cells.count == 7 else { return }
+        drag(from: centre(cells[5].frame), to: centre(cells[0].frame))
+        waitForMyApps(Self.myAppsAfterTheEdits, "after Photos was dragged to the first cell")
+        element("launcher-done").tap()
+        waitForBadges(0, "after Done")
+        XCTAssertFalse(edit.isSelected, "Edit still reports on after Done")
+        XCTAssertTrue(sheet.exists, "Done in Edit mode closed the launcher sheet")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "My Apps after Done")
+
+        // Restart without the reset, with the sheet still open: what was saved is read back.
+        // The stand-in Mac's record is cleared only once it has seen the old session end:
+        // cleared sooner, it would record that end afterwards, and this test's last line
+        // would take it for the new session ending.
+        app.terminate()
+        XCTAssertTrue(waitUntil(15) { self.mac.sessionClosed }, "the stand-in Mac did not see the session end when the app was terminated")
+        mac.clear()
+        app.launchEnvironment = mac.launchEnvironment
+        app.launch()
+        showTheDeckForTheLauncher()
+        XCTAssertFalse(sheet.exists, "the launcher sheet is open after a restart")
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "after the restart")
+        waitForMyApps(Self.myAppsAfterTheEdits, "after the restart")
+        XCTAssertFalse(element("myapp-Notes").exists, "Notes is back in My Apps after the restart")
+        XCTAssertFalse(edit.isSelected, "the sheet opened in Edit mode after the restart")
+        XCTAssertEqual(badgesInTheLauncher()?.map(\.identifier), [], "badges show after the restart")
+        try keepScreenshot("launcher-my-apps-after-restart")
+        closeTheLauncher()
+
+        // The Mac's next list leaves out Books: hidden, with the other six in order.
+        mac.launcher?.apps = StandInMac.twentyApps.filter { $0.name != "Books" }
+        openTheLauncher()
+        waitForApps(6 + 19, "with a list that leaves out Books")
+        XCTAssertFalse(element("myapp-Books").exists, "My Apps shows Books, which the Mac no longer lists")
+        XCTAssertFalse(element("allapp-Books").exists, "All Apps shows Books, which the Mac no longer lists")
+        XCTAssertEqual(myAppsInTheLauncher(), Array(Self.myAppsAfterTheEdits.dropLast()), "My Apps with Books gone from the Mac")
+        closeTheLauncher()
+
+        // A later list holds Books again: it is last again.
+        mac.launcher?.apps = StandInMac.twentyApps
+        openTheLauncher()
+        waitForApps(Self.cellsForTwentyApps, "with Books in the list again")
+        XCTAssertEqual(myAppsInTheLauncher(), Self.myAppsAfterTheEdits, "My Apps with Books back on the Mac")
+        XCTAssertTrue(appOpenRequests.isEmpty, "the phone asked the Mac to open an app nobody tapped: \(appOpenRequests)")
+        XCTAssertEqual(mac.appListRequestTimes.count, 4, "not one request for the Mac's apps for each of the four openings")
+        XCTAssertFalse(mac.sessionClosed, "the session ended")
+    }
+
     // MARK: - Fold
 
     /// Checklist steps 5 and 6, the phone's half, and E01-REQ-01, -02, -05, -30. Unfolded with
@@ -4619,6 +5864,255 @@ final class SimulatorCheckUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    // MARK: Launcher
+
+    private var launcherSheet: XCUIElement { element("launcher-sheet") }
+
+    /// The ids of the apps the phone asked the Mac to open, oldest first.
+    private var appOpenRequests: [String] {
+        mac.messages.compactMap { if case .appOpenRequest(let request) = $0 { return request.id } else { return nil } }
+    }
+
+    /// One app in the launcher sheet, as the screen reports it. `reading` is what simulator
+    /// builds say its cell shows: "icon" or "no icon" (`AppLauncher.iconReading`).
+    private struct ShownApp: Equatable, CustomStringConvertible {
+        var identifier: String
+        var label: String
+        var frame: CGRect
+        var reading: String
+
+        var description: String { "\(identifier) (\(reading))" }
+    }
+
+    /// The start of the launcher tests that measure no sizes: connected, with Laptop layout
+    /// "On", so the deck shows whichever way up the simulator is, and with Apps not "off",
+    /// because the stand-in Mac has sent its first picture.
+    private func showTheDeckForTheLauncher(file: StaticString = #filePath, line: UInt = #line) {
+        connect()
+        chooseLaptopLayout("On")
+        let apps = element(DeckButton.apps.identifier)
+        XCTAssertTrue(apps.waitForExistence(timeout: 5), "no deck with Laptop layout on", file: file, line: line)
+        XCTAssertTrue(waitUntil(5) { apps.isEnabled }, "the Apps button is drawn off while the picture shows", file: file, line: line)
+    }
+
+    /// Taps the deck's Apps button and waits for the sheet.
+    private func openTheLauncher(file: StaticString = #filePath, line: UInt = #line) {
+        element(DeckButton.apps.identifier).tap()
+        XCTAssertTrue(launcherSheet.waitForExistence(timeout: 5), "the Apps button did not open the launcher sheet", file: file, line: line)
+    }
+
+    /// Taps the sheet's Done and waits for the sheet to go.
+    private func closeTheLauncher(file: StaticString = #filePath, line: UInt = #line) {
+        element("launcher-done").tap()
+        XCTAssertTrue(waitUntilGone(launcherSheet, 5), "Done did not close the launcher sheet", file: file, line: line)
+    }
+
+    /// A badge on an app's icon in the sheet's Edit mode, as the screen reports it: a minus,
+    /// a plus or a tick.
+    private struct ShownBadge: Equatable, CustomStringConvertible {
+        var identifier: String
+        var label: String
+        var frame: CGRect
+        /// Whether the screen reports it as a button. The tick is none.
+        var isButton: Bool
+
+        var description: String { "\(identifier) \"\(label)\"\(isButton ? "" : ", no button")" }
+    }
+
+    /// What the identifier of each kind of badge begins with: the minus in My Apps, the plus
+    /// and the tick in All Apps. An app's own identifier begins `myapp-` or `allapp-` too, so
+    /// the badges are told apart by these before anything is counted as an app.
+    private static let badgePrefixes = ["myapp-remove-", "allapp-add-", "allapp-added-"]
+
+    /// Every app and every badge the launcher sheet holds, in both sections, read from one
+    /// snapshot of the screen so all are from the same moment; the ones scrolled out of sight
+    /// are among them. Nil when the screen could not be read: that is not an empty sheet.
+    private func partsOfTheLauncher() -> (apps: [ShownApp], badges: [ShownBadge])? {
+        guard let root = try? app.snapshot() else { return nil }
+        var apps: [ShownApp] = []
+        var badges: [ShownBadge] = []
+        var waiting: [XCUIElementSnapshot] = [root]
+        while let next = waiting.popLast() {
+            if Self.badgePrefixes.contains(where: { next.identifier.hasPrefix($0) }) {
+                badges.append(ShownBadge(identifier: next.identifier, label: next.label, frame: next.frame,
+                                         isButton: next.elementType == .button))
+            } else if next.identifier.hasPrefix("myapp-") || next.identifier.hasPrefix("allapp-") {
+                apps.append(ShownApp(identifier: next.identifier, label: next.label, frame: next.frame,
+                                     reading: next.value as? String ?? ""))
+                // An app's cell holds no other app. Should the screen report a badge as a
+                // part of its app's cell, it is still found.
+                waiting.append(contentsOf: next.children.filter { part in Self.badgePrefixes.contains { part.identifier.hasPrefix($0) } })
+            } else {
+                waiting.append(contentsOf: next.children)
+            }
+        }
+        return (apps, badges)
+    }
+
+    /// Every app the launcher sheet holds, without the badges of Edit mode.
+    private func appsInTheLauncher() -> [ShownApp]? {
+        partsOfTheLauncher()?.apps
+    }
+
+    /// Every badge the launcher sheet holds: none outside Edit mode.
+    private func badgesInTheLauncher() -> [ShownBadge]? {
+        partsOfTheLauncher()?.badges
+    }
+
+    /// Waits up to 10 s for the launcher sheet to hold exactly `count` badges and returns
+    /// them. Fails the test if it never does.
+    @discardableResult
+    private func waitForBadges(_ count: Int, _ when: String, file: StaticString = #filePath, line: UInt = #line) -> [ShownBadge] {
+        var shown: [ShownBadge]?
+        let there = waitUntil(10) {
+            shown = self.badgesInTheLauncher()
+            return shown?.count == count
+        }
+        let found = shown.map { "\($0.count) badges" } ?? "nothing the test could read"
+        XCTAssertTrue(there, "the launcher sheet holds \(found) \(when), not \(count): \(shown?.map(\.identifier).sorted() ?? [])",
+                      file: file, line: line)
+        return shown ?? []
+    }
+
+    /// Taps the sheet's Edit and waits until it reports itself selected, which it does in
+    /// Edit mode.
+    private func startEditing(file: StaticString = #filePath, line: UInt = #line) {
+        let edit = element("launcher-edit")
+        XCTAssertTrue(edit.isEnabled, "Edit is drawn off with the list showing", file: file, line: line)
+        edit.tap()
+        XCTAssertTrue(waitUntil(5) { edit.isSelected }, "a tap on Edit did not start Edit mode: Edit does not report selected", file: file, line: line)
+    }
+
+    /// The cells of My Apps as the sheet shows them, left to right, row after row. Empty also
+    /// when the screen could not be read.
+    private func myAppCellsInTheLauncher() -> [ShownApp] {
+        inReadingOrder((appsInTheLauncher() ?? []).filter { $0.identifier.hasPrefix("myapp-") })
+    }
+
+    /// The names of My Apps' apps, read from its cells left to right, row after row. Nil when
+    /// the screen could not be read.
+    private func myAppsInTheLauncher() -> [String]? {
+        appsInTheLauncher().map { apps in inReadingOrder(apps.filter { $0.identifier.hasPrefix("myapp-") }).map(\.label) }
+    }
+
+    /// Waits up to 10 s for My Apps to hold exactly these apps in this order. Fails the test
+    /// if it never does.
+    private func waitForMyApps(_ names: [String], _ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        var shown: [String]?
+        let there = waitUntil(10) {
+            shown = self.myAppsInTheLauncher()
+            return shown == names
+        }
+        let found = shown.map { "\($0)" } ?? "nothing the test could read"
+        XCTAssertTrue(there, "My Apps reads \(found) \(when), not \(names)", file: file, line: line)
+    }
+
+    /// The middle of a part of the screen.
+    private func centre(_ frame: CGRect) -> CGPoint {
+        CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// One finger pressed on the screen at `from` for half a second, or for `press` seconds,
+    /// dragged slowly to `to` and held there for half a second before it lifts. Both are
+    /// points of the screen. The press before the move is what the launcher's design names
+    /// for picking an app up; an app is picked up without it too. The hold at the end keeps
+    /// a list that the drag scrolled from running on.
+    private func drag(from: CGPoint, to: CGPoint, pressFor press: TimeInterval = 0.5) {
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        corner.withOffset(CGVector(dx: from.x, dy: from.y))
+            .press(forDuration: press, thenDragTo: corner.withOffset(CGVector(dx: to.x, dy: to.y)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
+    /// Pushes the launcher sheet's list back down until All Apps' title is at `rest`, where
+    /// it is with the list at its top: a slow drag down that begins 20 pt into All Apps'
+    /// first app, clear of its badge, as far as the title is away and 30 pt more, since the
+    /// list only starts to move after a few points; at its top the list goes no further. Up
+    /// to three drags, the drag's end being kept on the screen. Fails the test if the title
+    /// is not back.
+    private func scrollTheLauncherBack(to rest: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let title = element("launcher-all-apps")
+        for _ in 0..<3 {
+            let away = rest.minY - title.frame.minY
+            if away <= 1 { break }
+            let first = element("allapp-App Store").frame
+            let from = CGPoint(x: first.midX + 16, y: first.minY + 20)
+            XCTAssertGreaterThan(from.y, element("launcher-search").frame.maxY + 12,
+                                 "All Apps' first app is scrolled out of the list's room: no drag can begin on it", file: file, line: line)
+            let lowest = app.windows.firstMatch.frame.maxY - 8
+            drag(from: from, to: CGPoint(x: from.x, y: min(from.y + away + 30, lowest)), pressFor: 0.1)
+            _ = waitUntil(3) { abs(title.frame.minY - rest.minY) <= 1 }
+        }
+        XCTAssertTrue(waitUntil(5) { abs(title.frame.minY - rest.minY) <= 1 },
+                      "the list did not scroll back to its top: All Apps' title is at \(title.frame.minY), not \(rest.minY)", file: file, line: line)
+    }
+
+    /// Makes sure the launcher sheet shows the whole of one of its parts, an app, a badge or
+    /// a tick, and returns where it then is on the screen. A part below the sheet's bottom
+    /// edge is brought up as `tapApp` does it: the list is pushed up, slowly and with the
+    /// finger held at the end so it does not run on, just far enough.
+    @discardableResult
+    private func showInTheLauncher(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        let part = element(identifier)
+        XCTAssertTrue(part.waitForExistence(timeout: 5), "no \(identifier) in the launcher sheet", file: file, line: line)
+        let sheet = launcherSheet.frame, place = part.frame
+        if place.maxY > sheet.maxY - 4 {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.midX, dy: sheet.maxY - 12))
+            // 24 pt more than the part is hidden by: the list only starts to move after a few points.
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(place.maxY - sheet.maxY + 24))),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        let shown = part.frame
+        XCTAssertLessThanOrEqual(shown.maxY, launcherSheet.frame.maxY, "\(identifier) is still below the launcher sheet's bottom edge", file: file, line: line)
+        return shown
+    }
+
+    /// Waits up to 10 s for the launcher sheet to hold exactly `count` apps, both sections
+    /// together, and returns them. Fails the test if it never does.
+    @discardableResult
+    private func waitForApps(_ count: Int, _ when: String, file: StaticString = #filePath, line: UInt = #line) -> [ShownApp] {
+        var shown: [ShownApp]?
+        let there = waitUntil(10) {
+            shown = self.appsInTheLauncher()
+            return shown?.count == count
+        }
+        let found = shown.map { "\($0.count) apps" } ?? "nothing the test could read"
+        XCTAssertTrue(there, "the launcher sheet holds \(found) \(when), not \(count): \(shown?.map(\.identifier).sorted() ?? [])",
+                      file: file, line: line)
+        return shown ?? []
+    }
+
+    /// Apps in the order they are read on screen: row after row, left to right in each row.
+    private func inReadingOrder(_ apps: [ShownApp]) -> [ShownApp] {
+        apps.sorted {
+            abs($0.frame.minY - $1.frame.minY) > 1 ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX
+        }
+    }
+
+    /// One tap on an app in the launcher sheet. On a simulator lying on its side the sheet is
+    /// short and the app may be below its bottom edge: then the list is first pushed up, slowly
+    /// and with the finger held at the end so it does not run on, just far enough to show it.
+    private func tapApp(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let cell = element(identifier)
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "no \(identifier) in the launcher sheet", file: file, line: line)
+        let sheet = launcherSheet.frame, place = cell.frame
+        if place.maxY > sheet.maxY {
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sheet.midX, dy: sheet.maxY - 12))
+            // 20 pt more than the app is hidden by: the list only starts to move after a few points.
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -(place.maxY - sheet.maxY + 20))),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        cell.tap()
+    }
+
+    /// Lets time pass until `time`.
+    private func wait(until time: Date) {
+        while Date() < time {
+            RunLoop.current.run(until: min(time, Date().addingTimeInterval(0.2)))
+        }
     }
 
     // MARK: Zoom

@@ -34,13 +34,15 @@ import UIKit.UIGestureRecognizerSubclass
 /// trackpad's until it lifts, so sliding over an icon presses nothing.
 final class DeckButtonRowView: UIView {
     var onKey: ((KeyEvent) -> Void)?
-    /// A button that acts on lift was tapped: Keyboard, Emoji, Zoom, Extra keys or More.
+    /// A button that acts on lift was tapped: Apps, Keyboard, Emoji, Displays, Zoom, Extra keys
+    /// or More.
     var onAction: ((DeckButton) -> Void)?
     /// While the Zoom pair is open, a finger touched down somewhere other than the pair and the
     /// Zoom button: a key, the trackpad, another button, the Mac picture.
     var onTouchOutsideZoomPair: (() -> Void)?
-    /// The buttons drawn blue: Keyboard while the keys are hidden, Zoom while its pair is open,
-    /// Extra keys while the six keys show, More while its panel is open.
+    /// The buttons drawn blue: Apps while the launcher sheet is open, Keyboard while the keys
+    /// are hidden, Zoom while its pair is open, Extra keys while the six keys show, More while
+    /// its panel is open.
     var onButtons: Set<DeckButton> = [] {
         didSet {
             guard onButtons != oldValue else { return }
@@ -79,6 +81,16 @@ final class DeckButtonRowView: UIView {
     /// while it is at 4x. An "off" half is drawn faint and a touch on it does nothing.
     var zoomOff: Set<ZoomButton> = [] {
         didSet { zoomPair.off = zoomOff }
+    }
+    /// The buttons that are "off" just now although they are wired (`DeckButton.offNow`): Apps
+    /// while the Mac's picture is not showing. Such a button is drawn faint, and a touch that
+    /// starts on it gives no vibration and does nothing; in layout C it also never becomes a
+    /// trackpad touch.
+    var offNow: Set<DeckButton> = [] {
+        didSet {
+            guard offNow != oldValue else { return }
+            for (button, view) in views { view.isOffNow = offNow.contains(button) }
+        }
     }
     /// A finger lifted from zoom out or zoom in, on the half it touched: one zoom step. Nothing
     /// is sent to the Mac for it.
@@ -249,7 +261,8 @@ final class DeckButtonRowView: UIView {
     private func target(at point: CGPoint) -> Target? {
         if layout == .b { return sideFrames.target(at: point, zoomPairOpen: zoomPairOpen) }
         if layout == .c {
-            switch DeckTouchRule.owner(ofTouchStartingAt: point, in: sideFrames, zoomPairOpen: zoomPairOpen) {
+            switch DeckTouchRule.owner(ofTouchStartingAt: point, in: sideFrames, zoomPairOpen: zoomPairOpen,
+                                       offNow: offNow) {
             case .press(let target), .swallowed(let target): return target
             case .trackpad, .elsewhere: return nil
             }
@@ -312,7 +325,8 @@ final class DeckButtonRowView: UIView {
             var rule: DeckTouchRule.Touch?
             let found: Target?
             if layout == .c {
-                let started = DeckTouchRule.Touch(startingAt: point, in: sideFrames, zoomPairOpen: zoomPairOpen)
+                let started = DeckTouchRule.Touch(startingAt: point, in: sideFrames, zoomPairOpen: zoomPairOpen,
+                                                  offNow: offNow)
                 rule = started
                 found = started.pressed
             } else {
@@ -331,6 +345,8 @@ final class DeckButtonRowView: UIView {
                 state.timer = press(key.keyCode, modifiers: { key.modifiers }, repeats: key.repeats, id: id)
                 extraViews[key]?.isPressed = true
             case .button(let button):
+                // "Off" just now: no vibration, nothing sent, nothing opens.
+                if button.isOff(offNow: offNow) { continue }
                 switch button.behaviour {
                 case .off:
                     // No vibration, nothing sent, nothing opens.
@@ -510,6 +526,8 @@ private final class DeckButtonView: UIView {
     let style: Style
     var isPressed = false { didSet { updateAppearance() } }
     var isOn = false { didSet { updateAppearance() } }
+    /// "Off" just now although it is wired: drawn faint and reported as not enabled.
+    var isOffNow = false { didSet { updateAppearance() } }
     /// Layout C only: where the picture is drawn, measured from this view's corner.
     var pictureFrame = CGRect.zero {
         didSet {
@@ -620,7 +638,7 @@ private final class DeckButtonView: UIView {
     }
 
     private func updateAppearance() {
-        let isOff = button.behaviour == .off
+        let isOff = button.behaviour == .off || isOffNow
         if style == .icon {
             // No box. At rest the picture is white at 55%; under a finger it is full white on a
             // circle of white at 14%; while its panel, pop-out or mode is active it is blue.

@@ -193,7 +193,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the sound messages")
     }
 
-    /// INV-1 and INV-2: adding codes 11 to 19 left codes 1 to 10 as they were, each message
+    /// INV-1 and INV-2: adding codes 11 to 24 left codes 1 to 10 as they were, each message
     /// still encodes under its own code, the next code is still unknown, and the format
     /// version is still 1: both apps skip a code they do not know, so no version raise is
     /// needed.
@@ -203,6 +203,7 @@ final class WireTests: XCTestCase {
             (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
             (.desktopRequest, 12), (.sound, 13), (.displayChoice, 14), (.displayChoiceRequest, 15),
             (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18), (.pointerPosition, 19),
+            (.appListRequest, 20), (.appList, 21), (.appIcon, 22), (.appOpenRequest, 23), (.appOpenResult, 24),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -222,12 +223,17 @@ final class WireTests: XCTestCase {
             (.displayPicture(DisplayPicture(which: .external, jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9]))), .displayPicture),
             (.displayLayout(DisplayLayoutReport(choice: .all, screens: [.init(id: 1, x: 0, y: 0.25, width: 1, height: 0.5)])), .displayLayout),
             (.pointerPosition(PointerPosition(x: 0.25, y: 0.75)), .pointerPosition),
+            (.appListRequest, .appListRequest),
+            (.appList(AppList(hostName: "Mac", apps: [MacApp(id: "/Applications/Safari.app", name: "Safari")])), .appList),
+            (.appIcon(AppIcon(id: "/Applications/Safari.app", png: Data([0x89, 0x50, 0x4E, 0x47]))), .appIcon),
+            (.appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app")), .appOpenRequest),
+            (.appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: true)), .appOpenResult),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 20, payload: Data(#"{"id":1}"#.utf8)), "code 20 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 25, payload: Data(#"{"id":1}"#.utf8)), "code 25 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }
@@ -720,6 +726,207 @@ final class WireTests: XCTestCase {
             let known = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary, "code \(code)")
             XCTAssertEqual(sent, known, "code \(code)")
         }
+    }
+
+    // MARK: - The launcher's messages, codes 20 to 24
+
+    private let safari = MacApp(id: "/Applications/Safari.app", name: "Safari")
+
+    /// INV-1, E06-REQ-04: the request for the Mac's apps is code 20 and empty, and a reader
+    /// ignores any bytes a later version puts in it.
+    func testTheAppListRequestIsCode20AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.appListRequest.rawValue, 20)
+        let (type, payload) = Message.appListRequest.encoded()
+        XCTAssertEqual(type, .appListRequest)
+        XCTAssertTrue(payload.isEmpty)
+        XCTAssertEqual(Array(Message.appListRequest.framed()), [0, 0, 0, 1, 20])
+        try roundTrip(.appListRequest)
+        XCTAssertEqual(try Message.decode(type: 20, payload: Data()), .appListRequest)
+        XCTAssertEqual(try Message.decode(type: 20, payload: Data([1, 2, 3])), .appListRequest, "bytes in it are ignored")
+        XCTAssertEqual(try Message.decode(type: 20, payload: Data(#"{"since":4}"#.utf8)), .appListRequest)
+    }
+
+    /// INV-1, E06-REQ-05: the app list is code 21, JSON with the Mac's name and each app's id
+    /// and name, in the Mac's order. The name may be left out, and the list may be empty.
+    func testTheAppListIsCode21AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.appList.rawValue, 21)
+        let tools = [MacApp(id: "/Applications/Tool.app", name: "Tool"), MacApp(id: "/Applications/Utilities/Tool.app", name: "Tool")]
+        for list in [AppList(hostName: "Sallvain's MacBook Pro", apps: [safari] + tools), AppList(apps: [safari]),
+                     AppList(hostName: "Mac", apps: []), AppList(hostName: "", apps: [MacApp(id: "", name: "")])] {
+            XCTAssertEqual(Message.appList(list).encoded().0, .appList)
+            try roundTrip(.appList(list))
+        }
+        // The words of the design, as another build sends them.
+        let words = #"{"hostName":"Sallvain's MacBook Pro","apps":[{"id":"/Applications/Safari.app","name":"Safari"}]}"#
+        XCTAssertEqual(try Message.decode(type: 21, payload: Data(words.utf8)),
+                       .appList(AppList(hostName: "Sallvain's MacBook Pro", apps: [safari])))
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Message.appList(AppList(hostName: "Sallvain's MacBook Pro", apps: [safari])).encoded().1) as? NSDictionary)
+        XCTAssertEqual(sent, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(words.utf8)) as? NSDictionary))
+        // No name: the field is optional. A field this build does not know is ignored.
+        XCTAssertEqual(try Message.decode(type: 21, payload: Data(#"{"apps":[]}"#.utf8)), .appList(AppList(apps: [])))
+        XCTAssertEqual(try Message.decode(type: 21, payload: Data(#"{"apps":[{"id":"a","name":"A","open":true}],"more":1}"#.utf8)),
+                       .appList(AppList(apps: [MacApp(id: "a", name: "A")])))
+        // The apps keep the Mac's order.
+        guard case .appList(let read)? = try Message.decode(type: 21, payload: Message.appList(AppList(apps: tools + [safari])).encoded().1) else {
+            return XCTFail("not an app list")
+        }
+        XCTAssertEqual(read.apps.map(\.id), ["/Applications/Tool.app", "/Applications/Utilities/Tool.app", "/Applications/Safari.app"])
+    }
+
+    /// INV-1, E06-REQ-05: an icon is code 22, the app's id with its length in front and then
+    /// the PNG. An id of no bytes and one of 300 bytes both round-trip, and so does an id with
+    /// letters that take more than one byte.
+    func testTheAppIconIsCode22AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.appIcon.rawValue, 22)
+        XCTAssertEqual(AppIcon.longestSide, 180)
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let long = "/Applications/" + String(repeating: "a", count: 282) + ".app"
+        XCTAssertEqual(long.utf8.count, 300)
+        for id in ["", "/Applications/Safari.app", long, "/Applications/Übersicht — 写真.app"] {
+            let icon = AppIcon(id: id, png: png)
+            XCTAssertEqual(Message.appIcon(icon).encoded().0, .appIcon)
+            try roundTrip(.appIcon(icon))
+            try roundTrip(.appIcon(AppIcon(id: id, png: Data())))
+        }
+        try roundTrip(.appIcon(AppIcon(id: "/Applications/Safari.app", png: Data(repeating: 0xAB, count: 60_000))))
+        // The bytes, written out by hand: length and code, the id's length, the id, the PNG.
+        XCTAssertEqual(Array(Message.appIcon(AppIcon(id: "/A.app", png: Data([1, 2, 3]))).framed()),
+                       [0, 0, 0, 12, 22, 0, 6, 0x2F, 0x41, 0x2E, 0x61, 0x70, 0x70, 1, 2, 3])
+        XCTAssertEqual(try Message.decode(type: 22, payload: Data([0, 6, 0x2F, 0x41, 0x2E, 0x61, 0x70, 0x70, 1, 2, 3])),
+                       .appIcon(AppIcon(id: "/A.app", png: Data([1, 2, 3]))))
+        XCTAssertEqual(Array(Message.appIcon(AppIcon(id: "", png: Data([9]))).framed()), [0, 0, 0, 4, 22, 0, 0, 9])
+        // 300 bytes of id need both bytes of the length: 0x012C.
+        XCTAssertEqual(Array(Message.appIcon(AppIcon(id: long, png: png)).encoded().1.prefix(2)), [0x01, 0x2C])
+        // An id too long for the length is cut after the last whole letter that fits, so what
+        // is sent still reads as an icon: here 65,535 bytes would end inside a two-byte "é".
+        let tooLong = "a" + String(repeating: "é", count: 40_000)
+        XCTAssertEqual(tooLong.utf8.count, 80_001)
+        guard case .appIcon(let cut)? = try Message.decode(type: 22, payload: Message.appIcon(AppIcon(id: tooLong, png: png)).encoded().1) else {
+            return XCTFail("not an icon")
+        }
+        XCTAssertEqual(cut.id, "a" + String(repeating: "é", count: 32_767))
+        XCTAssertEqual(cut.id.utf8.count, 65_535)
+        XCTAssertEqual(cut.png, png)
+    }
+
+    /// INV-1, E06-REQ-08, -25: the open request is code 23 and its answer code 24, both JSON
+    /// with the app's id; the answer says whether the app opened.
+    func testTheAppOpenRequestAndResultAreCodes23And24AndRoundTrip() throws {
+        XCTAssertEqual(MessageType.appOpenRequest.rawValue, 23)
+        XCTAssertEqual(MessageType.appOpenResult.rawValue, 24)
+        let words: [(UInt8, String, Message)] = [
+            (23, #"{"id":"/Applications/Safari.app"}"#, .appOpenRequest(AppOpenRequest(id: "/Applications/Safari.app"))),
+            (24, #"{"id":"/Applications/Safari.app","opened":false}"#,
+             .appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: false))),
+            (24, #"{"id":"/Applications/Safari.app","opened":true}"#,
+             .appOpenResult(AppOpenResult(id: "/Applications/Safari.app", opened: true))),
+        ]
+        for (code, text, message) in words {
+            XCTAssertEqual(try Message.decode(type: code, payload: Data(text.utf8)), message, "code \(code)")
+            let (type, payload) = message.encoded()
+            XCTAssertEqual(type.rawValue, code)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? NSDictionary, "code \(code)")
+            let known = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary, "code \(code)")
+            XCTAssertEqual(sent, known, "code \(code)")
+            try roundTrip(message)
+        }
+        try roundTrip(.appOpenRequest(AppOpenRequest(id: "")))
+        try roundTrip(.appOpenRequest(AppOpenRequest(id: "/Applications/Übersicht — 写真.app")))
+    }
+
+    /// INV-1: a launcher message that is cut short or is not what its code promises throws,
+    /// which ends the session as a bad hello does.
+    func testABadLauncherMessageThrows() {
+        // An icon: no length at all, half a length, a length longer than what follows, and an
+        // id that is not UTF-8.
+        for bytes in [[UInt8](), [0], [0, 5, 0x2F, 0x41], [0, 1]] {
+            XCTAssertThrowsError(try Message.decode(type: 22, payload: Data(bytes)), "\(bytes)") {
+                XCTAssertEqual($0 as? WireError, .truncated, "\(bytes)")
+            }
+        }
+        for bytes in [[UInt8]([0, 2, 0xC3, 0x28]), [0, 1, 0xFF, 1, 2, 3], [0, 3, 0xE2, 0x82, 0x41]] {
+            XCTAssertThrowsError(try Message.decode(type: 22, payload: Data(bytes)), "\(bytes)") {
+                XCTAssertEqual($0 as? WireError, .badValue, "\(bytes)")
+            }
+        }
+        // The three JSON messages: no bytes, words that are no JSON, a missing field, a field
+        // of the wrong kind.
+        let bad: [(UInt8, [String])] = [
+            (21, ["", "apps", "{}", #"{"hostName":"Mac"}"#, #"{"apps":"Safari"}"#, #"{"apps":[{"id":"a"}]}"#,
+                  #"{"apps":[{"name":"A"}]}"#, #"{"apps":[],"hostName":7}"#]),
+            (23, ["", "id", "{}", #"{"id":7}"#, #"{"path":"/Applications/Safari.app"}"#]),
+            (24, ["", "{}", #"{"id":"a"}"#, #"{"opened":true}"#, #"{"id":"a","opened":"yes"}"#]),
+        ]
+        for (code, texts) in bad {
+            for text in texts {
+                XCTAssertThrowsError(try Message.decode(type: code, payload: Data(text.utf8)), "code \(code): \(text)")
+            }
+        }
+    }
+
+    /// INV-1, INV-2, E06-REQ-13: a build from before the launcher reads a stream that holds
+    /// its five messages among a picture's format, pictures, sound and a pointer position. It
+    /// does not know codes 20 to 24, so `Message.decode` gives it nil for each and it goes on
+    /// with the next one: every other message comes out, in order, and nothing else does. So
+    /// an older Mac skips the phone's request, sends no list, and the phone says so after 5 s.
+    func testABuildWithoutTheLauncherReadsPastItsMessages() throws {
+        let launcher: [Message] = [
+            .appListRequest,
+            .appList(AppList(hostName: "Mac", apps: [safari, MacApp(id: "/Applications/Tool.app", name: "Tool")])),
+            .appIcon(AppIcon(id: safari.id, png: Data(repeating: 0x5A, count: 4_000))),
+            .appOpenRequest(AppOpenRequest(id: safari.id)),
+            .appOpenResult(AppOpenResult(id: safari.id, opened: false)),
+        ]
+        let others: [Message] = [
+            .videoFormat(VideoFormat(sps: Data([0x67, 1, 2, 3]), pps: Data([0x68, 9]))),
+            .videoFrame(VideoFrame(captureTime: 1_000_000, isKeyframe: true, data: Data(repeating: 0xAB, count: 500))),
+            .sound(SoundFrame(captureTime: 5_000_000, pcm: Data(repeating: 7, count: 3840))),
+            .pointerPosition(PointerPosition(x: 0.25, y: 0.75)),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data([1, 2, 3]))),
+        ]
+        var stream = Data()
+        for (index, message) in others.enumerated() {
+            stream.append(launcher[index].framed())
+            stream.append(message.framed())
+        }
+        // Two launcher messages in a row at the end.
+        stream.append(launcher[2].framed())
+        stream.append(launcher[4].framed())
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 19.
+        var read: [Message] = []
+        var skipped: [UInt8] = []
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 19 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                skipped.append(type)
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, [20, 21, 22, 23, 24, 22, 24])
+    }
+
+    /// INV-1: adding codes 20 to 24 left codes 18 and 19 as they were: the pointer position
+    /// byte for byte, the layout by the words a build without the launcher sends.
+    func testCodes18And19KeepTheirBytes() throws {
+        let position = Message.pointerPosition(PointerPosition(x: 0.25, y: 0.75))
+        XCTAssertEqual(Array(position.framed()), [0, 0, 0, 9, 19, 0x3E, 0x80, 0, 0, 0x3F, 0x40, 0, 0])
+        XCTAssertEqual(try Message.decode(type: 19, payload: Data([0x3E, 0x80, 0, 0, 0x3F, 0x40, 0, 0])), position)
+        let words = #"{"choice":"all","screens":[{"id":1,"x":0,"y":0.25,"width":1,"height":0.5}]}"#
+        let layout = Message.displayLayout(DisplayLayoutReport(choice: .all, screens: [.init(id: 1, x: 0, y: 0.25, width: 1, height: 0.5)]))
+        XCTAssertEqual(try Message.decode(type: 18, payload: Data(words.utf8)), layout)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: layout.encoded().1) as? NSDictionary)
+        XCTAssertEqual(sent, try XCTUnwrap(JSONSerialization.jsonObject(with: Data(words.utf8)) as? NSDictionary))
     }
 
     func testTruncatedPayloadThrows() {

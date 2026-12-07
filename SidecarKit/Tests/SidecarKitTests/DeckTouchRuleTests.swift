@@ -76,7 +76,7 @@ final class DeckTouchRuleTests: XCTestCase {
             }
         }
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .actsOnLift },
-                       [.keyboard, .emoji, .displays, .zoom, .extraKeys, .more])
+                       [.apps, .keyboard, .emoji, .displays, .zoom, .extraKeys, .more])
     }
 
     /// E01-REQ-08: a finger that leaves the area of an icon that acts on lift, then lifts, does
@@ -162,7 +162,7 @@ final class DeckTouchRuleTests: XCTestCase {
     /// nothing, and it never becomes a trackpad touch, however far it slides into the trackpad.
     func testATouchThatStartsOnAnOffIconIsSwallowed() throws {
         let frames = closed
-        let off: [DeckButton] = [.apps, .microphone]
+        let off: [DeckButton] = [.microphone]
         XCTAssertEqual(DeckButton.allCases.filter { $0.behaviour == .off }, off)
         for button in off {
             let area = try XCTUnwrap(frames.touchAreas[button])
@@ -181,6 +181,44 @@ final class DeckTouchRuleTests: XCTestCase {
                 XCTAssertTrue(slid.sendsNothing, "\(button)")
                 XCTAssertEqual(slid.lift(), .nothing, "\(button)")
             }
+        }
+    }
+
+    /// E06-REQ-01: while the Mac's picture is not showing, Apps is "off" just now. A touch that
+    /// starts on it is swallowed like one on Microphone: nothing is pressed, lifting does
+    /// nothing, and it never becomes a trackpad touch, however far it slides. With the picture
+    /// showing the same touch presses Apps and acts on lift. The other icons are as ever.
+    func testATouchThatStartsOnAppsWhileItIsOffJustNowIsSwallowed() throws {
+        let frames = closed
+        let offNow = DeckButton.offNow(isStreaming: false)
+        let area = try XCTUnwrap(frames.touchAreas[.apps])
+        for start in [CGPoint(x: area.midX, y: area.midY), CGPoint(x: area.minX + 1, y: area.minY + 1),
+                      CGPoint(x: area.maxX - 1, y: area.maxY - 1)] {
+            let started = DeckTouchRule.Touch(startingAt: start, in: frames, zoomPairOpen: false, offNow: offNow)
+            XCTAssertEqual(started.owner, .swallowed(.button(.apps)), "at \(start)")
+            XCTAssertTrue(started.sendsNothing)
+            XCTAssertNil(started.pressed)
+            XCTAssertEqual(started.lift(), .nothing, "nothing opens")
+            let into = CGPoint(x: start.x + 100, y: start.y)
+            XCTAssertEqual(DeckTouchRule.owner(ofTouchStartingAt: into, in: frames, zoomPairOpen: false, offNow: offNow), .trackpad)
+            let slid = slide(started, from: start, to: into, in: frames)
+            XCTAssertEqual(slid.owner, .swallowed(.button(.apps)), "the touch changed owner")
+            XCTAssertTrue(slid.sendsNothing)
+            XCTAssertEqual(slid.lift(), .nothing)
+
+            // The same touch while the picture shows: a press that opens the sheet on lift.
+            let streaming = DeckTouchRule.Touch(startingAt: start, in: frames, zoomPairOpen: false,
+                                                offNow: DeckButton.offNow(isStreaming: true))
+            XCTAssertEqual(streaming.owner, .press(.button(.apps)), "at \(start)")
+            XCTAssertEqual(streaming.lift(), .action(.apps))
+            XCTAssertEqual(touch(at: start, in: frames).owner, .press(.button(.apps)), "nothing is off unless it is said to be")
+        }
+        // Every other icon is owned as it is with nothing off just now.
+        for button in DeckButton.allCases where button != .apps {
+            let other = try XCTUnwrap(frames.touchAreas[button])
+            let point = CGPoint(x: other.midX, y: other.midY)
+            XCTAssertEqual(DeckTouchRule.owner(ofTouchStartingAt: point, in: frames, zoomPairOpen: false, offNow: offNow),
+                           DeckTouchRule.owner(ofTouchStartingAt: point, in: frames, zoomPairOpen: false), "\(button)")
         }
     }
 
