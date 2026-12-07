@@ -147,12 +147,10 @@ public enum ExtraKey: String, CaseIterable, Sendable {
     }
 }
 
-/// The two buttons of the pair the Zoom button opens, left to right.
+/// The two buttons of the pair the Zoom button opens, left to right. Each steps the picture's
+/// zoom one level (`PictureZoom`), and is "off" while it has no level left to go to.
 public enum ZoomButton: String, CaseIterable, Sendable {
     case zoomOut, zoomIn
-
-    /// False draws both "off": what they do belongs to a later change (epic-picture-zoom).
-    public static let isWired = false
 
     /// The identifier the simulator check finds the button by.
     public var identifier: String {
@@ -175,8 +173,9 @@ public enum ZoomButton: String, CaseIterable, Sendable {
 public enum DeckTarget: Equatable, Sendable {
     case button(DeckButton)
     case extraKey(ExtraKey)
-    /// The open Zoom pair. Zoom out and zoom in are "off", so the touch does nothing; it belongs
-    /// to the pair so that whatever lies under it gets nothing either.
+    /// The open Zoom pair: zoom out on its left half, zoom in on its right
+    /// (`DeckLayoutA.ZoomPair.button(at:)`). A touch on a half that is "off" does nothing; it
+    /// still belongs to the pair, so that whatever lies under it gets nothing either.
     case zoomPair
 }
 
@@ -272,6 +271,17 @@ public enum DeckLayoutA {
         public var capsule: CGRect
         /// The capsule's left and right halves: every touch on the capsule belongs to one of them.
         public var buttons: [ZoomButton: CGRect]
+
+        /// Which half a touch at `x` is on, in the coordinates the capsule is given in: zoom
+        /// out on the left half, zoom in on the right, nil left or right of the capsule. Only
+        /// `x` counts. How far above or below the capsule a touch still belongs to the pair is
+        /// the caller's to decide: layout A gives the pair the row's whole height.
+        public func button(at x: CGFloat) -> ZoomButton? {
+            ZoomButton.allCases.first { button in
+                guard let half = buttons[button] else { return false }
+                return half.minX <= x && x < half.maxX
+            }
+        }
     }
 
     /// Top of one keyboard row and its height, inside the keyboard's own area.

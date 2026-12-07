@@ -223,23 +223,29 @@ final class DeckTouchRuleTests: XCTestCase {
         XCTAssertEqual(touch(at: CGPoint(x: undo.midX, y: undo.maxY + 1), in: frames).owner, .trackpad)
     }
 
-    /// E01-REQ-16, -23, -24: a touch that starts on the open Zoom pair is swallowed, since zoom
-    /// out and zoom in are off. A touch that starts on the trackpad outside the pair is the
-    /// trackpad's, and stays so while it slides under the pair. Closed, the pair takes nothing.
+    /// E01-REQ-23, -24, E05-REQ-02, -03: a touch that starts on the open Zoom pair is a press
+    /// of the pair, so the view takes it; the view steps the zoom itself, so this rule's lift
+    /// does nothing. It never becomes a trackpad touch. A touch that starts on the trackpad
+    /// outside the pair is the trackpad's, and stays so while it slides under the pair. Closed,
+    /// the pair takes nothing.
     func testTheOpenZoomPair() throws {
         let frames = closed
         let pair = frames.zoomPair.capsule
-        XCTAssertFalse(ZoomButton.isWired)
         for point in [CGPoint(x: pair.midX, y: pair.midY), CGPoint(x: pair.minX + 1, y: pair.minY + 1),
                       CGPoint(x: pair.maxX - 1, y: pair.maxY - 1)] {
             let started = touch(at: point, in: frames, zoomPairOpen: true)
-            XCTAssertEqual(started.owner, .swallowed(.zoomPair), "\(point)")
-            XCTAssertTrue(started.sendsNothing)
+            XCTAssertEqual(started.owner, .press(.zoomPair), "\(point)")
+            XCTAssertEqual(started.pressed, .zoomPair, "\(point)")
+            XCTAssertFalse(started.sendsNothing)
             XCTAssertEqual(started.lift(), .nothing)
-            // Sliding off the pair into the trackpad sends nothing either.
+            XCTAssertEqual(started.lift(cancelled: true), .nothing)
+            XCTAssertTrue(DeckTouchRule.fingerIsOn(.zoomPair, at: point, in: frames))
+            // Sliding off the pair into the trackpad leaves it the pair's touch: the trackpad
+            // gets nothing of it.
             let slid = slide(started, from: point, to: CGPoint(x: 300, y: 380), in: frames)
-            XCTAssertEqual(slid.owner, .swallowed(.zoomPair))
+            XCTAssertEqual(slid.owner, .press(.zoomPair))
             XCTAssertEqual(slid.lift(), .nothing)
+            XCTAssertFalse(DeckTouchRule.fingerIsOn(.zoomPair, at: CGPoint(x: 300, y: 380), in: frames))
             // Once the pair is closed the same point is the trackpad's.
             XCTAssertEqual(touch(at: point, in: frames, zoomPairOpen: false).owner, .trackpad, "\(point)")
         }

@@ -189,3 +189,51 @@ source_spec: `tickets/epic-display-choice/tickets/story-all-displays-shows-every
 severity: low
 reason: Read in the code: AllDisplaysPicture.startTimer makes its timer on the queue it is given, the pipeline's capture queue. Its callback (draw) never calls MainActor.assumeIsolated, so nothing crashes, and every call into AllDisplaysPicture is on that one queue. The harm is to a later change: someone following AGENTS.md's rule to the letter would move this timer to the main queue, and draw would then run beside setFrame on two queues at once. One sentence in AGENTS.md naming the exception fixes it; a review pass may not patch AGENTS.md.
 status: open
+
+### DW-25: The four new simulator tests and the three changed Zoom-pair tests have never run, so E05-REQ-18 (the simulator check covers zoom and passes) is not yet shown.
+origin: spec-deferred 865091b7a5be
+location: PhoneSimTests/SimulatorCheckUITests.swift (the four testZoom… tests)
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: They run only on GitHub ("Phone app in the iPhone Duo simulator"); this build compiled them (TEST BUILD SUCCEEDED) and did not push. Reading them against the app code found no wrong expectation. What settles it: the GitHub simulator check on this branch once it is pushed. Their tolerances (0.015 on a corner tap, 0.02 to 0.03 on a drag) and the AXe two-finger tap on the picture are new and unproven. (declared severity: medium (unverified))
+status: open
+
+### DW-26: testZoomLeavesTheTrackpadsSpeedAsItWas may fail its 10% limit from timing alone on a slow runner.
+origin: spec-deferred 0c6d74ff8581
+location: PhoneSimTests/SimulatorCheckUITests.swift (testZoomLeavesTheTrackpadsSpeedAsItWas); SidecarKit/Sources/SidecarKit/PointerTracker.swift:24
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: Zoom never touches the trackpad code, so the two strokes differ only in when their movement callbacks arrive. PointerTracker.delta works out speed from CACurrentMediaTime gaps floored at 1/240 s: a 40 pt/s stroke delivered evenly is multiplied by about 1.07, the same movement delivered 1/240 s apart by about 1.27. By that arithmetic more than half of one stroke's callbacks would have to arrive in bursts, and none of the other's, to reach 10%. The 10% limit is the story's own (E05-REQ-09), so it was not widened. What settles it: the two distances the test prints in its first GitHub runs. (declared severity: medium (unverified))
+status: open
+
+### DW-27: When a connection the Mac starts takes a live session's place, the stream view keeps drawing and sending touches to the old, stopped session; the zoom's return to 1x on that swap is therefore
+origin: spec-deferred 19cd2db607d1
+location: Phone/StreamView.swift:12; Phone/PhoneApp.swift:268; Phone/PhoneApp.swift:601
+source_spec: `tickets/epic-picture-zoom/tickets/story-zoom-in-and-out-with-taps-landing-on-the-right-spot-plan.md`
+severity: medium
+reason: Older than this change. StreamUIView holds its session as `private let session` set once in StreamView.makeUIView; updateUIView never replaces it and nothing gives StreamScreen or StreamView an `.id`, while PhoneModel.incomingStateChanged stops the old session and puts the new one in the same StreamScreen. This change only added `zoom.reset()` to the existing `.onChange(of: ObjectIdentifier(session))`. The simulator test's reconnect goes through Disconnect and the list of Macs, which builds a new StreamScreen, so it would pass without that reset. What happens on a real phone when the swap occurs is unverified; settle it by connecting from the Mac menu during a live session and touching the picture. (declared severity: medium (unverified))
+status: open
+
+### DW-28: The two new simulator tests have never run, so E05-REQ-18 and the story's Verify line (nine positions from corner to corner at 3x, the pointer inside the view after each) are not yet shown.
+origin: spec-deferred 86726b6dca87
+location: PhoneSimTests/SimulatorCheckUITests.swift (testZoomFollowsThePointerTheMacReports, testZoomStepsKeepTheReportedPointerInView); Phone/StreamView.swift (writeZoomReading)
+source_spec: `tickets/epic-picture-zoom/tickets/story-the-zoomed-picture-follows-the-mac-pointer-plan.md`
+severity: medium
+reason: They run only on GitHub ("Phone app in the iPhone Duo simulator"); this build compiled them (TEST BUILD SUCCEEDED) and did not push. They are the first tests to read an accessibility value from the picture itself, an element with the "allows direct interaction" trait; the hinge and sound readings they are modelled on sit on plain invisible views. Whether the test runner returns the value for that element cannot be told from the code. What settles it: the first GitHub simulator run on this branch. If both tests fail at their first reading, the value is not being returned and the reading has to move to a plain invisible view. (declared severity: medium (unverified))
+status: open
+
+### DW-29: In Built-in Display the Mac works out the pointer's position against the display the phone's display copies, while a touch on the picture is placed against the phone's own display; if macOS gives the
+origin: spec-deferred e5f4c5f38a17
+location: Host/Pipeline.swift (pictureFrame); Host/InputInjector.swift:50
+source_spec: `tickets/epic-picture-zoom/tickets/story-the-zoomed-picture-follows-the-mac-pointer-plan.md`
+severity: medium
+reason: Pipeline.pictureFrame uses CGDisplayBounds(CGDisplayMirrorsDisplay(displayID)), as InputInjector.bringPointerToDisplay does; InputInjector.handle(PointerEvent) uses CGDisplayBounds(displayID), which is older than this change. Whether the two bounds ever differ on a real Mac is unknown here. If they do, the pointer's frame is the one the pointer really moves in, so the touch mapping would be the one that is off. What settles it: on the real Mac with Built-in Display chosen, compare the bounds macOS reports for the Sidecar Mini display and for the main display, and do checklist step 57 (e). (declared severity: medium (unverified))
+status: open
+
+### DW-30: When a connection the Mac starts takes a live session's place, the stream view goes on listening to the old session's pointer positions, so the zoomed picture does not follow the new session's
+origin: spec-deferred fa64a0bc18f3
+location: Phone/StreamView.swift (StreamUIView.init, followPointer); Phone/PhoneApp.swift:268
+source_spec: `tickets/epic-picture-zoom/tickets/story-the-zoomed-picture-follows-the-mac-pointer-plan.md`
+severity: low
+reason: Same root cause as the item story 1 deferred, and older than this change: StreamUIView keeps the session it was made with (`private let session`), and nothing gives the stream view a new identity when PhoneModel puts another session in the same screen. This change set `session.onPointerPosition` in the view's init, so following shares that fault; the deck's zoom buttons do read the new session's position. In that state the picture itself is already the old session's. What settles it: fixing the root cause (a new stream view for a new session), then connecting from the Mac menu during a live session.
+status: open

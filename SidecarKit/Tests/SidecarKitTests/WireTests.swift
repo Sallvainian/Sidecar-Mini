@@ -21,6 +21,7 @@ final class WireTests: XCTestCase {
         try roundTrip(.pointer(PointerEvent(phase: .drag, button: .right, x: 0.25, y: 0.75)))
         try roundTrip(.scroll(ScrollEvent(dx: -3.5, dy: 12)))
         try roundTrip(.keyframeRequest)
+        try roundTrip(.pointerPosition(PointerPosition(x: 0.25, y: 0.75)))
     }
 
     func testUnknownTypeIsIgnored() throws {
@@ -192,7 +193,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the sound messages")
     }
 
-    /// INV-1 and INV-2: adding codes 11 to 18 left codes 1 to 10 as they were, each message
+    /// INV-1 and INV-2: adding codes 11 to 19 left codes 1 to 10 as they were, each message
     /// still encodes under its own code, the next code is still unknown, and the format
     /// version is still 1: both apps skip a code they do not know, so no version raise is
     /// needed.
@@ -201,7 +202,7 @@ final class WireTests: XCTestCase {
             (.hello, 1), (.screenChanged, 2), (.videoFormat, 3), (.videoFrame, 4), (.pointer, 5), (.scroll, 6),
             (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
             (.desktopRequest, 12), (.sound, 13), (.displayChoice, 14), (.displayChoiceRequest, 15),
-            (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18),
+            (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18), (.pointerPosition, 19),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -220,12 +221,13 @@ final class WireTests: XCTestCase {
             (.displayPicturesRequest(DisplayPicturesRequest(on: true)), .displayPicturesRequest),
             (.displayPicture(DisplayPicture(which: .external, jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9]))), .displayPicture),
             (.displayLayout(DisplayLayoutReport(choice: .all, screens: [.init(id: 1, x: 0, y: 0.25, width: 1, height: 0.5)])), .displayLayout),
+            (.pointerPosition(PointerPosition(x: 0.25, y: 0.75)), .pointerPosition),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 19, payload: Data(#"{"id":1}"#.utf8)), "code 19 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 20, payload: Data(#"{"id":1}"#.utf8)), "code 20 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }
@@ -526,6 +528,130 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the screen layouts")
     }
 
+    // MARK: - The Mac's pointer position, code 19
+
+    /// E05-REQ-13, INV-1: the pointer position is a new message, code 19, the next free number.
+    /// (0.25, 0.75) encodes as that code with the two numbers as 4 bytes each, `3E800000
+    /// 3F400000`, and decodes to the same value. So does a pointer that is off the picture,
+    /// (−0.1, 1.1): numbers below 0 and above 1 arrive as they were sent.
+    func testThePointerPositionIsCode19AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.pointerPosition.rawValue, 19)
+        let inside = PointerPosition(x: 0.25, y: 0.75)
+        let (type, payload) = Message.pointerPosition(inside).encoded()
+        XCTAssertEqual(type, .pointerPosition)
+        XCTAssertEqual(Array(payload), [0x3E, 0x80, 0, 0, 0x3F, 0x40, 0, 0])
+        // On the wire: the length, the code, then the two numbers. 13 bytes.
+        XCTAssertEqual(Array(Message.pointerPosition(inside).framed()), [0, 0, 0, 9, 19, 0x3E, 0x80, 0, 0, 0x3F, 0x40, 0, 0])
+        XCTAssertEqual(try Message.decode(type: 19, payload: Data([0x3E, 0x80, 0, 0, 0x3F, 0x40, 0, 0])), .pointerPosition(inside))
+        try roundTrip(.pointerPosition(inside))
+
+        // Off the picture on the left and below it: not moved to the nearest edge.
+        let outside = PointerPosition(x: -0.1, y: 1.1)
+        guard case .pointerPosition(let back)? = try Message.decode(type: 19, payload: Message.pointerPosition(outside).encoded().1) else {
+            return XCTFail("a pointer off the picture did not decode as a pointer position")
+        }
+        XCTAssertEqual(back.x, -0.1)
+        XCTAssertEqual(back.y, 1.1)
+        XCTAssertEqual(back, outside)
+
+        // The corners, the edges, far off the picture, and numbers that are no round ones.
+        let others: [(Float, Float)] = [(0, 0), (1, 1), (0, 1), (0.5, 0.5), (1.0 / 3, 2.0 / 3), (-3.5, 12), (1e30, -1e30)]
+        for (x, y) in others {
+            XCTAssertEqual(Message.pointerPosition(PointerPosition(x: x, y: y)).encoded().0, .pointerPosition)
+            try roundTrip(.pointerPosition(PointerPosition(x: x, y: y)))
+        }
+        // The same bytes under the touch's code are another message, or none.
+        XCTAssertNotEqual(try? Message.decode(type: MessageType.scroll.rawValue, payload: payload), .pointerPosition(inside))
+    }
+
+    /// E05-REQ-13: which positions are in the picture. Both numbers 0…1 with the edges
+    /// included; `place` is the same two numbers, and nil for a pointer that is off the picture.
+    func testAPointerPositionIsInThePictureFrom0To1WithTheEdges() {
+        for (x, y): (Float, Float) in [(0, 0), (1, 1), (0, 1), (1, 0), (0.25, 0.75), (0.5, 0.5)] {
+            let position = PointerPosition(x: x, y: y)
+            XCTAssertTrue(position.isInPicture, "\(x), \(y)")
+            XCTAssertEqual(position.place, CGPoint(x: CGFloat(x), y: CGFloat(y)), "\(x), \(y)")
+        }
+        for (x, y): (Float, Float) in [(-0.1, 0.5), (1.1, 0.5), (0.5, -0.2), (0.5, 1.3), (-0.0001, 0), (1, 1.0001), (2, 2),
+                                       (.nan, 0.5), (0.5, .infinity)] {
+            let position = PointerPosition(x: x, y: y)
+            XCTAssertFalse(position.isInPicture, "\(x), \(y)")
+            XCTAssertNil(position.place, "\(x), \(y)")
+        }
+    }
+
+    /// E05-REQ-13: a pointer position shorter than its two numbers is refused as truncated,
+    /// and one that carries NaN or infinity as a bad value, so the phone never places its view
+    /// by a number that is none.
+    func testABadPointerPositionThrows() {
+        for length in 0..<8 {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.pointerPosition.rawValue, payload: Data(count: length)),
+                                 "\(length) bytes") {
+                XCTAssertEqual($0 as? WireError, .truncated, "\(length) bytes")
+            }
+        }
+        XCTAssertEqual(try Message.decode(type: MessageType.pointerPosition.rawValue, payload: Data(count: 8)),
+                       .pointerPosition(PointerPosition(x: 0, y: 0)))
+        for bad: Float in [.nan, .infinity, -.infinity] {
+            for position in [PointerPosition(x: bad, y: 0.5), PointerPosition(x: 0.5, y: bad)] {
+                let (type, payload) = Message.pointerPosition(position).encoded()
+                XCTAssertThrowsError(try Message.decode(type: type.rawValue, payload: payload), "\(position)") {
+                    XCTAssertEqual($0 as? WireError, .badValue, "\(position)")
+                }
+            }
+        }
+    }
+
+    /// INV-1, INV-2: a build from before this message reads a stream that holds it among a
+    /// picture's format, a picture, sound and a desktop list. It does not know code 19, so
+    /// `Message.decode` gives it nil for each and it goes on with the next one: every other
+    /// message comes out, in order, and nothing else does. So an older phone paired with a
+    /// newer Mac shows the picture and zooms as before, without following the pointer.
+    func testABuildWithoutThePointerPositionReadsPastIt() throws {
+        let position = Message.pointerPosition(PointerPosition(x: 0.25, y: 0.75))
+        let others: [Message] = [
+            .videoFormat(VideoFormat(sps: Data([0x67, 1, 2, 3]), pps: Data([0x68, 9]))),
+            .videoFrame(VideoFrame(captureTime: 1_000_000, isKeyframe: true, data: Data(repeating: 0xAB, count: 500))),
+            .sound(SoundFrame(captureTime: 5_000_000, pcm: Data(repeating: 7, count: 3840))),
+            .desktops(DesktopList(ids: [11, 12], current: 12)),
+            .displayLayout(twoScreenLayout),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data([1, 2, 3]))),
+        ]
+        // A position before, between and after the others, two in a row once, and one that is
+        // off the picture.
+        var stream = Data()
+        stream.append(position.framed())
+        for (index, message) in others.enumerated() {
+            stream.append(message.framed())
+            stream.append(position.framed())
+            if index == 1 { stream.append(Message.pointerPosition(PointerPosition(x: -0.1, y: 1.1)).framed()) }
+        }
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 18.
+        var read: [Message] = []
+        var skipped = 0
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 18 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                XCTAssertEqual(type, 19, "skipped a message of code \(type)")
+                skipped += 1
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, others.count + 2, "the pointer positions")
+        // The picture right after a pointer position came out whole.
+        XCTAssertEqual(read[1], others[1])
+    }
+
     /// INV-1: adding code 18 left codes 14 to 17 as they were. The picture message is compared
     /// with its bytes written out by hand, length and code included, and the three JSON
     /// messages still read and write the words a build without code 18 sends.
@@ -612,6 +738,8 @@ final class WireTests: XCTestCase {
                 .scroll(ScrollEvent(dx: 1, dy: bad)),
                 .relativePointer(RelativePointerEvent(kind: .move, dx: bad, dy: 1)),
                 .relativePointer(RelativePointerEvent(kind: .move, dx: 1, dy: bad)),
+                .pointerPosition(PointerPosition(x: bad, y: 0.5)),
+                .pointerPosition(PointerPosition(x: 0.5, y: bad)),
             ]
             for message in messages {
                 let (type, payload) = message.encoded()

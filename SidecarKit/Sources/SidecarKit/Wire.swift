@@ -33,6 +33,7 @@ public enum MessageType: UInt8 {
     case displayPicturesRequest = 16 // client → host: DisplayPicturesRequest (JSON), sheet pictures on or off
     case displayPicture = 17 // host → client: DisplayPicture, one small picture for the Displays sheet
     case displayLayout = 18  // host → client: DisplayLayoutReport (JSON), where each Mac screen is in the picture
+    case pointerPosition = 19 // host → client: PointerPosition, where the Mac's pointer is in the picture
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -255,6 +256,37 @@ public struct DisplayLayoutReport: Codable, Equatable, Sendable {
     }
 }
 
+/// Where the Mac's pointer is in the picture the phone shows, as the Mac sends it: once the
+/// phone's display is ready, then again each time the pointer has moved, whoever moved it (the
+/// phone's trackpad, a touch on the picture, or the Mac's own mouse). The phone uses it to keep
+/// the pointer in sight while the picture is magnified (`PictureZoom`).
+///
+/// On the wire: `[f32 x][f32 y]`. 0…1 is inside the picture; below 0 or above 1 the pointer is
+/// off the picture on that side. NaN and infinity are refused. `x` is a share of the picture's
+/// width from its left edge and `y` of its height from its top, as in `PointerEvent`, and the
+/// Mac sends the numbers as they are, never moved to the nearest edge, so the phone can tell a
+/// pointer on another screen from one at the picture's edge. A build that does not know code
+/// 19 skips it, so an older phone zooms without following the pointer.
+public struct PointerPosition: Equatable, Sendable {
+    public var x: Float
+    public var y: Float
+
+    public init(x: Float, y: Float) {
+        self.x = x
+        self.y = y
+    }
+
+    /// Whether the pointer is on the picture: both numbers 0…1, the edges included.
+    public var isInPicture: Bool {
+        (0...1).contains(x) && (0...1).contains(y)
+    }
+
+    /// The same two numbers as a place in the picture; nil when the pointer is not in it.
+    public var place: CGPoint? {
+        isInPicture ? CGPoint(x: CGFloat(x), y: CGFloat(y)) : nil
+    }
+}
+
 public enum PointerPhase: UInt8 {
     case hover = 0, down = 1, drag = 2, up = 3
 }
@@ -426,6 +458,7 @@ public enum Message: Equatable {
     case displayPicturesRequest(DisplayPicturesRequest)
     case displayPicture(DisplayPicture)
     case displayLayout(DisplayLayoutReport)
+    case pointerPosition(PointerPosition)
 }
 
 public enum WireError: Error, Equatable {
@@ -483,6 +516,9 @@ extension Message {
             return (.displayPicture, w.data)
         case .displayLayout(let report):
             return (.displayLayout, (try? JSONEncoder().encode(report)) ?? Data())
+        case .pointerPosition(let p):
+            w.f32(p.x); w.f32(p.y)
+            return (.pointerPosition, w.data)
         }
     }
 
@@ -543,6 +579,8 @@ extension Message {
             return .displayPicture(DisplayPicture(which: which, jpeg: r.rest()))
         case .displayLayout:
             return .displayLayout(try JSONDecoder().decode(DisplayLayoutReport.self, from: payload))
+        case .pointerPosition:
+            return .pointerPosition(PointerPosition(x: try r.finiteF32(), y: try r.finiteF32()))
         }
     }
 
@@ -596,6 +634,7 @@ struct ByteReader {
     mutating func f32() throws -> Float { Float(bitPattern: try u32()) }
     /// A position or distance in an input message. NaN and infinity are refused: no touch produces
     /// them, and the Mac would crash or lose track of the cursor turning them into screen points.
+    /// The Mac's pointer position (code 19) is read the same way: the phone places its view by it.
     mutating func finiteF32() throws -> Float {
         let value = try f32()
         guard value.isFinite else { throw WireError.badValue }

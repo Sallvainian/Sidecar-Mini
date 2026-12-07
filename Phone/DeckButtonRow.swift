@@ -13,7 +13,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// Two things the row can show on top of that. The six extra keys take the desktops' room and
 /// act as keys that send only their own shortcut. The Zoom pair is a capsule over Emoji and
 /// Displays: it takes every touch that lands on it, and a touch anywhere else closes it without
-/// losing that touch.
+/// losing that touch. Its two halves, zoom out and zoom in, each step the picture's zoom when the
+/// finger lifts from the half it touched; a half with no level left to go to is "off".
 ///
 /// The same view also draws layout B, where it lies over the whole deck: the ten buttons are
 /// keys in a column on each side of the trackpad, and the six extra keys and the Zoom pair are on
@@ -69,8 +70,19 @@ final class DeckButtonRowView: UIView {
     }
     /// Whether the zoom out and zoom in pair shows.
     var zoomPairOpen = false {
-        didSet { zoomPair.isHidden = !zoomPairOpen }
+        didSet {
+            zoomPair.isHidden = !zoomPairOpen
+            if oldValue, !zoomPairOpen { dropZoomPairTouches() }
+        }
     }
+    /// The halves of the Zoom pair that are "off": zoom out while the picture is at 1x, zoom in
+    /// while it is at 4x. An "off" half is drawn faint and a touch on it does nothing.
+    var zoomOff: Set<ZoomButton> = [] {
+        didSet { zoomPair.off = zoomOff }
+    }
+    /// A finger lifted from zoom out or zoom in, on the half it touched: one zoom step. Nothing
+    /// is sent to the Mac for it.
+    var onZoomStep: ((ZoomButton) -> Void)?
     /// Layouts B and C only: whether the keys are hidden, which puts the six extra keys at the
     /// top of the big trackpad and, in layout C, spreads the icons over its height.
     var keysHidden = false {
@@ -87,8 +99,8 @@ final class DeckButtonRowView: UIView {
     /// above or below a button still belongs to it.
     static let touchMargin: CGFloat = 3
 
-    /// What a finger landed on. The open Zoom pair's buttons are "off", so a touch on it does
-    /// nothing; it belongs to the pair so that Emoji and Displays under it get nothing either.
+    /// What a finger landed on. A touch on the open Zoom pair belongs to the pair, also on a
+    /// half that is "off", so that Emoji and Displays under it get nothing.
     private typealias Target = DeckTarget
 
     private struct TouchState {
@@ -96,6 +108,9 @@ final class DeckButtonRowView: UIView {
         var timer: Timer?
         /// The finger slid off a button that acts on lift: lifting does nothing.
         var slidOff = false
+        /// The half of the Zoom pair the touch started on, when it started on one that was
+        /// not "off".
+        var zoomHalf: ZoomButton?
         /// Layout C only: the touch rule's own record of this touch, which says whether the
         /// finger is still on its icon and what lifting does.
         var rule: DeckTouchRule.Touch?
@@ -154,6 +169,14 @@ final class DeckButtonRowView: UIView {
             return DeckLayoutC.frames(deck: bounds.size, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
         }
         return DeckLayoutB.frames(deck: bounds.size, keyboardHidden: keysHidden, extraKeysOpen: extraKeysOpen)
+    }
+
+    /// The Zoom pair's capsule and halves for this view. Across, they are in the view's own
+    /// coordinates in every layout: layout A's row starts at the deck's left edge.
+    private var pairFrames: DeckLayoutA.ZoomPair {
+        if layout != .a { return sideFrames.zoomPair }
+        return DeckLayoutA.frames(deck: CGSize(width: bounds.width, height: 0), keyboardHidden: false,
+                                  extraKeysOpen: extraKeysOpen).zoomPair
     }
 
     override func layoutSubviews() {
@@ -221,8 +244,8 @@ final class DeckButtonRowView: UIView {
     /// capsule belongs to it, so no strip above or below it reaches the buttons underneath.
     ///
     /// In layout B the rule is `DeckLayoutB.Frames.target`, which the package's tests prove.
-    /// In layout C it is `DeckTouchRule`: what the touch presses, or the "off" icon or open Zoom
-    /// pair that swallows it. Nil there is a touch the trackpad or the keyboard keeps.
+    /// In layout C it is `DeckTouchRule`: what the touch presses, or the "off" icon that
+    /// swallows it. Nil there is a touch the trackpad or the keyboard keeps.
     private func target(at point: CGPoint) -> Target? {
         if layout == .b { return sideFrames.target(at: point, zoomPairOpen: zoomPairOpen) }
         if layout == .c {
@@ -263,6 +286,12 @@ final class DeckButtonRowView: UIView {
         return hit
     }
 
+    /// The half of the open Zoom pair a point is on, zoom out or zoom in; nil off the pair.
+    private func zoomHalf(at point: CGPoint) -> ZoomButton? {
+        guard bounds.contains(point), target(at: point) == .zoomPair else { return nil }
+        return pairFrames.button(at: point.x)
+    }
+
     /// Every touch-down in the window passes here before its own view gets it. While the Zoom
     /// pair is open, one that is not on the pair or the Zoom button is reported, so the pair
     /// closes; the touch itself goes on to its view untouched.
@@ -279,7 +308,7 @@ final class DeckButtonRowView: UIView {
         for touch in touches {
             let point = touch.location(in: self)
             // Layout C asks the touch rule what this touch presses. Nothing, for a touch on an
-            // "off" icon or the open Zoom pair: no vibration and nothing sent.
+            // "off" icon: no vibration and nothing sent.
             var rule: DeckTouchRule.Touch?
             let found: Target?
             if layout == .c {
@@ -294,9 +323,10 @@ final class DeckButtonRowView: UIView {
             var state = TouchState(target: target, rule: rule)
             switch target {
             case .zoomPair:
-                // Zoom out and zoom in are off: no vibration, nothing sent, and nothing for
-                // Emoji and Displays under them.
-                continue
+                // A half that is "off": no vibration and no step, and nothing for what lies
+                // under the capsule either. Otherwise the half steps the zoom on lift.
+                guard let half = pairFrames.button(at: point.x), !zoomOff.contains(half) else { continue }
+                state.zoomHalf = half
             case .extraKey(let key):
                 state.timer = press(key.keyCode, modifiers: { key.modifiers }, repeats: key.repeats, id: id)
                 extraViews[key]?.isPressed = true
@@ -314,15 +344,24 @@ final class DeckButtonRowView: UIView {
             }
             haptics.impactOccurred(intensity: 0.6)
             self.touches[id] = state
+            if state.zoomHalf != nil { showPressedZoomHalves() }
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             let id = ObjectIdentifier(touch)
-            guard let state = self.touches[id], case .button(let button) = state.target,
-                  button.behaviour == .actsOnLift, !state.slidOff else { continue }
+            guard let state = self.touches[id], !state.slidOff else { continue }
             let point = touch.location(in: self)
+            if let half = state.zoomHalf {
+                // The Zoom pair, the same in all three layouts: off the half the touch started
+                // on is off the button, and sliding back does not undo it.
+                guard zoomHalf(at: point) != half else { continue }
+                self.touches[id]?.slidOff = true
+                showPressedZoomHalves()
+                continue
+            }
+            guard case .button(let button) = state.target, button.behaviour == .actsOnLift else { continue }
             if var rule = state.rule {
                 // Layout C: off the icon's own touch area is off the icon.
                 rule.move(to: point, in: sideFrames)
@@ -350,7 +389,11 @@ final class DeckButtonRowView: UIView {
             state.timer?.invalidate()
             switch state.target {
             case .zoomPair:
-                break
+                guard let half = state.zoomHalf else { break }
+                showPressedZoomHalves()
+                // One step, when the finger lifts from the half it started on and that half
+                // has not turned "off" under it.
+                if !cancelled, !state.slidOff, !zoomOff.contains(half) { onZoomStep?(half) }
             case .extraKey(let key):
                 release(key)
             case .button(let button):
@@ -390,6 +433,17 @@ final class DeckButtonRowView: UIView {
             touches[id] = nil
             release(key)
         }
+    }
+
+    /// The Zoom pair closed with fingers still on it: lifting them later does nothing.
+    private func dropZoomPairTouches() {
+        for (id, state) in touches where state.target == .zoomPair { touches[id] = nil }
+        showPressedZoomHalves()
+    }
+
+    /// Draws as pressed the halves of the Zoom pair that have a finger on them.
+    private func showPressedZoomHalves() {
+        zoomPair.pressed = Set(touches.values.filter { !$0.slidOff }.compactMap(\.zoomHalf))
     }
 
     /// Key down now; with `repeats`, after a pause, repeat like a held hardware key. Returns the
@@ -660,10 +714,29 @@ private final class ExtraKeyView: UIView {
 
 /// The capsule the Zoom button opens over Emoji and Displays (layout A), over the trackpad's
 /// right edge (layout B) or on the trackpad left of the magnifier icon (layout C), with zoom out
-/// on its left half and zoom in on its right. Both are drawn "off" until a later change gives
-/// them something to do.
+/// on its left half and zoom in on its right. A half with no level left to go to is drawn
+/// "off"; a half with a finger on it gets a light circle behind its icon.
 private final class ZoomPairView: UIView {
+    /// The halves drawn "off": faint, and reported as not enabled.
+    var off: Set<ZoomButton> = [] {
+        didSet {
+            guard off != oldValue else { return }
+            updateAppearance()
+        }
+    }
+    /// The halves with a finger on them.
+    var pressed: Set<ZoomButton> = [] {
+        didSet {
+            guard pressed != oldValue else { return }
+            updateAppearance()
+        }
+    }
+
+    /// The circle behind the icon of a half with a finger on it.
+    private static let pressedCircleSize: CGFloat = 30
+
     private var buttons: [ZoomButton: UIImageView] = [:]
+    private var circles: [ZoomButton: UIView] = [:]
 
     init() {
         super.init(frame: .zero)
@@ -677,18 +750,23 @@ private final class ZoomPairView: UIView {
         layer.shadowRadius = 7
         let symbols = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         for button in ZoomButton.allCases {
+            // The pressed colour of the keys and of the row's buttons.
+            let circle = UIView()
+            circle.backgroundColor = UIColor(white: 0.58, alpha: 1)
+            circle.isHidden = true
+            circles[button] = circle
+            addSubview(circle)
             let view = UIImageView(image: UIImage(systemName: button == .zoomOut ? "minus.magnifyingglass" : "plus.magnifyingglass",
                                                   withConfiguration: symbols))
             view.tintColor = .white
             view.contentMode = .center
-            view.alpha = ZoomButton.isWired ? 1 : 0.35
             view.isAccessibilityElement = true
             view.accessibilityIdentifier = button.identifier
             view.accessibilityLabel = button.label
-            view.accessibilityTraits = ZoomButton.isWired ? .button : [.button, .notEnabled]
             buttons[button] = view
             addSubview(view)
         }
+        updateAppearance()
     }
 
     @available(*, unavailable)
@@ -696,11 +774,26 @@ private final class ZoomPairView: UIView {
 
     /// Places each button; `frames` are measured from the capsule's own corner.
     func layout(_ frames: [ZoomButton: CGRect]) {
-        for (button, view) in buttons { view.frame = frames[button] ?? .zero }
+        for (button, view) in buttons {
+            let frame = frames[button] ?? .zero
+            view.frame = frame
+            let size = min(Self.pressedCircleSize, frame.width, frame.height)
+            circles[button]?.frame = CGRect(x: frame.midX - size / 2, y: frame.midY - size / 2, width: size, height: size)
+            circles[button]?.layer.cornerRadius = size / 2
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.cornerRadius = bounds.height / 2
+    }
+
+    private func updateAppearance() {
+        for (button, view) in buttons {
+            let isOff = off.contains(button)
+            view.alpha = isOff ? 0.35 : 1
+            view.accessibilityTraits = isOff ? [.button, .notEnabled] : .button
+            circles[button]?.isHidden = isOff || !pressed.contains(button)
+        }
     }
 }

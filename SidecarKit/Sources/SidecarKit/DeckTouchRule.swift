@@ -14,11 +14,12 @@ import Foundation
 public enum DeckTouchRule {
     /// Who owns a touch, from the moment it starts until it lifts.
     public enum Owner: Equatable, Sendable {
-        /// A press of an icon or of one of the six extra keys.
+        /// A press of an icon, of one of the six extra keys or of the open Zoom pair. Which
+        /// half of the pair, and whether that half is "off" just now, the phone's view decides.
         case press(DeckTarget)
-        /// The touch started on something drawn "off": an icon a later change wires (Apps,
-        /// Microphone) or the open Zoom pair. Nothing is sent for it, and it never becomes a
-        /// trackpad touch, however far it slides.
+        /// The touch started on an icon drawn "off", one a later change wires (Apps,
+        /// Microphone). Nothing is sent for it, and it never becomes a trackpad touch, however
+        /// far it slides.
         case swallowed(DeckTarget)
         /// A trackpad touch: the pointer moves, a tap clicks. It presses nothing it slides over.
         case trackpad
@@ -30,7 +31,9 @@ public enum DeckTouchRule {
     /// What lifting the finger does.
     public enum Lift: Equatable, Sendable {
         /// Nothing from the deck's buttons. A trackpad touch is finished by the trackpad's own
-        /// gestures (a tap clicks), which this rule does not decide.
+        /// gestures (a tap clicks), which this rule does not decide. Nor does it decide a touch
+        /// on the Zoom pair: the phone's view steps the zoom itself, the same way in all three
+        /// layouts.
         case nothing
         /// The key the touch pressed comes up: esc, tab or an extra key.
         case keyUp(DeckTarget)
@@ -46,10 +49,7 @@ public enum DeckTouchRule {
             return frames.trackpad.contains(point) ? .trackpad : .elsewhere
         }
         switch target {
-        case .zoomPair:
-            // Zoom out and zoom in are "off" until a later change gives them something to do.
-            return .swallowed(target)
-        case .extraKey:
+        case .zoomPair, .extraKey:
             return .press(target)
         case .button(let button):
             return button.behaviour == .off ? .swallowed(target) : .press(target)
@@ -78,7 +78,8 @@ public enum DeckTouchRule {
             owner = DeckTouchRule.owner(ofTouchStartingAt: point, in: frames, zoomPairOpen: zoomPairOpen)
         }
 
-        /// The icon or extra key this touch presses; nil for every touch that presses nothing.
+        /// The icon, extra key or open Zoom pair this touch presses; nil for every touch that
+        /// presses nothing.
         public var pressed: DeckTarget? {
             if case .press(let target) = owner { return target }
             return nil
@@ -103,6 +104,7 @@ public enum DeckTouchRule {
             guard case .press(let target) = owner else { return .nothing }
             switch target {
             case .zoomPair:
+                // The view steps the zoom, from the half the touch started on.
                 return .nothing
             case .extraKey:
                 return .keyUp(target)

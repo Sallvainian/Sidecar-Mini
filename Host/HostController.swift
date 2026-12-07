@@ -88,6 +88,12 @@ final class HostController: ObservableObject {
     /// All Displays: whether a stop, or a new layout, found by the look every second is
     /// waiting its turn among the setups.
     private var isFollowingScreens = false
+    /// Which position of the Mac's pointer the phone was last sent (code 19), and so whether it
+    /// needs a new one. Each new client gets a new rule, and with it the position as it stands.
+    private var pointerRule = PointerPositionSendRule()
+    /// Looks where the Mac's pointer is, 60 times a second, while a phone's display is
+    /// streaming; nil between sessions.
+    private var pointerTimer: Timer?
     /// The Share sound switch: whether the Mac's sound goes to the phone. On until the user
     /// turns it off, and kept between launches. The Mac's own speakers play either way.
     @Published private(set) var shareSound = ShareSoundSetting(store: UserDefaults.standard).isOn
@@ -513,6 +519,8 @@ final class HostController: ObservableObject {
         choiceSendRule = DisplayChoiceSendRule()
         pictureRule = DisplayPictureRule()
         layoutSent = nil
+        // The new client has been sent no pointer position.
+        pointerRule = PointerPositionSendRule()
         // Presses the old client asked for are not the new one's.
         dropDesktopPresses()
         if SessionRules.showsConnecting(over: transport, failureShown: failure != nil) {
@@ -699,6 +707,40 @@ final class HostController: ObservableObject {
         sendDesktopsIfChanged()
         tellPhoneDisplayChoice()
         tellPhoneDisplayLayout()
+        startSendingPointerPosition()
+    }
+
+    /// Starts the look at the Mac's pointer that lasts as long as the session: on the main run
+    /// loop, like every timer here. `streaming` runs again after each resize, so a look that
+    /// is already going is left alone. Its first tick sends the position as it stands.
+    ///
+    /// Unlike the slower timers it also runs while this app's own menu is open (the run
+    /// loop's `.common` modes): the pointer moves through the menu, and the phone's picture
+    /// should go on following it.
+    private func startSendingPointerPosition() {
+        guard pointerTimer == nil else { return }
+        let timer = Timer(timeInterval: PointerPositionSendRule.checkEvery, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendPointerPositionIfMoved() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pointerTimer = timer
+    }
+
+    /// Sends the phone where the Mac's pointer is in the picture it shows, when that differs
+    /// from the position it was last sent (`PointerPositionSendRule`). The phone keeps the
+    /// pointer in sight by it while its picture is magnified. macOS is asked where the pointer
+    /// is, whoever moved it, so the phone's trackpad, a touch on the picture and the Mac's own
+    /// mouse are one case. `PointerMath.position` places it in the part of the Mac the picture
+    /// stands for (`Pipeline.pictureFrame`); a pointer on another screen gives a number below 0
+    /// or above 1, which is sent as it is. Only public calls are made.
+    /// UNVERIFIED on a real Mac: the calculation and the rule are tested, reading the pointer
+    /// and the frame from macOS and sending the message are not.
+    private func sendPointerPositionIfMoved() {
+        guard isStreaming, let pipeline, let client, pipeline.client === client,
+              let pointer = CGEvent(source: nil)?.location else { return }
+        if let position = pointerRule.check(PointerMath.position(of: pointer, in: pipeline.pictureFrame)) {
+            client.send(.pointerPosition(position))
+        }
     }
 
     /// This Mac turned out unable to capture its sound while streaming: the status line says
@@ -782,6 +824,9 @@ final class HostController: ObservableObject {
         dropDesktopPresses()
         // The phone that asked for sheet pictures is gone.
         pictureRule = DisplayPictureRule()
+        // And so is the phone that was sent the pointer's position.
+        pointerTimer?.invalidate()
+        pointerTimer = nil
         detail = nil
         arranger.movableID = nil
         // The phone can no longer send a release for a button it was holding.

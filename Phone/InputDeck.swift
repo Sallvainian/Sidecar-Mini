@@ -26,7 +26,7 @@ enum LaptopSetting: String, CaseIterable {
 /// Layout A: a row of buttons, the keyboard (hold space for a quick trackpad) and a small
 /// trackpad. The row's Keyboard button swaps the keys and the small trackpad for one big trackpad
 /// with Click and Right-click, and back. Its Extra keys button shows six more keys in the row,
-/// and its Zoom button opens the zoom out and zoom in pair.
+/// and its Zoom button opens the zoom out and zoom in pair, which step the picture's zoom.
 ///
 /// Layout B: the same buttons as keys in a column on each side of a narrower trackpad, under a
 /// taller keyboard; the extra keys and the Zoom pair show on the trackpad (`SideButtonDeck`).
@@ -47,6 +47,12 @@ struct InputDeck: View {
     /// Whether the six extra keys show. Kept by the app's model, so it outlives the deck going
     /// away and ends with the app.
     @Binding var extraKeysOpen: Bool
+    /// How far the picture above the deck is magnified. Zoom out and zoom in step it, and each
+    /// is "off" while it has no level left to go to. A step is told where the Mac last said
+    /// its pointer is (`ClientSession.pointerPosition`), so the part that shows afterwards has
+    /// the pointer in it; with no position reported the step keeps the middle. Kept by the
+    /// screen that also shows the picture, which returns it to 1x when the deck goes away.
+    @Binding var zoom: PictureZoom
     /// "trackpad" means the keys are hidden. Kept when the deck goes away and when the app restarts.
     @AppStorage("deckMode") private var mode = DeckMode.keyboard
     /// The layout the More panel saved. Read through `DeckLayoutChoice.shown`, so a value this
@@ -68,8 +74,10 @@ struct InputDeck: View {
                 SideButtonDeck(session: session, modifiers: modifiers.state, layout: layout, keysHidden: keysHidden,
                                swipeEnabled: swipeEnabled,
                                onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysOpen),
-                               extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen, desktops: desktops,
-                               act: act, closeZoomPair: { zoomPairOpen = false })
+                               extraKeysOpen: extraKeysOpen, zoomPairOpen: zoomPairOpen, zoomOff: zoomOff,
+                               desktops: desktops, act: act,
+                               stepZoom: { zoom.step($0, pointer: session.pointerPosition) },
+                               closeZoomPair: { zoomPairOpen = false })
                     .id(layout)
                     .frame(width: geometry.size.width, height: geometry.size.height)
             } else {
@@ -104,11 +112,13 @@ struct InputDeck: View {
         return ZStack(alignment: .topLeading) {
             DeckButtonRowRepresentable(session: session, modifiers: modifiers.state,
                                        onButtons: onButtons(keysHidden: keysHidden, extraKeys: extraKeysShow),
-                                       extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen, desktops: desktops,
+                                       extraKeysOpen: extraKeysShow, zoomPairOpen: zoomPairOpen, zoomOff: zoomOff,
+                                       desktops: desktops,
                                        act: { button in
                                            if button == .extraKeys, !extraKeysFit { return }
                                            act(button)
                                        },
+                                       stepZoom: { zoom.step($0, pointer: session.pointerPosition) },
                                        closeZoomPair: { zoomPairOpen = false })
                 .frame(width: row.width, height: row.height)
                 .offset(x: row.minX, y: row.minY)
@@ -129,6 +139,11 @@ struct InputDeck: View {
                 .offset(x: frames.trackpadArea.minX, y: frames.trackpadArea.minY)
         }
         .frame(width: deck.width, height: deck.height, alignment: .topLeading)
+    }
+
+    /// The halves of the Zoom pair drawn "off": zoom out at 1x, zoom in at 4x.
+    private var zoomOff: Set<ZoomButton> {
+        Set(ZoomButton.allCases.filter { zoom.isOff($0) })
     }
 
     /// `extraKeys`: whether the extra keys show, which in layout A also takes room for them.
@@ -180,8 +195,12 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
     let onButtons: Set<DeckButton>
     let extraKeysOpen: Bool
     let zoomPairOpen: Bool
+    /// The halves of the Zoom pair that are "off" just now.
+    let zoomOff: Set<ZoomButton>
     let desktops: DesktopList?
     let act: (DeckButton) -> Void
+    /// A finger lifted from zoom out or zoom in: one zoom step.
+    let stepZoom: (ZoomButton) -> Void
     /// A finger touched down outside the open Zoom pair and the Zoom button.
     let closeZoomPair: () -> Void
 
@@ -196,8 +215,10 @@ private struct DeckButtonRowRepresentable: UIViewRepresentable {
         view.onButtons = onButtons
         view.extraKeysOpen = extraKeysOpen
         view.zoomPairOpen = zoomPairOpen
+        view.zoomOff = zoomOff
         view.desktops = desktops
         view.onAction = act
+        view.onZoomStep = stepZoom
         view.onTouchOutsideZoomPair = closeZoomPair
     }
 }

@@ -45,6 +45,14 @@ public final class ClientSession {
     /// `displayChoice` is All Displays. Nothing is drawn from it: the picture already shows
     /// the screens. Set and read on the main queue.
     public private(set) var displayLayout: DisplayLayoutReport?
+    /// Where the host's pointer is in the picture, as the host last reported it; nil until it
+    /// has, and for good with a host from before this message. Below 0 or above 1 the pointer
+    /// is off the picture (`PointerPosition.isInPicture`). The iPhone app keeps the pointer in
+    /// sight by it while the picture is magnified. Set and read on the main queue.
+    public private(set) var pointerPosition: PointerPosition?
+    /// Called on the main queue with each position the host reports, after `pointerPosition`
+    /// is set: up to 60 times a second while the pointer moves.
+    public var onPointerPosition: ((PointerPosition) -> Void)?
     /// Called on the main queue with each picture the host sends for the Displays sheet. The
     /// host sends them only after `send(DisplayPicturesRequest(on: true))`.
     public var onDisplayPicture: ((DisplayPicture) -> Void)?
@@ -183,6 +191,11 @@ public final class ClientSession {
         case .message(.displayLayout(let report)):
             DispatchQueue.main.async {
                 self.displayLayout = report
+            }
+        case .message(.pointerPosition(let position)):
+            DispatchQueue.main.async {
+                self.pointerPosition = position
+                self.onPointerPosition?(position)
             }
         case .message:
             break
