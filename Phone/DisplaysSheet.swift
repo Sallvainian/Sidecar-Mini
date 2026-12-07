@@ -13,10 +13,10 @@ import UIKit
 struct DisplaysSheet: View {
     /// The choice the Mac last reported; nil until it has.
     let current: DisplayChoice?
-    /// The pictures the Mac last sent, by the choice each belongs under. All Displays is drawn
-    /// from the other two.
+    /// The pictures the Mac last sent, by the choice each belongs under. All Displays' picture
+    /// is the Mac's too: every Mac screen together, as macOS arranges them.
     let pictures: [DisplayChoice: UIImage]
-    /// A tap on a choice that can be picked: ask the Mac for it.
+    /// A tap on a choice: ask the Mac for it.
     let onPick: (DisplayChoice) -> Void
     /// Done or a swipe down: close with no change.
     let onClose: () -> Void
@@ -55,25 +55,19 @@ struct DisplaysSheet: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// The room a picture is drawn in while the Mac has sent none, and All Displays' own.
+    /// The room a picture is drawn in while the Mac has sent none.
     private var roomColor: Color { Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255) }
 
     /// One choice: its picture with its name under it. The one the Mac reported has a blue
-    /// outline. A choice that cannot be picked is drawn faint and ignores taps.
+    /// outline. All three are drawn alike and can be tapped.
     private func tile(_ choice: DisplayChoice, picture size: CGSize) -> some View {
         let isCurrent = choice == current
         return Button {
             onPick(choice)
         } label: {
             VStack(spacing: DisplaysSheetLayout.nameGap) {
-                Group {
-                    if choice == .all {
-                        bothPictures(in: size)
-                    } else {
-                        onePicture(pictures[choice], in: size, radius: 10, isOutlined: isCurrent)
-                    }
-                }
-                .frame(width: size.width, height: size.height)
+                onePicture(pictures[choice], in: size, radius: 10, isOutlined: isCurrent)
+                    .frame(width: size.width, height: size.height)
                 Text(choice.title)
                     .font(.system(size: 14, weight: isCurrent ? .semibold : .regular))
                     .foregroundStyle(.white.opacity(isCurrent ? 1 : 0.6))
@@ -86,9 +80,6 @@ struct DisplaysSheet: View {
         .accessibilityLabel(choice.title)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier(choice.identifier)
-        // Last, so VoiceOver and the checks see a choice that cannot be picked as dimmed.
-        .disabled(!choice.isAvailable)
-        .opacity(choice.isAvailable ? 1 : DisplaysSheetLayout.offStrength)
     }
 
     /// A display's picture in its own shape, as large as fits the room, or the empty room
@@ -109,40 +100,5 @@ struct DisplaysSheet: View {
             }
         }
         .frame(maxWidth: size.width, maxHeight: size.height)
-    }
-
-    /// All Displays: the other two pictures side by side in a room of their own. It is
-    /// outlined when the Mac reports All Displays, which no Mac does yet.
-    private func bothPictures(in size: CGSize) -> some View {
-        let room = CGRect(origin: .zero, size: size)
-        let small = DisplaysSheetLayout.smallPictureRooms(in: room)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return ZStack(alignment: .topLeading) {
-            shape.fill(roomColor)
-            ForEach([DisplayChoice.builtIn, .external], id: \.self) { choice in
-                let place = choice == .builtIn ? small.builtIn : small.external
-                smallPicture(pictures[choice])
-                    .frame(width: place.width, height: place.height)
-                    .offset(x: place.minX, y: place.minY)
-            }
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .overlay(shape.strokeBorder(current == .all ? Color(uiColor: .systemBlue) : .clear,
-                                    lineWidth: DisplaysSheetLayout.outlineWidth))
-    }
-
-    /// One of All Displays' two small pictures, or a lighter patch while the Mac has sent none.
-    private func smallPicture(_ image: UIImage?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
-        return Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(shape)
-            } else {
-                shape.fill(.white.opacity(0.12))
-            }
-        }
     }
 }

@@ -32,6 +32,7 @@ public enum MessageType: UInt8 {
     case displayChoiceRequest = 15   // client → host: DisplayChoiceRequest (JSON), the choice the phone picks
     case displayPicturesRequest = 16 // client → host: DisplayPicturesRequest (JSON), sheet pictures on or off
     case displayPicture = 17 // host → client: DisplayPicture, one small picture for the Displays sheet
+    case displayLayout = 18  // host → client: DisplayLayoutReport (JSON), where each Mac screen is in the picture
 }
 
 /// The client's drawable area in device pixels. The host sizes the virtual display from this.
@@ -151,8 +152,9 @@ public enum DisplayChoice: String, Codable, CaseIterable, Sendable {
 /// display is ready, then again each time the choice changes, whoever changed it, and after
 /// each pick the phone sends, applied or not.
 ///
-/// On the wire: `{"choice":"builtIn"}`. It is what macOS says of the phone's display, never
-/// what was asked for, so the phone marks a choice only from this message. A build that knows
+/// On the wire: `{"choice":"builtIn"}`. It is what is really so (what macOS says of the phone's
+/// display, and whether the Mac is drawing every screen), never what was asked for, so the
+/// phone marks a choice only from this message. A build that knows
 /// this message decodes it strictly, as it does a hello: a choice it has no name for ends the
 /// session, so later versions may only add optional fields. A build that does not know code 14
 /// skips it, and its sheet marks no choice.
@@ -210,6 +212,46 @@ public struct DisplayPicture: Equatable, Sendable {
     public init(which: DisplayChoice, jpeg: Data) {
         self.which = which
         self.jpeg = jpeg
+    }
+}
+
+/// Where each Mac screen is in the picture while the phone shows every Mac screen at once (All
+/// Displays), as the Mac sends it after each layout it starts drawing: when All Displays
+/// begins, and again each time a screen is added, removed, moved or resized.
+///
+/// On the wire: `{"choice":"all","screens":[{"id":1,"x":0,"y":0.18,"width":0.59,"height":0.64},
+/// {"id":7,"x":0.59,"y":0.24,"width":0.41,"height":0.5}]}`. `choice` is the choice the layout
+/// belongs to. Each screen has macOS's number for it and its rectangle as shares of the
+/// picture: `x` and `width` of the picture's width, `y` and `height` of its height, from the
+/// top left corner. The Mac alone uses the layout, to draw the picture and to send each touch
+/// to the screen under the finger, so the phone needs nothing from this message to show the
+/// picture or to send its touches. `DisplayChoiceReport` (code 14) stays the one report of the
+/// current choice, and the Mac sends nothing when it stops drawing every screen. A build that
+/// knows this message decodes it strictly, so later versions may only add optional fields. A
+/// build that does not know code 18 skips it.
+public struct DisplayLayoutReport: Codable, Equatable, Sendable {
+    public struct Screen: Codable, Equatable, Sendable {
+        public var id: UInt32
+        public var x: Double
+        public var y: Double
+        public var width: Double
+        public var height: Double
+
+        public init(id: UInt32, x: Double, y: Double, width: Double, height: Double) {
+            self.id = id
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+    }
+
+    public var choice: DisplayChoice
+    public var screens: [Screen]
+
+    public init(choice: DisplayChoice, screens: [Screen]) {
+        self.choice = choice
+        self.screens = screens
     }
 }
 
@@ -383,6 +425,7 @@ public enum Message: Equatable {
     case displayChoiceRequest(DisplayChoiceRequest)
     case displayPicturesRequest(DisplayPicturesRequest)
     case displayPicture(DisplayPicture)
+    case displayLayout(DisplayLayoutReport)
 }
 
 public enum WireError: Error, Equatable {
@@ -438,6 +481,8 @@ extension Message {
         case .displayPicture(let picture):
             w.u8(picture.which.pictureCode); w.bytes(picture.jpeg)
             return (.displayPicture, w.data)
+        case .displayLayout(let report):
+            return (.displayLayout, (try? JSONEncoder().encode(report)) ?? Data())
         }
     }
 
@@ -496,6 +541,8 @@ extension Message {
         case .displayPicture:
             guard let which = DisplayChoice(pictureCode: try r.u8()) else { throw WireError.badValue }
             return .displayPicture(DisplayPicture(which: which, jpeg: r.rest()))
+        case .displayLayout:
+            return .displayLayout(try JSONDecoder().decode(DisplayLayoutReport.self, from: payload))
         }
     }
 

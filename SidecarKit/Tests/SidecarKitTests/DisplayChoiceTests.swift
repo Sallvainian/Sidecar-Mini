@@ -1,9 +1,10 @@
 import XCTest
 @testable import SidecarKit
 
-/// The Mac's decisions about what the phone's screen shows (a copy of the main display, or an
-/// extra screen), and when it takes the Displays sheet's pictures. The Mac app's own code that
-/// asks macOS and calls these (`Host/`) needs the real Mac and is untested.
+/// The Mac's decisions about what the phone's screen shows (a copy of the main display, an
+/// extra screen, or every Mac screen at once), and when it takes the Displays sheet's pictures.
+/// The Mac app's own code that asks macOS, draws every screen and calls these (`Host/`) needs
+/// the real Mac and is untested.
 final class DisplayChoiceTests: XCTestCase {
     /// A settings store of the test's own, so no test reads or writes the Mac's settings.
     private final class TestStore: SettingsStore {
@@ -25,32 +26,29 @@ final class DisplayChoiceTests: XCTestCase {
     }
 
     /// A rule whose display is up, streaming and has had the saved choice applied, with macOS
-    /// saying `isMirroring` of it.
-    private func ruleWithADisplay(_ store: TestStore, isMirroring: Bool) -> DisplayChoiceRule {
+    /// saying `isMirroring` of it and the Mac drawing every screen or not (`showsAll`).
+    private func ruleWithADisplay(_ store: TestStore, isMirroring: Bool, showsAll: Bool = false) -> DisplayChoiceRule {
         var rule = DisplayChoiceRule(store: store)
-        rule.appliedSavedChoice(isMirroring: isMirroring)
+        rule.appliedSavedChoice(isMirroring: isMirroring, showsAll: showsAll)
         return rule
     }
 
     // MARK: - Names
 
     /// E04-REQ-02, -17: the sheet's order, the names under the pictures and the identifiers.
-    /// All Displays is drawn "off"; the other two can be picked.
     func testTheSheetsOrderNamesAndIdentifiers() {
         XCTAssertEqual(DisplayChoice.sheetOrder, [.all, .builtIn, .external])
         XCTAssertEqual(Set(DisplayChoice.sheetOrder), Set(DisplayChoice.allCases))
         XCTAssertEqual(DisplayChoice.sheetOrder.map(\.title), ["All Displays", "Built-in Display", "External Display"])
         XCTAssertEqual(DisplayChoice.sheetOrder.map(\.identifier), ["displays-all", "displays-builtin", "displays-external"])
-        XCTAssertEqual(DisplayChoice.sheetOrder.map(\.isAvailable), [false, true, true])
         XCTAssertEqual(DisplayChoice.allCases.map(\.rawValue), ["all", "builtIn", "external"])
     }
 
     /// E04-REQ-02: on the iPhone Duo's 637-pt deck each choice has a picture room of 182 × 114
-    /// pt, the three fit side by side with room between them, and All Displays has room for the
-    /// other two pictures inside its own. A narrower deck gets smaller pictures that still fit.
+    /// pt, and the three fit side by side with room between them. A narrower deck gets smaller
+    /// pictures that still fit.
     func testTheSheetsPictureRooms() {
         XCTAssertEqual(DisplaysSheetLayout.pictureSize(sheetWidth: 637), CGSize(width: 182, height: 114))
-        XCTAssertEqual(DisplaysSheetLayout.offStrength, 0.35)
         XCTAssertEqual(DisplaysSheetLayout.outlineWidth, 3)
         for width: CGFloat in [637, 605, 466, 434, 375, 320, 100, 10] {
             let size = DisplaysSheetLayout.pictureSize(sheetWidth: width)
@@ -68,24 +66,27 @@ final class DisplayChoiceTests: XCTestCase {
         let tile = CGRect(x: 226, y: 540, width: 201, height: 140)
         let room = DisplaysSheetLayout.pictureRoom(inTile: tile, sheetWidth: 637)
         XCTAssertEqual(room, CGRect(x: 235.5, y: 540, width: 182, height: 114))
-        // The two small pictures: side by side, the same size, inside the room, Built-in first.
-        let small = DisplaysSheetLayout.smallPictureRooms(in: room)
-        XCTAssertEqual(small.builtIn.size, CGSize(width: 80, height: 50))
-        XCTAssertEqual(small.external.size, small.builtIn.size)
-        XCTAssertEqual(small.external.minX - small.builtIn.maxX, 6)
-        XCTAssertEqual(small.builtIn.midY, room.midY)
-        XCTAssertEqual((small.builtIn.minX + small.external.maxX) / 2, room.midX)
-        XCTAssertTrue(room.contains(small.builtIn) && room.contains(small.external))
     }
 
     // MARK: - A pick
 
-    /// E04-REQ-07, -08: Built-in Display asks macOS to mirror the main display, External
-    /// Display to mirror none, and All Displays asks macOS for nothing.
+    /// E04-REQ-07, -08, -09: Built-in Display asks macOS to mirror the main display, and
+    /// External Display to mirror none. All Displays asks macOS to mirror none too: the
+    /// phone's display stays an extra screen.
     func testWhatEachChoiceAsksOfMacOS() {
         XCTAssertEqual(DisplayChoiceRule.mirroring(for: .builtIn), true)
         XCTAssertEqual(DisplayChoiceRule.mirroring(for: .external), false)
-        XCTAssertNil(DisplayChoiceRule.mirroring(for: .all))
+        XCTAssertEqual(DisplayChoiceRule.mirroring(for: .all), false)
+    }
+
+    /// E04-REQ-09, -14: the choice the two answers name. A display that mirrors is Built-in
+    /// Display whatever the Mac draws; one that mirrors none is All Displays while the Mac
+    /// draws every screen and External Display while it does not.
+    func testTheChoiceTheTwoAnswersName() {
+        XCTAssertEqual(DisplayChoiceRule.choice(isMirroring: true, showsAll: false), .builtIn)
+        XCTAssertEqual(DisplayChoiceRule.choice(isMirroring: true, showsAll: true), .builtIn)
+        XCTAssertEqual(DisplayChoiceRule.choice(isMirroring: false, showsAll: true), .all)
+        XCTAssertEqual(DisplayChoiceRule.choice(isMirroring: false, showsAll: false), .external)
     }
 
     /// E04-REQ-05, -07, -08: the current choice is External Display, the pick is Built-in
@@ -144,21 +145,156 @@ final class DisplayChoiceTests: XCTestCase {
         XCTAssertEqual(send.check(rule.current, afterPick: true), .external)
     }
 
-    /// E04-REQ-02: All Displays reaches the Mac, from a phone that should not have sent it. The
-    /// previous choice is kept, whatever macOS says, nothing is saved, and the phone is told
-    /// the previous choice again.
-    func testAllDisplaysIsIgnoredAndThePreviousChoiceReported() {
+    // MARK: - All Displays
+
+    /// E04-REQ-09, -16: the current choice is External Display, or Built-in Display, and the
+    /// pick is All Displays. The Mac app asks macOS to mirror nothing and starts drawing every
+    /// screen; macOS says the display mirrors none and the Mac is drawing every screen. The
+    /// choice is All Displays, it is saved, and what it asks of macOS is "mirror nothing", so
+    /// the phone's screen stays an extra screen.
+    func testAPickOfAllDisplaysThatTheMacAppliedBecomesTheChoice() {
         for (startsMirroring, previous) in [(false, DisplayChoice.external), (true, .builtIn)] {
             let saved = store(saved: previous.rawValue)
             var rule = ruleWithADisplay(saved, isMirroring: startsMirroring)
+            XCTAssertEqual(rule.current, previous)
+            XCTAssertEqual(DisplayChoiceRule.mirroring(for: .all), false, "mirroring is asked off")
+
+            XCTAssertEqual(rule.picked(.all, isMirroring: false, showsAll: true), .all, "from \(previous)")
+            XCTAssertEqual(rule.current, .all)
+            XCTAssertEqual(saved.values[DisplayChoiceRule.key] as? String, "all")
+            XCTAssertEqual(DisplayChoiceRule(store: saved).current, .all, "and so after a restart of the Mac app")
+            // The look a second later finds the same, and changes and saves nothing.
+            XCTAssertFalse(rule.found(isMirroring: false, showsAll: true, isStreaming: true))
+            XCTAssertEqual(saved.writes.count, 1)
+
+            // A pick of another choice from All Displays, applied.
+            XCTAssertEqual(rule.picked(previous, isMirroring: startsMirroring, showsAll: false), previous)
+            XCTAssertEqual(saved.values[DisplayChoiceRule.key] as? String, previous.rawValue)
+        }
+    }
+
+    /// E04-REQ-16: the pick is All Displays and the Mac could not draw every screen. The Mac
+    /// app asked macOS to mirror nothing before it tried, so the rule says what it asks of
+    /// macOS now: to mirror again after Built-in Display, nothing new after External Display.
+    /// With macOS doing as asked the choice stays the previous one. Either way the previous
+    /// choice is still the saved one, and it is reported to the phone again. The rule asks for
+    /// no second try: it has no way to.
+    func testAPickOfAllDisplaysThatTheMacCouldNotApplyKeepsThePreviousChoice() {
+        XCTAssertTrue(DisplayChoiceRule.mirroringAfterAllDisplaysDidNotStart(previous: .builtIn))
+        XCTAssertFalse(DisplayChoiceRule.mirroringAfterAllDisplaysDidNotStart(previous: .external))
+        XCTAssertFalse(DisplayChoiceRule.mirroringAfterAllDisplaysDidNotStart(previous: .all))
+        for previous in [DisplayChoice.external, .builtIn] {
+            let saved = store(saved: previous.rawValue)
+            var rule = ruleWithADisplay(saved, isMirroring: previous == .builtIn)
+            // What macOS says once the Mac app has asked for what the rule says.
+            let mirrorsAfterwards = DisplayChoiceRule.mirroringAfterAllDisplaysDidNotStart(previous: rule.current)
             var send = DisplayChoiceSendRule()
             XCTAssertEqual(send.check(rule.current), previous)
-            for answer: Bool? in [startsMirroring, !startsMirroring, nil] {
-                XCTAssertEqual(rule.picked(.all, isMirroring: answer), previous, "macOS says \(String(describing: answer))")
-            }
+
+            XCTAssertEqual(rule.picked(.all, isMirroring: mirrorsAfterwards, showsAll: false), previous)
             XCTAssertEqual(rule.current, previous)
-            XCTAssertTrue(saved.writes.isEmpty, "All Displays was saved: \(saved.writes)")
+            XCTAssertEqual(saved.values[DisplayChoiceRule.key] as? String, previous.rawValue)
+            XCTAssertEqual(DisplayChoiceRule(store: saved).current, previous)
             XCTAssertEqual(send.check(rule.current, afterPick: true), previous, "the previous choice is reported again")
+            XCTAssertNil(send.check(rule.current), "and not a third time while nothing changes")
+        }
+        // Mirroring could not be put back either: the choice is what is really so.
+        let saved = store(saved: "builtIn")
+        var rule = ruleWithADisplay(saved, isMirroring: true)
+        XCTAssertEqual(rule.picked(.all, isMirroring: false, showsAll: false), .external)
+
+        // With no display a pick of All Displays changes and saves nothing.
+        let untouched = store(saved: "external")
+        var noDisplay = DisplayChoiceRule(store: untouched)
+        XCTAssertEqual(noDisplay.picked(.all, isMirroring: nil, showsAll: false), .external)
+        XCTAssertTrue(untouched.writes.isEmpty, "a pick with no display was saved: \(untouched.writes)")
+    }
+
+    /// E04-REQ-14: the choice is All Displays and the phone's display is found mirroring the
+    /// main one, as after a change in System Settings: the choice reads Built-in Display, and
+    /// it is saved.
+    func testMirroringFoundDuringAllDisplaysBecomesBuiltInDisplay() {
+        let saved = store(saved: "all")
+        var rule = ruleWithADisplay(saved, isMirroring: false, showsAll: true)
+        XCTAssertEqual(rule.current, .all)
+        // The Mac is still drawing every screen at that look; mirroring decides.
+        XCTAssertTrue(rule.found(isMirroring: true, showsAll: true, isStreaming: true))
+        XCTAssertEqual(rule.current, .builtIn)
+        XCTAssertEqual(saved.values[DisplayChoiceRule.key] as? String, "builtIn")
+        // The Mac app then stops drawing every screen: nothing changes.
+        XCTAssertFalse(rule.found(isMirroring: true, showsAll: false, isStreaming: true))
+        XCTAssertEqual(saved.writes.count, 1)
+    }
+
+    /// E04-REQ-16: the choice is All Displays, the display mirrors none, and the Mac is found
+    /// no longer drawing every screen: it stopped by itself. The choice reads External
+    /// Display, which is true, and it is not saved: the saved choice stays All Displays, and
+    /// the next display gets it.
+    func testAllDisplaysThatStopsByItselfReadsExternalDisplayAndStaysSaved() {
+        let saved = store(saved: "all")
+        var rule = ruleWithADisplay(saved, isMirroring: false, showsAll: true)
+        XCTAssertTrue(rule.found(isMirroring: false, showsAll: false, isStreaming: true))
+        XCTAssertEqual(rule.current, .external)
+        XCTAssertTrue(saved.writes.isEmpty, "All Displays stopping by itself was saved: \(saved.writes)")
+        XCTAssertEqual(rule.saved, .all)
+        XCTAssertFalse(rule.found(isMirroring: false, showsAll: false, isStreaming: true), "nothing changed")
+        // A change of mirroring found afterwards is the user's and is saved, as ever.
+        XCTAssertTrue(rule.found(isMirroring: true, showsAll: false, isStreaming: true))
+        XCTAssertEqual(saved.values[DisplayChoiceRule.key] as? String, "builtIn")
+
+        // The display goes: the choice is the saved one again, All Displays.
+        let kept = store(saved: "all")
+        var gone = ruleWithADisplay(kept, isMirroring: false, showsAll: true)
+        XCTAssertTrue(gone.found(isMirroring: false, showsAll: false, isStreaming: true))
+        XCTAssertTrue(gone.found(isMirroring: nil, showsAll: false, isStreaming: false))
+        XCTAssertEqual(gone.current, .all)
+        XCTAssertTrue(kept.writes.isEmpty)
+    }
+
+    /// E04-REQ-09, 15, 16: the Mac app starts drawing every screen for All Displays alone,
+    /// picked or saved, and only once macOS says the phone's display mirrors none: while it
+    /// still mirrors, or with no display, the drawing is not started.
+    func testEveryScreenIsDrawnForAllDisplaysOnADisplayThatMirrorsNone() {
+        XCTAssertTrue(DisplayChoiceRule.drawsEveryScreen(for: .all, isMirroring: false))
+        XCTAssertFalse(DisplayChoiceRule.drawsEveryScreen(for: .all, isMirroring: true), "macOS still mirrors")
+        XCTAssertFalse(DisplayChoiceRule.drawsEveryScreen(for: .all, isMirroring: nil), "no display")
+        for choice in [DisplayChoice.builtIn, .external] {
+            for mirrors in [false, true, nil] {
+                XCTAssertFalse(DisplayChoiceRule.drawsEveryScreen(for: choice, isMirroring: mirrors), "\(choice) with mirroring \(String(describing: mirrors))")
+            }
+        }
+    }
+
+    /// E04-REQ-15: All Displays is the saved choice. A new rule, as after a restart of the Mac
+    /// app, reads it, and on a new display on which drawing every screen started the choice is
+    /// All Displays. When the drawing did not start, the choice is what macOS says, and the
+    /// saved choice stays All Displays for the next display.
+    func testASavedAllDisplaysIsAppliedToANewDisplay() {
+        let saved = store(saved: "all")
+        var rule = DisplayChoiceRule(store: saved)
+        XCTAssertEqual(rule.current, .all, "with no display the choice is the saved one")
+        XCTAssertEqual(rule.saved, .all)
+        XCTAssertEqual(DisplayChoiceRule.mirroring(for: rule.saved), false)
+        XCTAssertTrue(DisplayChoiceRule.drawsEveryScreen(for: rule.saved, isMirroring: false), "the saved All Displays starts the drawing")
+        XCTAssertEqual(rule.appliedSavedChoice(isMirroring: false, showsAll: true), .all)
+        XCTAssertTrue(rule.hasAppliedSavedChoice)
+        XCTAssertTrue(saved.writes.isEmpty, "applying the saved choice saved it again")
+        // A new connection: the display goes and another comes up.
+        XCTAssertFalse(rule.found(isMirroring: nil, showsAll: false, isStreaming: false), "the choice was the saved one already")
+        // Before the saved choice is applied the new display is a plain extra screen.
+        XCTAssertTrue(rule.found(isMirroring: false, showsAll: false, isStreaming: false))
+        XCTAssertEqual(rule.current, .external)
+        XCTAssertEqual(rule.appliedSavedChoice(isMirroring: false, showsAll: true), .all)
+        XCTAssertTrue(saved.writes.isEmpty)
+
+        // Drawing every screen did not start on the new display.
+        for mirrors in [false, true] {
+            let kept = store(saved: "all")
+            var failed = DisplayChoiceRule(store: kept)
+            XCTAssertEqual(failed.appliedSavedChoice(isMirroring: mirrors, showsAll: false), mirrors ? .builtIn : .external)
+            XCTAssertFalse(failed.found(isMirroring: mirrors, showsAll: false, isStreaming: true))
+            XCTAssertTrue(kept.writes.isEmpty, "a saved All Displays that did not start was overwritten: \(kept.writes)")
+            XCTAssertEqual(failed.saved, .all)
         }
     }
 
@@ -242,42 +378,46 @@ final class DisplayChoiceTests: XCTestCase {
 
     // MARK: - The Mac menu
 
-    /// E04-REQ-14: each choice and its "Use As" item, both ways. Built-in Display is "Mirror of
-    /// Main Display" and External Display is "Extended Display", under their old names. All
-    /// Displays has no item yet.
+    /// E04-REQ-13, -14: each choice and its "Use As" item, both ways. Built-in Display is
+    /// "Mirror of Main Display" and External Display is "Extended Display", under their old
+    /// names, and All Displays is "All Displays", listed after those two.
     func testEachChoiceAndItsMenuItemBothWays() {
-        XCTAssertEqual(DisplayChoiceRule.MenuItem.allCases, [.extendedDisplay, .mirrorOfMainDisplay])
-        XCTAssertEqual(DisplayChoiceRule.MenuItem.allCases.map(\.title), ["Extended Display", "Mirror of Main Display"])
+        XCTAssertEqual(DisplayChoiceRule.MenuItem.allCases, [.extendedDisplay, .mirrorOfMainDisplay, .allDisplays])
+        XCTAssertEqual(DisplayChoiceRule.MenuItem.allCases.map(\.title), ["Extended Display", "Mirror of Main Display", "All Displays"])
         XCTAssertEqual(DisplayChoiceRule.menuItem(for: .builtIn), .mirrorOfMainDisplay)
         XCTAssertEqual(DisplayChoiceRule.menuItem(for: .external), .extendedDisplay)
-        XCTAssertNil(DisplayChoiceRule.menuItem(for: .all))
+        XCTAssertEqual(DisplayChoiceRule.menuItem(for: .all), .allDisplays)
         XCTAssertEqual(DisplayChoiceRule.choice(for: .mirrorOfMainDisplay), .builtIn)
         XCTAssertEqual(DisplayChoiceRule.choice(for: .extendedDisplay), .external)
+        XCTAssertEqual(DisplayChoiceRule.choice(for: .allDisplays), .all)
         for item in DisplayChoiceRule.MenuItem.allCases {
             XCTAssertEqual(DisplayChoiceRule.menuItem(for: DisplayChoiceRule.choice(for: item)), item)
         }
-        for choice in DisplayChoice.allCases where choice != .all {
-            XCTAssertEqual(DisplayChoiceRule.menuItem(for: choice).map(DisplayChoiceRule.choice(for:)), choice)
+        for choice in DisplayChoice.allCases {
+            XCTAssertEqual(DisplayChoiceRule.choice(for: DisplayChoiceRule.menuItem(for: choice)), choice)
         }
     }
 
     // MARK: - The saved choice
 
-    /// E04-REQ-15: a saved Built-in Display or External Display is the choice to apply,
-    /// whatever the old Mirror switch says. With nothing saved, or text this build does not
-    /// know, the old switch decides: Built-in Display when it is on, External Display when it
-    /// is off or was never set. Reading saves nothing.
+    /// E04-REQ-15: a saved All Displays, Built-in Display or External Display is the choice to
+    /// apply, whatever the old Mirror switch says. With nothing saved, or text this build does
+    /// not know, the old switch decides: Built-in Display when it is on, External Display when
+    /// it is off or was never set. Reading saves nothing.
     func testTheSavedChoiceAndTheOldMirrorSwitch() {
         XCTAssertEqual(DisplayChoiceRule.key, "displayChoice")
         XCTAssertEqual(DisplayChoiceRule.oldMirrorKey, "mirror")
         let cases: [(saved: Any?, oldMirror: Any?, expected: DisplayChoice)] = [
             ("builtIn", nil, .builtIn), ("builtIn", false, .builtIn), ("builtIn", true, .builtIn),
             ("external", nil, .external), ("external", false, .external), ("external", true, .external),
+            ("all", nil, .all), ("all", false, .all), ("all", true, .all),
+            // Only the old switch, from a build before the Displays sheet.
             (nil, nil, .external), (nil, false, .external), (nil, true, .builtIn),
             // Text this build does not know counts as nothing saved.
             ("sideways", true, .builtIn), ("sideways", false, .external), ("", true, .builtIn), ("BuiltIn", nil, .external),
-            // So does All Displays, which this build cannot apply, and a value that is no text.
-            ("all", true, .builtIn), ("all", false, .external), (1, true, .builtIn), (true, nil, .external),
+            ("All", true, .builtIn), ("allDisplays", false, .external),
+            // So does a value that is no text.
+            (1, true, .builtIn), (true, nil, .external),
             // An old switch that is no switch reads as off.
             (nil, "yes", .external),
         ]
@@ -408,6 +548,29 @@ final class DisplayChoiceTests: XCTestCase {
         rule.set(on: true)
         XCTAssertFalse(rule.startsRound(at: 10.5))
         XCTAssertTrue(rule.startsRound(at: 11))
+    }
+
+    /// E04-REQ-03: each round holds a picture for every choice of the sheet, All Displays
+    /// included. With the sheet opened at 0.37 s and closed at 9.13 s, on the test's own clock,
+    /// every round that is due holds All Displays' picture, two rounds are never more than 2 s
+    /// apart, and none is due once the sheet closed.
+    func testEveryRoundHoldsAllDisplaysPictureAndNoneIsDueOnceClosed() {
+        XCTAssertEqual(Set(DisplayPictureRule.roundPictures), Set(DisplayChoice.allCases))
+        XCTAssertEqual(DisplayPictureRule.roundPictures.count, 3, "a picture is sent twice in one round")
+        XCTAssertEqual(DisplayPictureRule.roundPictures.last, .all, "All Displays' picture is put together from the others")
+        let opened = 0.37, closed = 9.13
+        for roundTakes in [0.05, 0.6, 1.4] {
+            let (starts, _) = run(requests: [(opened, true), (closed, false)], until: 14, roundTakes: roundTakes)
+            // Every round sends `roundPictures`, All Displays' picture among them, so the
+            // rounds' times are that picture's times.
+            XCTAssertEqual(starts.first ?? -1, opened, accuracy: 0.001)
+            for (earlier, later) in zip(starts, starts.dropFirst()) {
+                XCTAssertLessThanOrEqual(later - earlier, 2.001,
+                                         "All Displays' pictures of the rounds at \(earlier) s and \(later) s are more than 2 s apart")
+            }
+            XCTAssertGreaterThanOrEqual(starts.last ?? 0, closed - 2, "the pictures stopped before the sheet closed")
+            XCTAssertTrue(starts.allSatisfy { $0 < closed }, "a round was due after the sheet closed: \(starts)")
+        }
     }
 
     /// A sheet picture keeps its display's shape with its longer side at 480 pixels at most,

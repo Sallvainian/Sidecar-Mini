@@ -22,10 +22,6 @@ extension DisplayChoice {
         case .external: "displays-external"
         }
     }
-
-    /// False draws the choice "off" in the sheet and ignores taps on it. All Displays is not
-    /// built yet: neither app can show every screen at once.
-    public var isAvailable: Bool { self != .all }
 }
 
 /// The sizes of the Displays sheet, the panel the deck's Displays button raises over the deck:
@@ -45,12 +41,6 @@ public enum DisplaysSheetLayout {
     public static let outlineWidth: CGFloat = 3
     /// From a picture's bottom to its name.
     public static let nameGap: CGFloat = 8
-    /// How strong a choice that cannot be picked is drawn: DESIGN.md's `opacity.off`.
-    public static let offStrength = 0.35
-    /// All Displays draws the other two pictures side by side, each in a room this much of the
-    /// picture's width, this far apart.
-    public static let smallPictureShare: CGFloat = 0.44
-    public static let smallPictureGap: CGFloat = 6
 
     /// The room for one choice's picture in a sheet `sheetWidth` wide: 182 × 114 pt on the
     /// iPhone Duo's 637-pt deck, and smaller on a deck too narrow for three of those.
@@ -65,15 +55,6 @@ public enum DisplaysSheetLayout {
     public static func pictureRoom(inTile tile: CGRect, sheetWidth: CGFloat) -> CGRect {
         let size = pictureSize(sheetWidth: sheetWidth)
         return CGRect(x: tile.midX - size.width / 2, y: tile.minY, width: size.width, height: size.height)
-    }
-
-    /// Where All Displays draws the other two pictures inside its picture room `room`: Built-in
-    /// Display on the left, External Display on the right, side by side in the room's middle.
-    public static func smallPictureRooms(in room: CGRect) -> (builtIn: CGRect, external: CGRect) {
-        let width = (room.width * smallPictureShare).rounded(), height = (width / pictureShape).rounded()
-        let left = room.midX - smallPictureGap / 2 - width, top = room.midY - height / 2
-        return (CGRect(x: left, y: top, width: width, height: height),
-                CGRect(x: room.midX + smallPictureGap / 2, y: top, width: width, height: height))
     }
 }
 
@@ -92,9 +73,11 @@ extension DisplayPicture {
 /// The Mac's decisions about what the phone's screen shows: which choice it has now, which one
 /// it keeps between launches, and which item of the Mac menu's "Use As" goes with each.
 ///
-/// The Mac app asks macOS to mirror or not, then asks macOS what the phone's display does and
-/// hands the answer to this rule. So the current choice is always what macOS says, never what
-/// was asked for: a pick that macOS did not apply leaves the choice as it was.
+/// The Mac app asks macOS to mirror or not and, for All Displays, starts drawing every screen
+/// into the phone's picture. Then it asks macOS what the phone's display does, looks whether
+/// it is drawing every screen, and hands both answers to this rule. So the current choice is
+/// always what is really so, never what was asked for: a pick that was not applied leaves the
+/// choice as it was.
 ///
 /// The rule calls nothing itself, and the tests give it answers written out by hand and a
 /// settings store of their own, so they need no Mac.
@@ -105,21 +88,23 @@ public struct DisplayChoiceRule {
     /// "Mirror of Main Display". Read only when nothing usable is under `key`; never written.
     public static let oldMirrorKey = "mirror"
 
-    /// An item of the Mac menu's "Use As", in the menu's order. All Displays has no item yet.
+    /// An item of the Mac menu's "Use As", in the menu's order.
     public enum MenuItem: String, CaseIterable, Sendable {
-        case extendedDisplay, mirrorOfMainDisplay
+        case extendedDisplay, mirrorOfMainDisplay, allDisplays
 
         public var title: String {
             switch self {
             case .extendedDisplay: "Extended Display"
             case .mirrorOfMainDisplay: "Mirror of Main Display"
+            case .allDisplays: "All Displays"
             }
         }
     }
 
     private let store: SettingsStore
     /// The choice the Mac has now. While the phone has a display it is what macOS last said of
-    /// that display; with no display it is the saved choice, the one the next display gets.
+    /// that display, together with whether the Mac was drawing every screen; with no display
+    /// it is the saved choice, the one the next display gets.
     public private(set) var current: DisplayChoice
     /// Whether the display in use has had the saved choice applied to it, or a pick since. Only
     /// then is a change found on that display the user's doing and worth saving.
@@ -134,11 +119,9 @@ public struct DisplayChoiceRule {
 
     /// The choice to apply to a new display: the saved one. With nothing saved, or text this
     /// build does not know, it is what the old Mirror switch says: Built-in Display when that
-    /// is on, External Display otherwise. A saved All Displays counts as text this build does
-    /// not know, because this build cannot apply it.
+    /// is on, External Display otherwise.
     public static func saved(in store: SettingsStore) -> DisplayChoice {
-        if let text = store.object(forKey: key) as? String, let choice = DisplayChoice(rawValue: text),
-           mirroring(for: choice) != nil {
+        if let text = store.object(forKey: key) as? String, let choice = DisplayChoice(rawValue: text) {
             return choice
         }
         return choice(isMirroring: store.object(forKey: oldMirrorKey) as? Bool ?? false)
@@ -150,30 +133,49 @@ public struct DisplayChoiceRule {
     // MARK: Choices and macOS
 
     /// What a choice asks of macOS for the phone's display: true to mirror the Mac's main
-    /// display, false to mirror none. Nil for a choice this build cannot apply, All Displays:
-    /// macOS is then asked for nothing.
-    public static func mirroring(for choice: DisplayChoice) -> Bool? {
+    /// display, false to mirror none. All Displays asks for none too: the phone's display
+    /// stays an extra screen, one of the screens the picture then shows.
+    public static func mirroring(for choice: DisplayChoice) -> Bool {
         switch choice {
         case .builtIn: true
-        case .external: false
-        case .all: nil
+        case .external, .all: false
         }
     }
 
-    /// The choice macOS's answer names: Built-in Display while the phone's display mirrors
-    /// another, External Display while it mirrors none.
-    public static func choice(isMirroring: Bool) -> DisplayChoice {
-        isMirroring ? .builtIn : .external
+    /// The choice the two answers name. `isMirroring`: macOS says the phone's display mirrors
+    /// another. `showsAll`: the Mac is drawing every screen into the phone's picture. Built-in
+    /// Display while the display mirrors, whatever the Mac draws; otherwise All Displays while
+    /// the Mac draws every screen, and External Display while it does not.
+    public static func choice(isMirroring: Bool, showsAll: Bool = false) -> DisplayChoice {
+        if isMirroring { return .builtIn }
+        return showsAll ? .all : .external
+    }
+
+    // MARK: What the Mac app does for All Displays
+
+    /// Whether the Mac app starts drawing every screen for a choice it is applying, a pick or
+    /// the saved choice on a new display: for All Displays only, and only once macOS says the
+    /// phone's display mirrors none (`isMirroring`; nil with no display), because the picture
+    /// of every screen needs the phone's display to stay an extra screen.
+    public static func drawsEveryScreen(for choice: DisplayChoice, isMirroring: Bool?) -> Bool {
+        choice == .all && isMirroring == false
+    }
+
+    /// All Displays was picked and the Mac is not drawing every screen: what the Mac app asks
+    /// of macOS then, so that the choice before the pick stands again. It asked macOS to
+    /// mirror nothing before it tried, so after Built-in Display it asks macOS to mirror again.
+    public static func mirroringAfterAllDisplaysDidNotStart(previous: DisplayChoice) -> Bool {
+        mirroring(for: previous)
     }
 
     // MARK: The Mac menu
 
-    /// The "Use As" item that shows a choice as picked; nil for All Displays, which has none.
-    public static func menuItem(for choice: DisplayChoice) -> MenuItem? {
+    /// The "Use As" item that shows a choice as picked.
+    public static func menuItem(for choice: DisplayChoice) -> MenuItem {
         switch choice {
         case .builtIn: .mirrorOfMainDisplay
         case .external: .extendedDisplay
-        case .all: nil
+        case .all: .allDisplays
         }
     }
 
@@ -182,50 +184,60 @@ public struct DisplayChoiceRule {
         switch item {
         case .mirrorOfMainDisplay: .builtIn
         case .extendedDisplay: .external
+        case .allDisplays: .all
         }
     }
 
     // MARK: What happened
 
     /// A display has just come up for the phone and the saved choice was applied to it.
-    /// `isMirroring` is what macOS says of that display afterwards. The answer becomes the
-    /// current choice and is not saved: if macOS did not apply the saved choice this once, the
-    /// next display still gets it.
+    /// `isMirroring` is what macOS says of that display afterwards, and `showsAll` whether the
+    /// Mac is drawing every screen now. The answers become the current choice and are not
+    /// saved: if the saved choice was not applied this once, as when a saved All Displays did
+    /// not start, the next display still gets it.
     @discardableResult
-    public mutating func appliedSavedChoice(isMirroring: Bool) -> DisplayChoice {
-        current = Self.choice(isMirroring: isMirroring)
+    public mutating func appliedSavedChoice(isMirroring: Bool, showsAll: Bool = false) -> DisplayChoice {
+        current = Self.choice(isMirroring: isMirroring, showsAll: showsAll)
         hasAppliedSavedChoice = true
         return current
     }
 
     /// The phone's sheet or the Mac menu picked a choice. `isMirroring` is what macOS says of
     /// the phone's display after the Mac app applied the pick, and nil when the phone has no
-    /// display to apply it to.
+    /// display to apply it to. `showsAll` is whether the Mac is drawing every screen after it.
     ///
-    /// macOS's answer becomes the current choice and is saved: the pick when macOS applied it,
-    /// the previous choice when it did not. With no display, and for All Displays, nothing
-    /// changes and nothing is saved. Returns the current choice, which the phone is told
-    /// either way.
+    /// The two answers become the current choice, which is saved: the pick when it was
+    /// applied, the previous choice when it was not. For All Displays that takes the Mac app
+    /// putting things back first: it asked macOS to mirror nothing before it tried to draw
+    /// every screen, so when the drawing did not start and the previous choice was Built-in
+    /// Display it asks macOS to mirror again, and only then asks what the display does. With
+    /// no display nothing changes and nothing is saved. Returns the current choice, which the
+    /// phone is told either way.
     @discardableResult
-    public mutating func picked(_ pick: DisplayChoice, isMirroring: Bool?) -> DisplayChoice {
-        guard Self.mirroring(for: pick) != nil, let isMirroring else { return current }
-        current = Self.choice(isMirroring: isMirroring)
+    public mutating func picked(_ pick: DisplayChoice, isMirroring: Bool?, showsAll: Bool = false) -> DisplayChoice {
+        guard let isMirroring else { return current }
+        current = Self.choice(isMirroring: isMirroring, showsAll: showsAll)
         hasAppliedSavedChoice = true
         store.set(current.rawValue, forKey: Self.key)
         return current
     }
 
     /// The Mac app looked at the phone's display, as it does every second: `isMirroring` is
-    /// what macOS says of it, and nil when the phone has no display. This is how a change made
-    /// in System Settings is found. Returns whether the current choice changed.
+    /// what macOS says of it, and nil when the phone has no display; `showsAll` is whether the
+    /// Mac is drawing every screen. This is how a change made in System Settings is found.
+    /// Returns whether the current choice changed.
     ///
     /// A change found on a display counts as the last choice and is saved, but only while that
     /// display is streaming and has had the saved choice applied: a display that has just come
     /// up is extended until then, and that must not overwrite the saved choice. With no
     /// display the current choice goes back to the saved one and nothing is saved, so a
     /// display that is taken down does not overwrite it either.
+    ///
+    /// One change found is not saved: All Displays that turned into External Display. Nobody
+    /// chose that; the Mac stopped drawing every screen by itself, and the next display gets
+    /// All Displays again.
     @discardableResult
-    public mutating func found(isMirroring: Bool?, isStreaming: Bool) -> Bool {
+    public mutating func found(isMirroring: Bool?, showsAll: Bool = false, isStreaming: Bool) -> Bool {
         guard let isMirroring else {
             hasAppliedSavedChoice = false
             let saved = saved
@@ -233,10 +245,11 @@ public struct DisplayChoiceRule {
             current = saved
             return true
         }
-        let found = Self.choice(isMirroring: isMirroring)
+        let found = Self.choice(isMirroring: isMirroring, showsAll: showsAll)
         guard found != current else { return false }
+        let stoppedByItself = current == .all && found == .external
         current = found
-        if isStreaming, hasAppliedSavedChoice { store.set(found.rawValue, forKey: Self.key) }
+        if isStreaming, hasAppliedSavedChoice, !stoppedByItself { store.set(found.rawValue, forKey: Self.key) }
         return true
     }
 }
@@ -260,9 +273,10 @@ public struct DisplayChoiceSendRule {
     }
 }
 
-/// Decides when the Mac takes the Displays sheet's pictures: at once when the phone asks for
-/// them, then a round every `interval` seconds until the phone says stop, and never a round
-/// while the one before is still being taken.
+/// Decides when the Mac takes the Displays sheet's pictures, and which: at once when the phone
+/// asks for them, then a round every `interval` seconds until the phone says stop, and never a
+/// round while the one before is still being taken. Each round holds a picture for every
+/// choice of the sheet (`roundPictures`).
 ///
 /// It has no clock of its own. The Mac app asks `startsRound` every `checkEvery` seconds, and
 /// at once when the phone's request arrives, with a clock that only counts up. So while a round
@@ -273,6 +287,11 @@ public struct DisplayPictureRule {
     public static let interval: TimeInterval = 1
     /// Seconds between two questions from the Mac app's timer.
     public static let checkEvery: TimeInterval = 0.25
+    /// The pictures one round holds, by the choice each is shown under, in the order the Mac
+    /// sends them: the main display for Built-in Display, the phone's display for External
+    /// Display, and all screens together for All Displays, which is put together from the
+    /// round's other pictures and so comes last.
+    public static let roundPictures: [DisplayChoice] = [.builtIn, .external, .all]
 
     /// Whether the phone asked for pictures and has not said stop since.
     public private(set) var isOn = false

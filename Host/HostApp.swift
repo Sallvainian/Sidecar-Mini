@@ -33,12 +33,11 @@ private struct HostMenu: View {
         if host.isStreaming {
             // The same choice as the phone's Displays sheet: the item shown is the one that
             // goes with the Mac's current choice, and picking an item picks its choice.
+            // Extended Display, Mirror of Main Display and All Displays, in the rule's order.
             Picker("Use As", selection: Binding(get: { DisplayChoiceRule.menuItem(for: host.displayChoice) },
-                                                set: { item in
-                                                    if let item { host.pickDisplayChoice(DisplayChoiceRule.choice(for: item)) }
-                                                })) {
+                                                set: { host.pickDisplayChoice(DisplayChoiceRule.choice(for: $0)) })) {
                 ForEach(DisplayChoiceRule.MenuItem.allCases, id: \.self) { item in
-                    Text(item.title).tag(Optional(item))
+                    Text(item.title).tag(item)
                 }
             }
             .pickerStyle(.inline)

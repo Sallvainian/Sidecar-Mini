@@ -192,7 +192,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(skipped, others.count + 2, "the sound messages")
     }
 
-    /// INV-1 and INV-2: adding codes 11 to 17 left codes 1 to 10 as they were, each message
+    /// INV-1 and INV-2: adding codes 11 to 18 left codes 1 to 10 as they were, each message
     /// still encodes under its own code, the next code is still unknown, and the format
     /// version is still 1: both apps skip a code they do not know, so no version raise is
     /// needed.
@@ -201,7 +201,7 @@ final class WireTests: XCTestCase {
             (.hello, 1), (.screenChanged, 2), (.videoFormat, 3), (.videoFrame, 4), (.pointer, 5), (.scroll, 6),
             (.keyframeRequest, 7), (.key, 8), (.relativePointer, 9), (.refused, 10), (.desktops, 11),
             (.desktopRequest, 12), (.sound, 13), (.displayChoice, 14), (.displayChoiceRequest, 15),
-            (.displayPicturesRequest, 16), (.displayPicture, 17),
+            (.displayPicturesRequest, 16), (.displayPicture, 17), (.displayLayout, 18),
         ]
         for (type, code) in codes { XCTAssertEqual(type.rawValue, code, "\(type)") }
         let screen = ScreenInfo(deviceName: "Phone", widthPixels: 1878, heightPixels: 2670, scale: 3, maxRefreshRate: 120)
@@ -219,12 +219,13 @@ final class WireTests: XCTestCase {
             (.displayChoiceRequest(DisplayChoiceRequest(choice: .external)), .displayChoiceRequest),
             (.displayPicturesRequest(DisplayPicturesRequest(on: true)), .displayPicturesRequest),
             (.displayPicture(DisplayPicture(which: .external, jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9]))), .displayPicture),
+            (.displayLayout(DisplayLayoutReport(choice: .all, screens: [.init(id: 1, x: 0, y: 0.25, width: 1, height: 0.5)])), .displayLayout),
         ]
         for (message, type) in messages {
             XCTAssertEqual(message.encoded().0, type, "\(message)")
             try roundTrip(message)
         }
-        XCTAssertNil(try Message.decode(type: 18, payload: Data(#"{"id":1}"#.utf8)), "code 18 is not a message yet")
+        XCTAssertNil(try Message.decode(type: 19, payload: Data(#"{"id":1}"#.utf8)), "code 19 is not a message yet")
         XCTAssertNil(try Message.decode(type: 0, payload: Data()))
         XCTAssertEqual(Wire.protocolVersion, 1)
     }
@@ -396,6 +397,158 @@ final class WireTests: XCTestCase {
         }
         XCTAssertEqual(read, others)
         XCTAssertEqual(skipped, newSent, "the Displays sheet's messages")
+    }
+
+    // MARK: - The screen layout of All Displays, code 18
+
+    /// The message of the plan's example: All Displays with two screens, the Mac's main screen
+    /// on the left and the phone's own on the right, a little lower and shorter.
+    private var twoScreenLayout: DisplayLayoutReport {
+        DisplayLayoutReport(choice: .all, screens: [
+            DisplayLayoutReport.Screen(id: 1, x: 0, y: 0.18, width: 0.59, height: 0.64),
+            DisplayLayoutReport.Screen(id: 7, x: 0.59, y: 0.24, width: 0.41, height: 0.5),
+        ])
+    }
+    private let twoScreenWords = #"{"choice":"all","screens":[{"id":1,"x":0,"y":0.18,"width":0.59,"height":0.64},{"id":7,"x":0.59,"y":0.24,"width":0.41,"height":0.5}]}"#
+
+    /// INV-1, E04-REQ-09, -12: the screen layout is a new message, code 18, the next free
+    /// number. All Displays with two screens encodes as that code and decodes back unchanged,
+    /// and its payload is the JSON the design gives.
+    func testTheDisplayLayoutIsCode18AndRoundTrips() throws {
+        XCTAssertEqual(MessageType.displayLayout.rawValue, 18)
+        let report = twoScreenLayout
+        let (type, payload) = Message.displayLayout(report).encoded()
+        XCTAssertEqual(type, .displayLayout)
+        XCTAssertEqual(Message.displayLayout(report).framed()[4], 18, "the type byte")
+        try roundTrip(.displayLayout(report))
+        XCTAssertEqual(try Message.decode(type: 18, payload: payload), .displayLayout(report))
+        XCTAssertEqual(try Message.decode(type: 18, payload: Data(twoScreenWords.utf8)), .displayLayout(report))
+
+        // The same fields with the same values, whatever order this build writes them in.
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        XCTAssertEqual(Set(sent.keys), ["choice", "screens"])
+        XCTAssertEqual(sent["choice"] as? String, "all")
+        let screens = try XCTUnwrap(sent["screens"] as? [[String: Any]])
+        XCTAssertEqual(screens.count, 2)
+        XCTAssertEqual(screens.map { Set($0.keys) }, Array(repeating: ["id", "x", "y", "width", "height"], count: 2))
+        XCTAssertEqual(screens.map { $0["id"] as? Int }, [1, 7])
+        XCTAssertEqual(screens.compactMap { $0["x"] as? Double }, [0, 0.59])
+        XCTAssertEqual(screens.compactMap { $0["y"] as? Double }, [0.18, 0.24])
+        XCTAssertEqual(screens.compactMap { $0["width"] as? Double }, [0.59, 0.41])
+        XCTAssertEqual(screens.compactMap { $0["height"] as? Double }, [0.64, 0.5])
+
+        // One screen, many, none, the largest screen number, shares that are no round numbers.
+        let others = [
+            DisplayLayoutReport(choice: .all, screens: []),
+            DisplayLayoutReport(choice: .all, screens: [.init(id: .max, x: 0, y: 0, width: 1, height: 1)]),
+            DisplayLayoutReport(choice: .all, screens: (0..<6).map {
+                .init(id: UInt32($0), x: Double($0) / 7, y: 1.0 / 3, width: 1.0 / 7, height: 0.1 + Double($0) / 13)
+            }),
+            DisplayLayoutReport(choice: .external, screens: [.init(id: 3, x: 0.125, y: 0.25, width: 0.5, height: 0.5)]),
+        ]
+        for other in others {
+            XCTAssertEqual(Message.displayLayout(other).encoded().0, .displayLayout)
+            try roundTrip(.displayLayout(other))
+        }
+        // A later version may add optional fields: this one skips what it does not know.
+        XCTAssertEqual(try Message.decode(type: 18, payload: Data(#"{"choice":"all","screens":[{"id":1,"x":0,"y":0.18,"width":0.59,"height":0.64,"name":"Built-in"}],"scale":2}"#.utf8)),
+                       .displayLayout(DisplayLayoutReport(choice: .all, screens: [report.screens[0]])))
+        // The same words under another code are another message, or none.
+        XCTAssertNotEqual(try Message.decode(type: 14, payload: payload), .displayLayout(report))
+    }
+
+    /// INV-1: a malformed screen layout throws, as bad JSON does for hello: no JSON, a field
+    /// missing, a choice with no name here, a screen number that is none, a share that is no
+    /// number.
+    func testABadDisplayLayoutThrows() {
+        let bad = [
+            "", "not json", "{}", "[]", #"{"choice":"all"}"#, #"{"screens":[]}"#, #"{"choice":"sideways","screens":[]}"#,
+            #"{"choice":"all","screens":{}}"#, #"{"choice":"all","screens":[1,2]}"#, #"{"choice":"all","screens":null}"#,
+            #"{"choice":"all","screens":[{"id":1,"x":0,"y":0.18,"width":0.59}]}"#,
+            #"{"choice":"all","screens":[{"x":0,"y":0.18,"width":0.59,"height":0.64}]}"#,
+            #"{"choice":"all","screens":[{"id":-1,"x":0,"y":0.18,"width":0.59,"height":0.64}]}"#,
+            #"{"choice":"all","screens":[{"id":1.5,"x":0,"y":0.18,"width":0.59,"height":0.64}]}"#,
+            #"{"choice":"all","screens":[{"id":4294967296,"x":0,"y":0.18,"width":0.59,"height":0.64}]}"#,
+            #"{"choice":"all","screens":[{"id":1,"x":"left","y":0.18,"width":0.59,"height":0.64}]}"#,
+            #"{"choice":"all","screens":[{"id":1,"x":0,"y":null,"width":0.59,"height":0.64}]}"#,
+        ]
+        for words in bad {
+            XCTAssertThrowsError(try Message.decode(type: MessageType.displayLayout.rawValue, payload: Data(words.utf8)), words)
+        }
+    }
+
+    /// INV-1, INV-2: a build from before this message reads a stream that holds it among
+    /// picture, sound, input and Displays-sheet messages. It does not know code 18, so
+    /// `Message.decode` gives it nil for each and it goes on with the next one: every other
+    /// message comes out, in order, and nothing else does. So a mismatched pair connects.
+    func testABuildWithoutTheDisplayLayoutReadsPastIt() throws {
+        let layout = Message.displayLayout(twoScreenLayout)
+        let others: [Message] = [
+            .videoFormat(VideoFormat(sps: Data([0x67, 1, 2, 3]), pps: Data([0x68, 9]))),
+            .displayChoice(DisplayChoiceReport(choice: .all)),
+            .videoFrame(VideoFrame(captureTime: 1_000_000, isKeyframe: true, data: Data(repeating: 0xAB, count: 500))),
+            .pointer(PointerEvent(phase: .down, x: 0.25, y: 0.75)),
+            .sound(SoundFrame(captureTime: 5_000_000, pcm: Data(repeating: 7, count: 3840))),
+            .displayPicture(DisplayPicture(which: .all, jpeg: Data(repeating: 0xD8, count: 2000))),
+            .desktops(DesktopList(ids: [11, 12], current: 12)),
+            .videoFrame(VideoFrame(captureTime: 3_000_000, isKeyframe: false, data: Data())),
+        ]
+        // A layout before, between and after the others, two in a row once, and one with no
+        // screens in it.
+        var stream = Data()
+        stream.append(layout.framed())
+        for (index, message) in others.enumerated() {
+            stream.append(message.framed())
+            stream.append(layout.framed())
+            if index == 3 { stream.append(Message.displayLayout(DisplayLayoutReport(choice: .all, screens: [])).framed()) }
+        }
+
+        // The older build's reader: the frame's length, its type, then `Message.decode`, which
+        // in that build knows the codes up to 17.
+        var read: [Message] = []
+        var skipped = 0
+        var rest = stream[...]
+        while !rest.isEmpty {
+            XCTAssertGreaterThanOrEqual(rest.count, 5, "the stream ends inside a message")
+            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            let body = rest.dropFirst(4).prefix(length)
+            XCTAssertEqual(body.count, length, "the stream ends inside a message")
+            rest = rest.dropFirst(4 + length)
+            let type = body[body.startIndex]
+            if let message = type <= 17 ? try Message.decode(type: type, payload: Data(body.dropFirst())) : nil {
+                read.append(message)
+            } else {
+                XCTAssertEqual(type, 18, "skipped a message of code \(type)")
+                skipped += 1
+            }
+        }
+        XCTAssertEqual(read, others)
+        XCTAssertEqual(skipped, others.count + 2, "the screen layouts")
+    }
+
+    /// INV-1: adding code 18 left codes 14 to 17 as they were. The picture message is compared
+    /// with its bytes written out by hand, length and code included, and the three JSON
+    /// messages still read and write the words a build without code 18 sends.
+    func testCodes14To17KeepTheirBytes() throws {
+        let picture = Message.displayPicture(DisplayPicture(which: .all, jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9])))
+        XCTAssertEqual(Array(picture.framed()), [0, 0, 0, 6, 17, 0, 0xFF, 0xD8, 0xFF, 0xD9])
+        XCTAssertEqual(try Message.decode(type: 17, payload: Data([0, 0xFF, 0xD8, 0xFF, 0xD9])), picture)
+        XCTAssertEqual(Array(Message.displayPicture(DisplayPicture(which: .external, jpeg: Data([9]))).framed()), [0, 0, 0, 3, 17, 2, 9])
+
+        let words: [(UInt8, String, Message)] = [
+            (14, #"{"choice":"all"}"#, .displayChoice(DisplayChoiceReport(choice: .all))),
+            (14, #"{"choice":"builtIn"}"#, .displayChoice(DisplayChoiceReport(choice: .builtIn))),
+            (15, #"{"choice":"all"}"#, .displayChoiceRequest(DisplayChoiceRequest(choice: .all))),
+            (15, #"{"choice":"external"}"#, .displayChoiceRequest(DisplayChoiceRequest(choice: .external))),
+            (16, #"{"on":true}"#, .displayPicturesRequest(DisplayPicturesRequest(on: true))),
+            (16, #"{"on":false}"#, .displayPicturesRequest(DisplayPicturesRequest(on: false))),
+        ]
+        for (code, text, message) in words {
+            XCTAssertEqual(try Message.decode(type: code, payload: Data(text.utf8)), message, "code \(code)")
+            let framed = message.framed()
+            XCTAssertEqual(Array(framed.prefix(5)), [0, 0, 0, UInt8(text.utf8.count + 1), code], "code \(code): length and code")
+            XCTAssertEqual(String(decoding: framed.dropFirst(5), as: UTF8.self), text, "code \(code)")
+        }
     }
 
     /// INV-1: codes 1 to 13 keep their layouts byte for byte. Each message that is plain bytes

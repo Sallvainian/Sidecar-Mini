@@ -13,7 +13,8 @@ import UIKit
 /// test set one, what the phone's screen shows (`reportsDisplayChoice`). After that it sends
 /// only what a test tells it to (`send`), and sound when a test starts it (`startSound`).
 /// A pick from the phone's Displays sheet and its requests for the sheet's pictures are
-/// recorded like every other message and answered with nothing.
+/// recorded like every other message and answered with nothing. It draws no screens either:
+/// a test that has it report All Displays sends the screen layout itself (`screenLayout`).
 final class StandInMac {
     enum Event {
         case message(Message)
@@ -141,6 +142,19 @@ final class StandInMac {
             colour.setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }
+    }
+
+    /// Where each Mac screen is in the picture, as the Mac app sends it (code 18) while All
+    /// Displays is the choice: a 1512 × 982 main screen with the phone's own 1032 × 774
+    /// screen to its right, a little lower, in a picture of 2064 × 1548 pixels, and
+    /// `withMonitor` a 1920 × 1080 monitor to the left of the two.
+    static func screenLayout(withMonitor: Bool) -> DisplayLayoutReport {
+        var frames: [(id: UInt32, frame: CGRect)] = [
+            (id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982)),
+            (id: 7, frame: CGRect(x: 1512, y: 100, width: 1032, height: 774)),
+        ]
+        if withMonitor { frames.append((id: 9, frame: CGRect(x: -1920, y: -200, width: 1920, height: 1080))) }
+        return AllDisplaysLayout(frames: frames, pictureArea: CGSize(width: 2064, height: 1548)).report
     }
 
     // MARK: - Sound

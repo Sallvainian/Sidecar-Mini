@@ -33,11 +33,18 @@ public final class ClientSession {
     public private(set) var desktops: DesktopList?
     /// Called on the main queue with each desktop list the host sends, after `desktops` is set.
     public var onDesktops: ((DesktopList) -> Void)?
-    /// What this device's screen shows on the host (a copy of its main display, or an extra
-    /// screen), as the host last reported it; nil until it has. Set and read on the main queue.
+    /// What this device's screen shows on the host (a copy of its main display, an extra
+    /// screen, or every screen at once), as the host last reported it; nil until it has. Set
+    /// and read on the main queue.
     public private(set) var displayChoice: DisplayChoice?
     /// Called on the main queue with each choice the host reports, after `displayChoice` is set.
     public var onDisplayChoice: ((DisplayChoice) -> Void)?
+    /// Where each of the host's screens is in the picture while this device shows all of them
+    /// at once (All Displays), as the host last reported it; nil until it has. The host sends
+    /// nothing when it stops showing them all, so this means something only while
+    /// `displayChoice` is All Displays. Nothing is drawn from it: the picture already shows
+    /// the screens. Set and read on the main queue.
+    public private(set) var displayLayout: DisplayLayoutReport?
     /// Called on the main queue with each picture the host sends for the Displays sheet. The
     /// host sends them only after `send(DisplayPicturesRequest(on: true))`.
     public var onDisplayPicture: ((DisplayPicture) -> Void)?
@@ -172,6 +179,10 @@ public final class ClientSession {
         case .message(.displayPicture(let picture)):
             DispatchQueue.main.async {
                 self.onDisplayPicture?(picture)
+            }
+        case .message(.displayLayout(let report)):
+            DispatchQueue.main.async {
+                self.displayLayout = report
             }
         case .message:
             break
